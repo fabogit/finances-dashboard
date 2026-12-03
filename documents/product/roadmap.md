@@ -109,6 +109,7 @@ One version for the whole repository (D-42):
 - `v1.0.0` is the first generation, the system before the redesign.
 - Each step closes with a pre-release on `main`: `v2.0.0-alpha.1`, `v2.0.0-alpha.2`, …; then `v2.0.0-beta.N` once the client is in; the MVP is `v2.0.0`. Tags go per step, not per milestone.
 - Tags are annotated, on the merge commit on `main`, after a release commit that aligns the version in `backend-core/package.json`, `client-preview/package.json`, `version` in `backend-science/pyproject.toml` and `__version__` in `backend-science/src/main.py`.
+- The version is written the same in all four, Python included: `2.0.0-alpha.1`, a spelling PEP 440 accepts and normalizes to `2.0.0a1`, which is what `uv.lock` (refreshed with `uv lock` in the release commit) and the package metadata show (D-123).
 - The changelog comes from the Conventional Commits; release-please is evaluated after `v2.0.0-alpha.2`.
 
 ## Review & consolidation
