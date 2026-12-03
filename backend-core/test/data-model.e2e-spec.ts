@@ -167,4 +167,61 @@ describe('Data model (E2E, database)', () => {
       VALUES (${userId}::uuid, 'REGULAR', DATE '2026-11-01', -500)`;
     expect(await sqlStateOf(withoutAccount)).toBe('23502');
   });
+
+  describe('savings goals (D-106, D-107, D-110)', () => {
+    const createGoal = (userId: string, accountId: string, name: string) =>
+      prisma.savingsGoal.create({
+        data: {
+          userId,
+          accountId,
+          name,
+          nameKey: toNameKey(name),
+          targetAmount: 500000,
+          activeAccountId: accountId,
+          activeNameKey: toNameKey(name),
+        },
+      });
+
+    it('rejects two goals that are not archived on one account, or with one name', async () => {
+      const userId = await createUser(prisma);
+      const holiday = await createAccount(prisma, userId, 'Holiday fund');
+      const car = await createAccount(prisma, userId, 'Car fund');
+      await createGoal(userId, holiday, 'Holiday');
+
+      expect(await sqlStateOf(createGoal(userId, holiday, 'Japan'))).toBe(
+        '23505',
+      );
+      expect(await sqlStateOf(createGoal(userId, car, 'holiday '))).toBe(
+        '23505',
+      );
+    });
+
+    it('accepts a new goal once the old one is archived', async () => {
+      const userId = await createUser(prisma);
+      const holiday = await createAccount(prisma, userId, 'Holiday fund');
+      const old = await createGoal(userId, holiday, 'Holiday');
+      await prisma.savingsGoal.update({
+        where: { id: old.id },
+        data: {
+          status: 'ARCHIVED',
+          activeAccountId: null,
+          activeNameKey: null,
+        },
+      });
+
+      await expect(
+        createGoal(userId, holiday, 'Holiday'),
+      ).resolves.toBeDefined();
+    });
+
+    it('rejects deleting an account that a goal uses (D-106)', async () => {
+      const userId = await createUser(prisma);
+      const holiday = await createAccount(prisma, userId, 'Holiday fund');
+      await createGoal(userId, holiday, 'Holiday');
+
+      expect(
+        await sqlStateOf(prisma.account.delete({ where: { id: holiday } })),
+      ).toBe('23503');
+    });
+  });
 });

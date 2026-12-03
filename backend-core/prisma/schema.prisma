@@ -63,6 +63,68 @@ enum SignConvention {
   IN_OUT
 }
 
+/// How a rule's conditions combine (D-23).
+enum RuleConditionsOp {
+  /// Every condition must hold.
+  ALL
+  /// At least one condition must hold.
+  ANY
+}
+
+/// What a rule condition tests (D-23, D-93).
+enum RuleConditionField {
+  DESCRIPTION
+  IMPORTED_PAYEE
+  BANK_CATEGORY
+  /// Through RuleConditionReference.
+  PAYEE
+  /// Through RuleConditionReference.
+  ACCOUNT
+  /// The signed amount.
+  AMOUNT
+  /// Money in only, compared as a positive number.
+  AMOUNT_IN
+  /// Money out only, compared as a positive number.
+  AMOUNT_OUT
+  DATE
+}
+
+/// The operators of a rule condition (D-93); valid operators per field are in
+/// the rules and payees flow. Text is compared ignoring case.
+enum RuleOperator {
+  IS
+  IS_NOT
+  ONE_OF
+  NOT_ONE_OF
+  CONTAINS
+  DOES_NOT_CONTAIN
+  STARTS_WITH
+  /// A regular expression.
+  MATCHES
+  /// Both ends included.
+  IS_BETWEEN
+  GREATER_THAN
+  LESS_THAN
+  BEFORE
+  AFTER
+}
+
+/// What a rule action sets (D-23).
+enum RuleActionType {
+  SET_PAYEE
+  SET_CATEGORY
+  SET_NOTES
+  /// Marks the transaction as a suggested transfer to an account (D-24, D-72).
+  TRANSFER_TO
+}
+
+/// The states of a savings goal that are set by hand (D-26); "reached" is computed.
+enum GoalStatus {
+  ACTIVE
+  PAUSED
+  ARCHIVED
+}
+
 /// The owner of every other row (D-58). Until authentication, requests run as
 /// one fixed user that the seed creates (D-48).
 model User {
@@ -72,13 +134,19 @@ model User {
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   updatedAt DateTime @default(now()) @updatedAt @db.Timestamptz(3)
 
-  accounts               Account[]
-  transactions           Transaction[]
-  categoryGroups         CategoryGroup[]
-  categories             Category[]
-  payees                 Payee[]
-  importTemplates        ImportTemplate[]
-  importTemplateMappings ImportTemplateCategoryMapping[]
+  accounts                Account[]
+  transactions            Transaction[]
+  categoryGroups          CategoryGroup[]
+  categories              Category[]
+  payees                  Payee[]
+  importTemplates         ImportTemplate[]
+  importTemplateMappings  ImportTemplateCategoryMapping[]
+  rules                   Rule[]
+  ruleConditions          RuleCondition[]
+  ruleConditionReferences RuleConditionReference[]
+  ruleActions             RuleAction[]
+  monthlyBudgets          MonthlyBudget[]
+  savingsGoals            SavingsGoal[]
 }
 
 /// Anything that holds money or value. Its balance is derived from its
@@ -101,10 +169,14 @@ model Account {
   createdAt               DateTime    @default(now()) @db.Timestamptz(3)
   updatedAt               DateTime    @default(now()) @updatedAt @db.Timestamptz(3)
 
-  user                  User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user                  User                     @relation(fields: [userId], references: [id], onDelete: Cascade)
   /// Restrict: the import flow clears it before deleting the template (D-127).
-  defaultImportTemplate ImportTemplate? @relation(fields: [userId, defaultImportTemplateId], references: [userId, id], onDelete: Restrict)
+  defaultImportTemplate ImportTemplate?          @relation(fields: [userId, defaultImportTemplateId], references: [userId, id], onDelete: Restrict)
   transactions          Transaction[]
+  ruleReferences        RuleConditionReference[]
+  ruleActions           RuleAction[]
+  savingsGoals          SavingsGoal[]            @relation("GoalAccount")
+  activeSavingsGoals    SavingsGoal[]            @relation("ActiveGoalAccount")
 
   @@unique([userId, nameKey])
   @@unique([userId, id])
@@ -205,6 +277,8 @@ model Category {
   transactions           Transaction[]
   defaultOfPayees        Payee[]
   importTemplateMappings ImportTemplateCategoryMapping[]
+  ruleActions            RuleAction[]
+  monthlyBudgets         MonthlyBudget[]
 
   @@unique([groupId, nameKey])
   @@unique([userId, systemKey])
@@ -223,10 +297,12 @@ model Payee {
   createdAt         DateTime @default(now()) @db.Timestamptz(3)
   updatedAt         DateTime @default(now()) @updatedAt @db.Timestamptz(3)
 
-  user            User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user            User                     @relation(fields: [userId], references: [id], onDelete: Cascade)
   /// Restrict: the category deletion moves it first (D-29, D-127).
-  defaultCategory Category?     @relation(fields: [userId, defaultCategoryId], references: [userId, id], onDelete: Restrict)
+  defaultCategory Category?                @relation(fields: [userId, defaultCategoryId], references: [userId, id], onDelete: Restrict)
   transactions    Transaction[]
+  ruleReferences  RuleConditionReference[]
+  ruleActions     RuleAction[]
 
   @@unique([userId, nameKey])
   @@unique([userId, id])
@@ -282,4 +358,157 @@ model ImportTemplateCategoryMapping {
   category Category       @relation(fields: [userId, categoryId], references: [userId, id], onDelete: Cascade)
 
   @@unique([templateId, bankCategory])
+}
+
+/// An ordered rule with conditions and actions; for each field, the first rule
+/// in the user's order that sets it wins (D-23). Conditions and actions are rows
+/// of their own, not JSON (D-95).
+model Rule {
+  id           String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId       String           @db.Uuid
+  /// The user's order, unique per user. The unique is immediate: moving a rule
+  /// updates the positions in two steps.
+  position     Int
+  conditionsOp RuleConditionsOp
+  createdAt    DateTime         @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime         @default(now()) @updatedAt @db.Timestamptz(3)
+
+  user       User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  conditions RuleCondition[]
+  actions    RuleAction[]
+
+  @@unique([userId, position])
+  @@unique([userId, id])
+}
+
+/// One condition of a rule: a field, an operator and a value (D-23, D-93). The
+/// value columns used are the ones of the field; the others are null, or an
+/// empty list for textValues.
+model RuleCondition {
+  id         String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId     String             @db.Uuid
+  ruleId     String             @db.Uuid
+  field      RuleConditionField
+  operator   RuleOperator
+  /// One value, or several for "one of" and "not one of". Prisma lists cannot be null.
+  textValues String[]           @default([])
+  /// Cents; the lower end for "is between".
+  amount     Int?
+  /// Cents; the upper end for "is between".
+  amountTo   Int?
+  date       DateTime?          @db.Date
+  createdAt  DateTime           @default(now()) @db.Timestamptz(3)
+  updatedAt  DateTime           @default(now()) @updatedAt @db.Timestamptz(3)
+
+  user       User                     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  rule       Rule                     @relation(fields: [userId, ruleId], references: [userId, id], onDelete: Cascade)
+  references RuleConditionReference[]
+
+  @@unique([userId, id])
+}
+
+/// A payee or an account that a condition tests, one row per value (D-95).
+/// Exactly one of payeeId and accountId is set.
+model RuleConditionReference {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId      String   @db.Uuid
+  conditionId String   @db.Uuid
+  payeeId     String?  @db.Uuid
+  accountId   String?  @db.Uuid
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime @default(now()) @updatedAt @db.Timestamptz(3)
+
+  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  condition RuleCondition @relation(fields: [userId, conditionId], references: [userId, id], onDelete: Cascade)
+  /// Deleted with the payee; moved to the target of a merge (D-91).
+  payee     Payee?        @relation(fields: [userId, payeeId], references: [userId, id], onDelete: Cascade)
+  /// Deleted with the account (D-91).
+  account   Account?      @relation(fields: [userId, accountId], references: [userId, id], onDelete: Cascade)
+
+  @@unique([conditionId, payeeId])
+  @@unique([conditionId, accountId])
+}
+
+/// One action of a rule (D-23). Exactly the column of its type is set.
+model RuleAction {
+  id         String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId     String         @db.Uuid
+  ruleId     String         @db.Uuid
+  type       RuleActionType
+  /// For SET_PAYEE.
+  payeeId    String?        @db.Uuid
+  /// For SET_CATEGORY.
+  categoryId String?        @db.Uuid
+  /// For TRANSFER_TO.
+  accountId  String?        @db.Uuid
+  /// For SET_NOTES.
+  notes      String?
+  createdAt  DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt  DateTime       @default(now()) @updatedAt @db.Timestamptz(3)
+
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  rule     Rule      @relation(fields: [userId, ruleId], references: [userId, id], onDelete: Cascade)
+  /// Deleted with the payee; moved to the target of a merge (D-91).
+  payee    Payee?    @relation(fields: [userId, payeeId], references: [userId, id], onDelete: Cascade)
+  /// Deleted with the category when there is no target; moved first otherwise (D-29, D-76).
+  category Category? @relation(fields: [userId, categoryId], references: [userId, id], onDelete: Cascade)
+  /// Deleted with the account (D-91).
+  account  Account?  @relation(fields: [userId, accountId], references: [userId, id], onDelete: Cascade)
+
+  @@unique([ruleId, type])
+}
+
+/// An amount planned for a category in a month: a fixed amount or a percentage
+/// of the previous month's income (D-17, ADR-0006). Exactly one is set.
+model MonthlyBudget {
+  id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId          String   @db.Uuid
+  categoryId      String   @db.Uuid
+  /// The first day of the month.
+  month           DateTime @db.Date
+  /// Cents, zero or more (D-101).
+  amount          Int?
+  /// Hundredths of a percent, 1 to 10000: 12.5% is 1250 (D-17, D-101).
+  percentOfIncome Int?
+  createdAt       DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime @default(now()) @updatedAt @db.Timestamptz(3)
+
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// Deleted with its category (D-29).
+  category Category @relation(fields: [userId, categoryId], references: [userId, id], onDelete: Cascade)
+
+  @@unique([categoryId, month])
+}
+
+/// A target amount whose progress is the balance of a dedicated account,
+/// always computed (D-26, D-106).
+model SavingsGoal {
+  id              String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId          String     @db.Uuid
+  name            String
+  /// The name trimmed and in lower case (toNameKey, D-110).
+  nameKey         String
+  /// Cents, greater than zero.
+  targetAmount    Int
+  targetDate      DateTime?  @db.Date
+  accountId       String     @db.Uuid
+  status          GoalStatus @default(ACTIVE)
+  /// accountId while the goal is not archived, null once it is (D-107, D-110).
+  activeAccountId String?    @db.Uuid
+  /// nameKey while the goal is not archived, null once it is (D-107, D-110).
+  activeNameKey   String?
+  createdAt       DateTime   @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime   @default(now()) @updatedAt @db.Timestamptz(3)
+
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// Restrict: an account with a goal cannot be deleted (D-106).
+  account       Account  @relation("GoalAccount", fields: [userId, accountId], references: [userId, id], onDelete: Restrict)
+  /// Composite like every reference, so a goal cannot hold another user's
+  /// account in the unique below (D-111).
+  activeAccount Account? @relation("ActiveGoalAccount", fields: [userId, activeAccountId], references: [userId, id], onDelete: Restrict)
+
+  /// At most one goal that is not archived per account, and one name among
+  /// them: archived goals have null in both, and NULLs never collide (D-110).
+  @@unique([activeAccountId])
+  @@unique([userId, activeNameKey])
 }

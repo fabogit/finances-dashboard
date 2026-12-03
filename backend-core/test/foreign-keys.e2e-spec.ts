@@ -16,7 +16,42 @@ interface ForeignKey {
   columns: string[];
   target: string;
   targetColumns: string[];
+  onDelete: string;
 }
+
+// Every reference between models and what deleting its target does, as
+// data-model.md describes it (D-29, D-91, D-95, D-106, D-127). `userId -> User`
+// cascades on every table: deleting a user deletes their rows.
+const REFERENCES = [
+  'Account.defaultImportTemplateId -> ImportTemplate RESTRICT',
+  'Category.groupId -> CategoryGroup RESTRICT',
+  'ImportTemplateCategoryMapping.categoryId -> Category CASCADE',
+  'ImportTemplateCategoryMapping.templateId -> ImportTemplate CASCADE',
+  'MonthlyBudget.categoryId -> Category CASCADE',
+  'Payee.defaultCategoryId -> Category RESTRICT',
+  'RuleAction.accountId -> Account CASCADE',
+  'RuleAction.categoryId -> Category CASCADE',
+  'RuleAction.payeeId -> Payee CASCADE',
+  'RuleAction.ruleId -> Rule CASCADE',
+  'RuleCondition.ruleId -> Rule CASCADE',
+  'RuleConditionReference.accountId -> Account CASCADE',
+  'RuleConditionReference.conditionId -> RuleCondition CASCADE',
+  'RuleConditionReference.payeeId -> Payee CASCADE',
+  'SavingsGoal.accountId -> Account RESTRICT',
+  'SavingsGoal.activeAccountId -> Account RESTRICT',
+  'Transaction.accountId -> Account RESTRICT',
+  'Transaction.categoryId -> Category RESTRICT',
+  'Transaction.payeeId -> Payee RESTRICT',
+  'Transaction.transferId -> Transaction RESTRICT',
+];
+
+const ON_DELETE: Record<string, string> = {
+  a: 'NO ACTION',
+  r: 'RESTRICT',
+  c: 'CASCADE',
+  n: 'SET NULL',
+  d: 'SET DEFAULT',
+};
 
 // References between models carry the owner (D-111, data-model invariant 18).
 // The API side of DM-6, one isolation test per reference, comes with #108.
@@ -40,7 +75,8 @@ describe('Foreign keys (E2E, database)', () => {
                  ORDER BY k.i) AS "columns",
            ARRAY(SELECT a.attname::text FROM unnest(c.confkey) WITH ORDINALITY AS k(attnum, i)
                  JOIN pg_attribute a ON a.attrelid = c.confrelid AND a.attnum = k.attnum
-                 ORDER BY k.i) AS "targetColumns"
+                 ORDER BY k.i) AS "targetColumns",
+           c.confdeltype::text AS "onDelete"
     FROM pg_constraint c
     WHERE c.contype = 'f' AND c.connamespace = 'public'::regnamespace`;
 
@@ -95,6 +131,22 @@ describe('Foreign keys (E2E, database)', () => {
         columns: ['userId', expect.any(String)],
         targetColumns: ['userId', 'id'],
       });
+    }
+  });
+
+  it('every reference has the deletion behaviour of the data model', async () => {
+    const all = await foreignKeys();
+    const unquote = (name: string) => name.replaceAll('"', '');
+    const described = all
+      .filter((fk) => fk.target !== '"User"')
+      .map(
+        (fk) =>
+          `${unquote(fk.table)}.${fk.columns[1]} -> ${unquote(fk.target)} ${ON_DELETE[fk.onDelete]}`,
+      );
+
+    expect(described.sort()).toEqual(REFERENCES);
+    for (const fk of all.filter((fk) => fk.target === '"User"')) {
+      expect(ON_DELETE[fk.onDelete], fk.table).toBe('CASCADE');
     }
   });
 
