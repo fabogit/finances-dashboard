@@ -17,20 +17,18 @@ All commands run from `backend-core/`, from fish or a shell with fnm loaded. The
 
 1. **Edit** `prisma/schema.prisma`. From Schema v2 (#89), every model carries `userId` and unique constraints and indexes include it, enforced by the mechanism of D-48 ([ADR-0001](../../documents/adr/0001-userid-on-all-models.md)).
 2. **Regenerate the client:** `pnpm prisma generate`.
-3. **Apply** to the local database: `pnpm run prisma:push`. If the change cannot be applied over the existing data, reset:
-
-   ```bash
-   pnpm exec dotenv-cli -e .env.local -- prisma db push --force-reset
-   ```
+3. **Apply** to the local database: `pnpm run prisma:push`. If the change cannot be applied over the existing data, reset with `pnpm run prisma:reset` (`prisma db push --force-reset`).
 
    This erases the local database, and nothing refills it: there is no seed until the generator of #90 (the v1 seed was retired in #148). Imports must stay repeatable: the bank files are the source.
+
+   Prisma 7 refuses `--force-reset` and `--accept-data-loss` when an AI agent runs them, until the maintainer consents. An agent asks before resetting the local database. For the test database it recreates the container instead (`pnpm run db:test:down`, `db:test:up`, `db:test:push`): its data is in memory, so `db push` applies the schema to an empty database.
 4. **Update the seed generator** (from #90) in the same pull request, if the change touches data it creates: the seed always matches the current schema (D-31). Until #90 there is no seed to update.
 5. **Update the spec** (`documents/domain/data-model.md`) if the model changed.
 6. **Verify** with [test-backend.md](test-backend.md). The end-to-end script applies the schema to a fresh test database with `db push`, so it catches a schema that does not apply.
 
-## Do not use
+## No `prisma migrate`
 
-`prisma:migrate`, `prisma:reset`, `prisma:deploy` and `db:test:migrate` are leftovers of `prisma migrate`. `prisma:migrate` would create a migrations folder, and `prisma:reset` (`migrate reset`) leaves an empty database when there are no migrations. Issue #89 removes or aligns them.
+There are no `migrate` scripts until the baseline: #89 removed `prisma:migrate`, `prisma:deploy` and `db:test:migrate`, and turned `prisma:reset` into `db push --force-reset`. Do not run `prisma migrate` by hand either: `migrate dev` would create a migrations folder.
 
 ## Changing the method
 

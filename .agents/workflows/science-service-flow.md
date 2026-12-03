@@ -35,7 +35,7 @@ backend-science/
 5. In the same pull request:
    - the TypeScript DTOs and the caller in `backend-core/src/modules/science/`;
    - [`science-contract.md`](../../documents/architecture/science-contract.md).
-6. Money stays `Decimal`; remember that it travels as a JSON string ([Types](../../documents/architecture/science-contract.md#types)).
+6. Money is an integer number of cents in both directions: an `int` in Python, a `number` in TypeScript, an integer in JSON, never a decimal or a float ([Types](../../documents/architecture/science-contract.md#types), D-59, [ADR-0009](../../documents/adr/0009-money-in-integer-cents.md)). The v1 forecast and goal projection still exchange decimals as JSON strings until #96 and #94 rebuild them.
 
 New functionality is computation only. If a change would move domain logic into Python (parsing, categorisation rules, persistence), stop and ask: it contradicts ADR-0005.
 

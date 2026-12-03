@@ -38,16 +38,32 @@ const rows = await this.prisma.$queryRaw<Row[]>`
 
 ```prisma
 model Transaction {
-  userId     String
-  categoryId String?
-  category   Category? @relation(fields: [userId, categoryId], references: [userId, id])
+  userId     String    @db.Uuid
+  categoryId String?   @db.Uuid
+  category   Category? @relation(fields: [userId, categoryId], references: [userId, id], onDelete: Restrict, onUpdate: Restrict)
 }
 
 model Category {
-  id     String @id @default(uuid())
-  userId String
+  id     String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId String @db.Uuid
   @@unique([userId, id])
 }
+```
+
+   The composite key changes how a reference is written and cleared, and the Prisma Client does not warn (spike of #89, D-127):
+
+   - **Write the ids as scalars**, `{ userId, categoryId }`, never with a nested `connect`. A `connect` on a composite relation writes `userId` from the connected row: `user: { connect: { id: A } }` with `defaultImportTemplate: { connect: { id: <B's template> } }` creates an account owned by B, with no error.
+   - **Clear a reference with `xId: null`**, never with `disconnect: true`, which also sets `userId` to `null` and fails.
+   - **No `onDelete: SetNull`** on a composite key: it sets `userId` to `null` too and the deletion fails. A reference cleared when its target is deleted restricts the deletion, and the flow clears it and deletes in one database transaction:
+
+```typescript
+await this.prisma.$transaction([
+  this.prisma.account.updateMany({
+    where: { defaultImportTemplateId: templateId },
+    data: { defaultImportTemplateId: null },
+  }),
+  this.prisma.importTemplate.delete({ where: { id: templateId } }),
+]);
 ```
 
 6. **One isolation test per foreign key (#108).** For every reference (category, payee, account, transfer counterpart, import template, goal account), an end-to-end test writes with the id of another user's row and expects a 4xx.

@@ -42,11 +42,19 @@ Useful variants, from `backend-core/`:
 3. `test:e2e` runs Vitest with `vitest.config.e2e.ts`: `test/setup-e2e.ts` loads `.env.test`, and the `*.e2e-spec.ts` files run one at a time (`fileParallelism: false`), because they share the database;
 4. `db:test:down` removes the container.
 
-The core has no domain route while the v1 modules are retired (#148, D-125; v1 stays readable at the tag `v1.0.0`), so the end-to-end tests cover what does not depend on one: the HTTP adapter and its body parser (`http-body`), the static files and the single-page fallback, the security headers, CORS and the global error format (`static-assets`), Swagger (`swagger`), and that the application starts against the test database (`app`). Four files, 18 tests.
+The core has no domain route while the v1 modules are retired (#148, D-125; v1 stays readable at the tag `v1.0.0`), so the end-to-end tests cover what does not depend on one: the HTTP adapter and its body parser (`http-body`), the static files and the single-page fallback, the security headers, CORS and the global error format (`static-assets`), Swagger (`swagger`), and that the application starts against the test database (`app`). Two more files test the schema itself on the test database, with a Prisma client from `test/support/database.ts`: the data-model examples DM-1 to DM-5, the column types, the unique constraints and the uniqueness of savings goals (`data-model`), and the composite foreign keys, DM-6, the deletion and update behaviour of every reference and the deletion of a user (`foreign-keys`). Six files, 41 tests; the API side of these examples comes with the modules (DM-3 with #91, DM-6 with #108).
 
 The routes they call, `POST /api/v1/test/echo` and `GET /api/v1/test/ping`, exist only in the test application: `test/support/test-routes.controller.ts`, registered by `TestAppModule` next to `AppModule`, never in `src/`. A test builds its application with `createApp()` from `test/create-app.ts`, on the same HTTP adapter as `main.ts` ([ADR-0011](../adr/0011-native-http-adapter.md)); `static-assets.e2e-spec.ts` and `swagger.e2e-spec.ts` build it with `NestFactory.create(TestAppModule)`, as `main.ts` does, so that the static files and the Swagger UI are served. A route that comes back with a rebuilt module (the upload limit with #93 and #142, the science error mapping with #96) is tested on its own route, not on the test one.
 
-If a run is interrupted, the container may stay up: `pnpm run db:test:down`.
+If a run is interrupted, the container may stay up: `pnpm run db:test:down`. To apply a schema change to a test database that is already up, recreate it (`db:test:down`, `db:test:up`, `db:test:push`): its data is in memory, so `db push` never needs `--accept-data-loss`.
+
+## Time zone
+
+The unit and end-to-end tests run in `America/New_York`, locally and in CI (DM-1). A `DATE` column reaches JavaScript as a `Date` at midnight UTC, so code that reads it with the local getters (`getDate()`, `getMonth()`) is wrong only off UTC: on a machine in UTC, as CI runners are, every calendar-date test would pass whatever the code does. New York is behind UTC, so such code reads the previous day and the test fails. At the database level DM-1 checks the column types and the month computed in SQL, which no time zone changes; the time zone protects the tests of the code that reads dates, from the modules on (the API side of DM-1, ANL-3).
+
+- `vitest.config.ts` and `vitest.config.e2e.ts` set `process.env.TZ` before the workers start, from `TEST_TIME_ZONE` in `test/support/time-zone.ts`. A `TZ` set outside, such as the runner's `UTC`, does not change it, so `ci.yaml` sets none.
+- `test/setup-time-zone.ts`, the first setup file of both suites, fails every test file if the time zone is not that one.
+- The opposite mistake, building a date with the local constructor (`new Date(2026, 10, 1)`), shows only ahead of UTC: tests of code that builds dates from text, such as the import parser, cover it on their own.
 
 The tests pass without the science service running, as they do in CI.
 
@@ -67,7 +75,7 @@ CI reads the Node version from `backend-core/.nvmrc` and the pnpm version from `
 
 ## Database sync method and CI
 
-Until the MVP the end-to-end script and the `core-e2e-tests` job apply the schema with `prisma db push` (D-19). What a change of method must update is listed in [`AGENTS.md` § Database sync method](../../AGENTS.md#database-sync-method). The leftovers of `migrate` are not used until then ([database-migration-flow.md](../../.agents/workflows/database-migration-flow.md#do-not-use)).
+Until the MVP the end-to-end script and the `core-e2e-tests` job apply the schema with `prisma db push` (D-19). What a change of method must update is listed in [`AGENTS.md` § Database sync method](../../AGENTS.md#database-sync-method). There are no `migrate` scripts until then ([database-migration-flow.md](../../.agents/workflows/database-migration-flow.md#no-prisma-migrate)).
 
 ## Troubleshooting
 
