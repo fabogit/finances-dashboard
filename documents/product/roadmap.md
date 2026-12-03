@@ -9,7 +9,7 @@ The plan rewrites the schema once, then rebuilds the modules flow by flow in dep
 Six MVP milestones grouped by theme, plus two after the MVP (D-45). Each MVP milestone ends with its own Review & consolidation issue ([below](#review--consolidation)).
 
 - **M1 · Groundwork** — fixes that survive the redesign, documentation restructured with agent entry files, dependencies refreshed (NestJS 12), the core toolchain on the NestJS 12 project defaults, the science toolchain, the native HTTP adapter, the validation choice, the runtime on Node 26, the versioned index of the decisions, and the v2 specs. Step 1.
-- **M2 · Ledger** — Schema v2 and the profile-based seed, accounts with derived balances, category groups, transactions with `kind` and transfers. Steps 2, 3, 4, 6.
+- **M2 · Ledger** — Schema v2 and the profile-based seed, per-user isolation with a fixed user, accounts with derived balances, category groups, transactions with `kind` and transfers, then closing, reopening and deleting accounts. Steps 2, 3, 4, 6.
 - **M3 · Import** — payees and rules, then the guided import: templates, column mapper, stateless preview, layered deduplication, transfer detection. Steps 5, 7.
 - **M4 · Planning** — monthly budget per category and savings goals on a dedicated account. Steps 8, 9.
 - **M5 · Insights** — analytics aggregated in the database with the `kind` rules, Net Worth history, a robust `ScienceClient` with the adapted forecast. Steps 10, 11.
@@ -24,18 +24,20 @@ Six MVP milestones grouped by theme, plus two after the MVP (D-45). Each MVP mil
    - Documentation restructured, ADRs, roadmap, `AGENTS.md` (#86).
    - Dependency refresh and NestJS 12 (#87), after #85 and #86.
    - Static fallback fix (#111) and client scaffold spec fix (#112), after #87.
+   - Goal projection amounts no longer serialised as raw `Decimal` objects (#117), and CI required checks reported on pull requests outside the backend (#121).
    - Core toolchain on the NestJS 12 project defaults: ESM, Vitest, oxlint, with oxfmt instead of Prettier (#109), after #87 and #111, before the v2 tests are written (D-53).
    - Science toolchain: uv, `pyproject.toml` and ruff (#110), after #86; a different perimeter from #87, so the two can run in parallel (D-51).
    - Native HTTP adapter, `@nestjs/platform-node` (#88), after #87, #109 and #111, and not before 2026-11-17 (D-52); decided in [ADR-0011](../adr/0011-native-http-adapter.md) (D-121).
-   - Validation: Standard Schema (Zod) or class-validator (#113), after #109 and before Schema v2, so the v2 DTOs are written once (D-54).
+   - Validation with Standard Schema and Zod (#113), after #109 and before Schema v2, so the v2 DTOs are written once (D-54); decided in [ADR-0010](../adr/0010-validation-with-zod.md) (D-120).
    - Runtime on Node 26 LTS (#133), with no dependencies (D-116).
    - **v2 specs: data model and flow documents (#104)**, after #86 and **before Schema v2**: the data model and one flow document per MVP area, with numbered Given / When / Then examples (D-46, D-47).
+   - Documents and issues aligned after the v2 specs (#128), after #104.
    - Versioned index of the decisions, where the next decision ID and ADR number are taken (#135) (D-119).
-2. **Schema v2** (#89) and the **profile-based seed** (#90) (M2). Done alone, with no other session touching the code.
+2. **Schema v2** (#89) and the **profile-based seed** (#90) (M2). Done alone, with no other session touching the code. Then **per-user isolation with a fixed user** (#108): the request context and the Prisma extension, before the modules that rely on them (D-48).
 3. **Accounts with derived balances** (#91): starting balance, reconciliation, adjustments (M2).
 4. **Category groups and categories** (#92), with deletion that moves everything to a chosen category (M2).
 5. **Payees and rules** (#79) (M3).
-6. **Transactions with `kind`, and transfers** (#74) (M2).
+6. **Transactions with `kind`, and transfers** (#74) (M2). Then **closing, reopening and deleting accounts** (#134), which needs both accounts and transactions (D-118).
 7. **Guided import** (#93): templates, mapper, preview, deduplication, transfer detection (M3).
 8. **Monthly budget per category** (#75) (M4).
 9. **Savings goals on a dedicated account** (#94) (M4).
@@ -62,10 +64,12 @@ flowchart TD
     S1n["#133 Node 26"]
     S1i["#135 Decisions index"]
     S2["2 · Schema v2 + seed"]
+    S2i["#108 Isolation"]
     S3["3 · Accounts, derived balances"]
     S4["4 · Categories"]
     S5["5 · Payees and rules"]
     S6["6 · Transactions and transfers"]
+    S6c["#134 Closing accounts"]
     S7["7 · Import"]
     S8["8 · Monthly budget"]
     S9["9 · Goals"]
@@ -80,9 +84,10 @@ flowchart TD
     S1c --> S1s --> S2
     S1n --> S2
     S1i --> S2
-    S2 --> S3 & S4
+    S2 --> S2i --> S3 & S4
     S4 --> S5
     S3 & S4 --> S6
+    S6 --> S6c
     S5 & S6 --> S7
     S4 --> S8
     S3 --> S9
@@ -95,7 +100,7 @@ flowchart TD
 
 - **The schema is the bottleneck:** everything after step 2 depends on it. No two open sessions change `schema.prisma` at the same time.
 - **At most two issue sessions at once.** The limit is the maintainer's attention for reports and reviews, not the tooling.
-- Pairs that work together: #85 with #86; #110 with #87; steps 3 and 4; steps 8 and 9; a client screen with the next backend step.
+- Pairs that work together: steps 3 and 4; steps 8 and 9; a client screen with the next backend step.
 
 ## Versioning
 
@@ -136,12 +141,13 @@ M1 (#98) pilots the step.
 - **Per-user isolation not yet enforced.** v1 does not isolate users ([architecture § Multi-tenancy](../architecture/overview.md#multi-tenancy)), and there is no authentication until the post-MVP milestone. **Planned (D-48):** the request context and the Prisma extension that enforce isolation are built in M2 by #108, with a fixed user until authentication; that part of #63 moves into #108. Until authentication exists, nothing beyond the generated `demo` data should be exposed publicly.
 - **Science "no result" outcomes still answered as 200 with an error body.** Since #85, failed calls to Python get timeouts, retries and real HTTP errors (502, 503, 504). Insufficient history, invalid dates and unreachable goals are still passed through as `200 { error }`. They follow D-49 (422 for insufficient data, an explicit outcome for unreachable goals): the goal projection changes with #94, the forecast and the removal of the leftovers with #96.
 - **Analytics in memory and in floating point.** In v1 distribution and monthly trends load every row and sum with `toNumber()`; the issue that claimed otherwise (#76) was closed without the work. Rewritten in the database by #95.
-- **Toolchain holds (#87, checked again in #109 on 2026-11-09).** Majors held back, each with its reason:
-  - **TypeScript 7.** The Nest CLI (`@nestjs/cli` 12.0.12 depends on `typescript ~6.0.2`) and Angular 22 (`<6.1`) cap TypeScript at 6.0. `ts-jest` and `typescript-eslint`, the other caps, left with #109.
+- **`xlsx` parser with known advisories.** The v1 upload parses files with `xlsx` 0.18.5, which has two high advisories (prototype pollution GHSA-4r6h-8v6p-xvw6, ReDoS GHSA-5pgg-2g8v-p4x9). SheetJS publishes fixed versions only on its own CDN, not on npm, and since #143 they are the only advisories `pnpm audit --prod` reports. The v1 upload goes away with #93, which chooses a maintained parser.
+- **Toolchain holds (#87, checked again in #109 on 2026-11-09 and in #98 on 2026-12-03).** Majors held back, each with its reason:
+  - **TypeScript 7.** The Nest CLI (`@nestjs/cli` 12.0.15 depends on `typescript ~6.0.2`) and Angular 22 (`<6.1`, 22.3 included) cap TypeScript at 6.0. `ts-jest` and `typescript-eslint`, the other caps, left with #109.
   - **Prisma 8.** A release candidate only. npm's `latest` tag points to it, so Prisma is pinned to `^7.10`: never `prisma@latest`.
   - **`@types/node` 27 and later.** The types follow the Node 26 LTS runtime (#133).
 
   **Spike of #109 (2026-11-09), passed:** with `"type": "module"` and Vitest 5.1 without SWC, the Prisma client (`prisma-client-js`, `@prisma/client` 7.10), supertest, `ValidationPipe` with decorator metadata and the v1 `Decimal` serialisation work in the unit and end-to-end tests; no hold, and the D-50 fallback (keeping the previous test runner) was not needed. The only test change was a `require()` turned into `await import()`. The toolchain of the core is now the `nest new` one with oxfmt ([setup § Toolchain](../development/setup.md#toolchain)). `@angular/animations` is deprecated in Angular 22 and still used by `provideAnimationsAsync` in `client-preview`.
-- **Tests across the core ↔ science boundary.** The end-to-end job runs without the science service, so an outcome that Python produces, such as the `422` for insufficient history that the core translates (GOL-6, ANL-5), cannot be reached there. The method is to be chosen before #94 and #96: the science service in the end-to-end job, or contract tests in pytest with a mirroring mock in the core.
+- **Tests across the core ↔ science boundary.** The end-to-end job runs without the science service, so an outcome that Python produces, such as the `422` for insufficient history that the core translates (GOL-6, ANL-5), cannot be reached there. The method is to be chosen before #94 and #96: the science service in the end-to-end job, or contract tests in pytest with a mirroring mock in the core. The M1 review found that the core's mocks already differ from what Python returns (#98, F-25).
 - **Calendar dates in a UTC test environment.** A `DATE` column reaches JavaScript as a `Date` at midnight UTC; code that reads it with local getters is wrong only off UTC, so DM-1 and ANL-3 pass on a machine in UTC whatever the code does. The unit and end-to-end suites should run with a time zone other than UTC (for example `TZ=America/New_York`) from Schema v2 (#89) onwards.
 - **An incomplete application between steps 2 and 11.** The modules are rewritten one flow at a time, so the application is not usable end to end in between. Accepted: there are no external users.
