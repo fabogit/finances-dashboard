@@ -1,6 +1,11 @@
 import { PrismaClient } from '@prisma/client';
+import { toNameKey } from '../src/common/name-key.js';
 import {
   createAccount,
+  createCategory,
+  createGroup,
+  createPayee,
+  createTemplate,
   createTestPrisma,
   createUser,
   resetDatabase,
@@ -54,6 +59,43 @@ describe('Data model (E2E, database)', () => {
     // why the suites run in America/New_York.
     const read = await prisma.transaction.findUniqueOrThrow({ where: { id } });
     expect(read.date.toISOString().slice(0, 10)).toBe('2026-11-01');
+  });
+
+  it('DM-2: unique constraints are per user', async () => {
+    const userA = await createUser(prisma);
+    const userB = await createUser(prisma);
+    await createGroup(prisma, userA, 'Home');
+
+    await expect(createGroup(prisma, userB, 'Home')).resolves.toBeDefined();
+    // "home " has the name key `home`, like A's "Home".
+    expect(toNameKey('home ')).toBe('home');
+    expect(await sqlStateOf(createGroup(prisma, userA, 'home '))).toBe('23505');
+  });
+
+  it('DM-2: account, payee and template names are unique per user, ignoring case (D-110)', async () => {
+    const userA = await createUser(prisma);
+    const userB = await createUser(prisma);
+    for (const create of [createAccount, createPayee, createTemplate]) {
+      await create(prisma, userA, 'Esselunga');
+      await expect(create(prisma, userB, 'Esselunga')).resolves.toBeDefined();
+      expect(await sqlStateOf(create(prisma, userA, ' ESSELUNGA'))).toBe(
+        '23505',
+      );
+    }
+  });
+
+  it('DM-2: category names are unique per group, ignoring case (D-75, D-110)', async () => {
+    const userId = await createUser(prisma);
+    const home = await createGroup(prisma, userId, 'Home');
+    const car = await createGroup(prisma, userId, 'Car');
+    await createCategory(prisma, userId, home, 'Other');
+
+    await expect(
+      createCategory(prisma, userId, car, 'Other'),
+    ).resolves.toBeDefined();
+    expect(
+      await sqlStateOf(createCategory(prisma, userId, home, 'other')),
+    ).toBe('23505');
   });
 
   it('DM-3: amounts are exact integers in cents', async () => {

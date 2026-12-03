@@ -46,6 +46,23 @@ enum AccountType {
   OTHER
 }
 
+/// The 50/30/20 classification of a category (D-62); null means not classified.
+enum ExpenseType {
+  NEEDS
+  WANTS
+  SAVINGS
+}
+
+/// How an import template reads the sign of an amount.
+enum SignConvention {
+  /// One column, positive in and negative out.
+  SIGNED
+  /// One column with the opposite sign, as some card statements give it.
+  SIGNED_FLIPPED
+  /// Two columns, money in and money out, both positive.
+  IN_OUT
+}
+
 /// The owner of every other row (D-58). Until authentication, requests run as
 /// one fixed user that the seed creates (D-48).
 model User {
@@ -55,30 +72,39 @@ model User {
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   updatedAt DateTime @default(now()) @updatedAt @db.Timestamptz(3)
 
-  accounts     Account[]
-  transactions Transaction[]
+  accounts               Account[]
+  transactions           Transaction[]
+  categoryGroups         CategoryGroup[]
+  categories             Category[]
+  payees                 Payee[]
+  importTemplates        ImportTemplate[]
+  importTemplateMappings ImportTemplateCategoryMapping[]
 }
 
 /// Anything that holds money or value. Its balance is derived from its
 /// transactions; there is no balance column (ADR-0003).
 model Account {
-  id          String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  userId      String      @db.Uuid
-  name        String
+  id                      String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId                  String      @db.Uuid
+  name                    String
   /// The name trimmed and in lower case (toNameKey, D-110).
-  nameKey     String
-  type        AccountType
+  nameKey                 String
+  type                    AccountType
   /// Set at creation and never changed (D-64).
-  isOnBudget  Boolean
-  currency    String
-  institution String?
+  isOnBudget              Boolean
+  currency                String
+  institution             String?
+  /// The template used when an upload names none (D-15, D-43).
+  defaultImportTemplateId String?     @db.Uuid
   /// Set when the account is closed (D-63), null when it is reopened (D-81).
-  closedAt    DateTime?   @db.Date
-  createdAt   DateTime    @default(now()) @db.Timestamptz(3)
-  updatedAt   DateTime    @default(now()) @updatedAt @db.Timestamptz(3)
+  closedAt                DateTime?   @db.Date
+  createdAt               DateTime    @default(now()) @db.Timestamptz(3)
+  updatedAt               DateTime    @default(now()) @updatedAt @db.Timestamptz(3)
 
-  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
-  transactions Transaction[]
+  user                  User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// Restrict: the import flow clears it before deleting the template (D-127).
+  defaultImportTemplate ImportTemplate? @relation(fields: [userId, defaultImportTemplateId], references: [userId, id], onDelete: Restrict)
+  transactions          Transaction[]
 
   @@unique([userId, nameKey])
   @@unique([userId, id])
@@ -96,7 +122,13 @@ model Transaction {
   time          DateTime?       @db.Time(0)
   /// Cents, signed: positive in, negative out.
   amount        Int
+  /// null means uncategorised (D-28); only a category, never a group (D-27).
+  categoryId    String?         @db.Uuid
+  /// Always null on a TRANSFER (D-72).
+  payeeId       String?         @db.Uuid
   notes         String?
+  /// The other side of a transfer, set on both sides (D-24, D-70).
+  transferId    String?         @db.Uuid
   /// The bank's description as imported (D-22, D-23).
   description   String?
   /// The payee text from the bank after deterministic cleanup (D-22).
@@ -108,13 +140,146 @@ model Transaction {
   createdAt     DateTime        @default(now()) @db.Timestamptz(3)
   updatedAt     DateTime        @default(now()) @updatedAt @db.Timestamptz(3)
 
-  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user       User         @relation(fields: [userId], references: [id], onDelete: Cascade)
   /// Restrict: a forced deletion removes the transactions first, in its flow (D-80).
-  account Account @relation(fields: [userId, accountId], references: [userId, id], onDelete: Restrict)
+  account    Account      @relation(fields: [userId, accountId], references: [userId, id], onDelete: Restrict)
+  /// Restrict: deleting a category or a payee goes through its flow (D-29, D-91, D-127).
+  category   Category?    @relation(fields: [userId, categoryId], references: [userId, id], onDelete: Restrict)
+  payee      Payee?       @relation(fields: [userId, payeeId], references: [userId, id], onDelete: Restrict)
+  /// Restrict: both sides are deleted together, or the flow clears the counterpart (D-80, D-127).
+  transfer   Transaction? @relation("TransferPair", fields: [userId, transferId], references: [userId, id], onDelete: Restrict)
+  transferOf Transaction? @relation("TransferPair")
 
   @@unique([accountId, bankId])
   @@unique([accountId, importHash])
+  /// A transaction is the counterpart of at most one other. Prisma needs the
+  /// unique on the fields of the one-to-one relation; with the composite key it
+  /// is the same as unique transferId.
+  @@unique([userId, transferId])
   @@unique([userId, id])
   @@index([userId, accountId, date])
   @@index([userId, date])
+  @@index([userId, categoryId])
+  @@index([userId, payeeId])
+}
+
+/// A container of categories, such as "Home". It holds no transactions and no
+/// budget amounts (D-27).
+model CategoryGroup {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId    String   @db.Uuid
+  name      String
+  /// The name trimmed and in lower case (toNameKey, D-110).
+  nameKey   String
+  /// Its categories are income, for the budget and the analytics (D-74).
+  isIncome  Boolean
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @default(now()) @updatedAt @db.Timestamptz(3)
+
+  user       User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  categories Category[]
+
+  @@unique([userId, nameKey])
+  @@unique([userId, id])
+}
+
+/// Where a transaction or a budget amount is classified. Exactly two levels: a
+/// category always belongs to a group and contains nothing (D-27).
+model Category {
+  id          String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId      String       @db.Uuid
+  groupId     String       @db.Uuid
+  name        String
+  /// The name trimmed and in lower case (toNameKey, D-110).
+  nameKey     String
+  expenseType ExpenseType?
+  /// Stable key of a category created by the bootstrap; it does not protect it (D-28).
+  systemKey   String?
+  createdAt   DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime     @default(now()) @updatedAt @db.Timestamptz(3)
+
+  user  User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// Restrict: a group with categories is deleted by its flow.
+  group CategoryGroup @relation(fields: [userId, groupId], references: [userId, id], onDelete: Restrict)
+
+  transactions           Transaction[]
+  defaultOfPayees        Payee[]
+  importTemplateMappings ImportTemplateCategoryMapping[]
+
+  @@unique([groupId, nameKey])
+  @@unique([userId, systemKey])
+  @@unique([userId, id])
+}
+
+/// The clean name of who was paid or who paid (D-12, D-22).
+model Payee {
+  id                String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId            String   @db.Uuid
+  name              String
+  /// The name trimmed and in lower case (toNameKey, D-110); also the import's lookup by name.
+  nameKey           String
+  /// Proposed for the payee's transactions when no rule sets a category (D-13).
+  defaultCategoryId String?  @db.Uuid
+  createdAt         DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime @default(now()) @updatedAt @db.Timestamptz(3)
+
+  user            User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// Restrict: the category deletion moves it first (D-29, D-127).
+  defaultCategory Category?     @relation(fields: [userId, defaultCategoryId], references: [userId, id], onDelete: Restrict)
+  transactions    Transaction[]
+
+  @@unique([userId, nameKey])
+  @@unique([userId, id])
+}
+
+/// A named, reusable mapping of a bank file (D-15, D-43).
+model ImportTemplate {
+  id               String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId           String         @db.Uuid
+  name             String
+  /// The name trimmed and in lower case (toNameKey, D-110).
+  nameKey          String
+  /// The first row of data in the file.
+  startRow         Int
+  /// The csv delimiter; null for xlsx.
+  delimiter        String?
+  /// The column of each field; its shape is decided by #93 (D-84, D-85).
+  columns          Json
+  dateFormat       String
+  decimalSeparator String
+  signConvention   SignConvention
+  /// The booking status value that means "not booked yet" (D-85).
+  notBookedValue   String?
+  /// Days around a row's date for the approximate match, 1 to 90 (D-88).
+  matchWindowDays  Int            @default(7)
+  /// The file's header row, for the proposal by exact match (D-83).
+  headerSignature  String?
+  createdAt        DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime       @default(now()) @updatedAt @db.Timestamptz(3)
+
+  user             User                            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  defaultOf        Account[]
+  categoryMappings ImportTemplateCategoryMapping[]
+
+  @@unique([userId, nameKey])
+  @@unique([userId, id])
+}
+
+/// A bank's category value mapped to one of the user's categories (D-13, D-95).
+model ImportTemplateCategoryMapping {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId       String   @db.Uuid
+  templateId   String   @db.Uuid
+  /// The bank's value, as read.
+  bankCategory String
+  categoryId   String   @db.Uuid
+  createdAt    DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime @default(now()) @updatedAt @db.Timestamptz(3)
+
+  user     User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  template ImportTemplate @relation(fields: [userId, templateId], references: [userId, id], onDelete: Cascade)
+  /// Cascade when there is no target; the category deletion moves it first otherwise (D-95).
+  category Category       @relation(fields: [userId, categoryId], references: [userId, id], onDelete: Cascade)
+
+  @@unique([templateId, bankCategory])
 }

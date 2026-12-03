@@ -42,6 +42,61 @@ export async function createAccount(
   return account.id;
 }
 
+export async function createGroup(
+  prisma: PrismaClient,
+  userId: string,
+  name: string,
+): Promise<string> {
+  const group = await prisma.categoryGroup.create({
+    data: { userId, name, nameKey: toNameKey(name), isIncome: false },
+  });
+  return group.id;
+}
+
+export async function createCategory(
+  prisma: PrismaClient,
+  userId: string,
+  groupId: string,
+  name: string,
+): Promise<string> {
+  const category = await prisma.category.create({
+    data: { userId, groupId, name, nameKey: toNameKey(name) },
+  });
+  return category.id;
+}
+
+export async function createPayee(
+  prisma: PrismaClient,
+  userId: string,
+  name: string,
+): Promise<string> {
+  const payee = await prisma.payee.create({
+    data: { userId, name, nameKey: toNameKey(name) },
+  });
+  return payee.id;
+}
+
+export async function createTemplate(
+  prisma: PrismaClient,
+  userId: string,
+  name: string,
+): Promise<string> {
+  const template = await prisma.importTemplate.create({
+    data: {
+      userId,
+      name,
+      nameKey: toNameKey(name),
+      startRow: 1,
+      delimiter: ';',
+      columns: { date: 'Data', description: 'Descrizione', amount: 'Importo' },
+      dateFormat: 'DD/MM/YYYY',
+      decimalSeparator: ',',
+      signConvention: 'SIGNED',
+    },
+  });
+  return template.id;
+}
+
 /**
  * The PostgreSQL error code (SQLSTATE) behind a rejected Prisma call, raw SQL
  * included: `23505` unique, `23503` foreign key, `23502` not null.
