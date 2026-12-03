@@ -1,7 +1,18 @@
-node_modules
-dist
-.git
-.gitignore
-npm-debug.log
-.env.*
-Dockerfile
+# Allowlist: the image gets only what fn-core needs to install, generate the
+# Prisma client and start. Everything else stays out: environment files,
+# coverage, tests, tool configurations, local builds and node_modules.
+# A new file the start needs is added below.
+*
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!nest-cli.json
+!tsconfig.json
+!tsconfig.build.json
+!prisma.config.ts
+!prisma/
+!src/
+
+# Never an environment file or a test, even inside an allowed folder
+**/.env*
+**/*.spec.ts

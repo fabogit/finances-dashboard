@@ -50,7 +50,13 @@ pnpm run docker:down
 | `fn-core` | `http://localhost:3000/docs` | NestJS, Swagger UI |
 | `fn-science` | `http://localhost:8000/docs` | FastAPI docs |
 
-On start `fn-core` runs `prisma generate`, `prisma db push --accept-data-loss` and `nest start --watch` with `nest-cli.docker.json` ([Toolchain](#toolchain)), so the database always matches the schema; `fn-science` runs uvicorn with reload. Logs: `docker logs -f fn-core`.
+Every port is published on `127.0.0.1` only, so the stack is reachable from this machine and not from the network: Docker's own firewall rules bypass ufw, and the credentials in `.env.compose_example` are public. The test database of `docker-compose.test.yml` (port 5433) is bound the same way.
+
+On start `fn-core` runs `prisma generate`, `prisma db push --accept-data-loss` and `nest start --watch`, so the database always matches the schema; `fn-science` runs uvicorn with reload. Logs: `docker logs -f fn-core`.
+
+`fn-core` mounts only `backend-core/src` and `backend-core/prisma`: an edit there is picked up by the watch. `dist/` and `node_modules` live in the container, and every other file (`package.json`, the lockfile, `tsconfig*.json`, `nest-cli.json`, `prisma.config.ts`) comes from the image, so a change to one of them needs a rebuild, which `pnpm run docker:up` always does (`--build`). Nothing is mounted inside the bind mounts, so Docker creates no root-owned folder in the working tree ([D-126](../decisions.md)).
+
+The core image gets only what `backend-core/.dockerignore` lets in: it is an allowlist (the package files, the TypeScript and Nest configuration, `prisma/` and `src/`), and environment files and specs stay out even inside those folders. A new file that the start needs is added there.
 
 ## Run locally
 
@@ -100,7 +106,7 @@ The schema is applied with `prisma db push`, not migrations, until the MVP (D-19
 `backend-core` follows what `nest new` generates in NestJS 12 for an ESM project (`@nestjs/schematics` 12.0.13), with oxfmt instead of Prettier (D-53):
 
 - **ESM:** `"type": "module"`, `.js` extensions on relative imports, `import.meta.dirname`, top-level `await bootstrap()`.
-- **Build:** `tsconfig.build.json` compiles `src/` only (`rootDir: ./src`) into `dist/`, which `nest build` empties first (`deleteOutDir`); `pnpm build && pnpm start:prod` runs `node dist/main`. In Docker, `fn-core` starts with `nest-cli.docker.json`, the same configuration with `deleteOutDir: false`; keep the two files aligned. `prisma/` and `prisma.config.ts` are not built.
+- **Build:** `tsconfig.build.json` compiles `src/` only (`rootDir: ./src`) into `dist/`, which `nest build` and `nest start` empty first (`deleteOutDir`), in Docker too; `pnpm build && pnpm start:prod` runs `node dist/main`. `prisma/` and `prisma.config.ts` are not built.
 - **Tests:** Vitest, `vitest.config.ts` (unit, `*.spec.ts`) and `vitest.config.e2e.ts` (`*.e2e-spec.ts`), with globals; decorator metadata works without SWC.
 - **Lint:** `oxlint --type-aware` (`oxlint-tsgolint`), rules in `.oxlintrc.json`.
 - **Format:** oxfmt, options in `.oxfmtrc.json`.
@@ -118,8 +124,7 @@ The schema is applied with `prisma db push`, not migrations, until the MVP (D-19
 | `vitest.config.e2e.ts` | Adds `setupFiles: ['./test/setup-e2e.ts']` (loads `.env.test`) and `fileParallelism: false` | The end-to-end files share one real database |
 | Express (`@nestjs/platform-express`) | The native Node adapter, `NodeAdapter` from `@nestjs/platform-node`, in `main.ts` and in the end-to-end tests | D-52, [ADR-0011](../adr/0011-native-http-adapter.md) |
 | `tsconfig.json` | Adds `noUnusedLocals`, `noUnusedParameters` and `forceConsistentCasingInFileNames` | Checks already in use |
-| `nest-cli.json` only | Adds `nest-cli.docker.json` (`deleteOutDir: false`), used by the `fn-core` start command | `dist/` in `fn-core` is the mount point of the `backend_core_dist` volume, which cannot be removed (`EBUSY`) |
-| `tsconfig.build.json` | Adds `tsBuildInfoFile: ./dist/tsconfig.build.tsbuildinfo` | With `rootDir: ./src` the file lands next to the config, outside `dist/`: a stale copy makes tsc emit nothing where `dist/` is not emptied (the container), and the container would write it as root into the bind mount |
+| `tsconfig.build.json` | Adds `tsBuildInfoFile: ./dist/tsconfig.build.tsbuildinfo` | With `rootDir: ./src` and `incremental` the file lands next to the config, outside `dist/`, and survives `deleteOutDir`: tsc then finds it up to date and emits nothing into the emptied `dist/`. Inside `dist/` it goes with every emptying |
 | `@nestjs/mau` and the `deploy` script | Absent | The project does not deploy to Mau |
 | Generated `AGENTS.md` | Not used | The repository has its own |
 | Scaffold scripts only | Adds `format:check`, `test:e2e:docker`, `db:*`, `docker:*`, `prisma:*` | Project tasks |
@@ -135,7 +140,8 @@ In `client-preview`, `tsconfig.app.json` and `tsconfig.spec.json` set `rootDir: 
 | `fn-science` does not start | Missing Python dependency | `docker logs fn-science`; check that the dependency is in `pyproject.toml` and `uv.lock`, then `docker compose --env-file .env.compose up --build` from the repository root |
 | `fn-postgres` never becomes healthy | Port 5432 taken or a corrupted volume | Free the port; `pnpm run docker:down`, then `docker volume rm` the `postgres_data` volume (erases local data) |
 | `node` or `pnpm` not found, or the wrong version | Shell without fnm loaded | Run from fish, or `eval "$(fnm env --use-on-cd)"` |
-| `fn-core` runs old dependencies after a dependency update | The `backend_core_modules` volume keeps the `node_modules` of the first build: Docker fills a named volume from the image only when it is empty | `pnpm run docker:down`, then `docker volume rm` the `backend_core_modules` and `backend_core_dist` volumes, then `pnpm run docker:up` |
+| `fn-core` ignores a change to `package.json`, `tsconfig*.json`, `nest-cli.json` or `prisma.config.ts` | Only `src/` and `prisma/` are mounted; the other files come from the image | `pnpm run docker:up`, which rebuilds the image |
+| An empty, root-owned `backend-core/dist`, or unused `backend_core_modules` and `backend_core_dist` volumes | Left by a stack started before #144 (D-126) | `rmdir backend-core/dist` (no `sudo`: the parent folder is yours); `docker volume ls`, then `docker volume rm` the two volumes |
 | direnv does not activate the environment | `.envrc` not approved, or no `.venv` yet | `uv sync`, then `direnv allow` in `backend-science/` |
 | `uv sync --frozen` fails, or `uv lock --check` fails in CI | `uv.lock` out of date with `pyproject.toml` | `uv lock` in `backend-science/` and commit `uv.lock` |
 | `ModuleNotFoundError` in Python | `src` not on the path | pytest and pyright add it through `pyproject.toml`; for uvicorn pass `--app-dir src`, or use direnv |
