@@ -25,6 +25,8 @@ cp backend-core/.env.local_example backend-core/.env.local
 cp backend-core/.env.test_example backend-core/.env.test
 ```
 
+The core validates its environment at startup. A variable left empty (`PORT=`) counts as unset and takes its default; `DATABASE_URL` has none, so leaving it empty or out stops the core. A wrong value (`PORT=0`) stops it too, with one line per variable (`PORT: Too small: expected number to be >=1`). The schema, with every default and range, is `backend-core/src/common/env.schema.ts` ([D-124](../decisions.md)).
+
 ## Install
 
 ```bash
