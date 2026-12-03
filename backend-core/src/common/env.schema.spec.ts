@@ -96,6 +96,10 @@ describe('envSchema', () => {
       expect(parse({ ...base, [key]: '' })[key as keyof Env]).toBe(expected);
     });
 
+    it('should keep a text value of only spaces as it is', () => {
+      expect(parse({ ...base, HOST: '  ' }).HOST).toBe('  ');
+    });
+
     it('should reject an empty DATABASE_URL as a missing one', () => {
       expect(() => parse({ DATABASE_URL: '' })).toThrow('DATABASE_URL');
     });
