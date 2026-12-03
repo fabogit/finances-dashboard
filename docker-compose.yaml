@@ -6,8 +6,11 @@ services:
     restart: unless-stopped
     env_file:
       - .env.compose
+    # Every port is published on loopback only: Docker's own firewall rules
+    # bypass ufw, so a port on 0.0.0.0 would expose the example credentials
+    # to the network.
     ports:
-      - "${POSTGRES_PORT}:5432"
+      - "127.0.0.1:${POSTGRES_PORT}:5432"
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
@@ -32,7 +35,7 @@ services:
     env_file:
       - .env.compose
     ports:
-      - "${SERVER_PORT}:3000"
+      - "127.0.0.1:${SERVER_PORT}:3000"
     volumes:
       - ./backend-core:/app
       - backend_core_modules:/app/node_modules
@@ -59,7 +62,7 @@ services:
     env_file:
       - .env.compose
     ports:
-      - "${SCIENCE_PORT}:8000"
+      - "127.0.0.1:${SCIENCE_PORT}:8000"
     environment:
       # The container runs as root: bytecode written into the bind mount would
       # leave root-owned __pycache__ directories in the working tree.

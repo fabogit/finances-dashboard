@@ -6,8 +6,10 @@ services:
       POSTGRES_USER: test_user
       POSTGRES_PASSWORD: test_password
       POSTGRES_DB: finance_test_db
+    # Loopback only: Docker's firewall rules bypass ufw, and the credentials
+    # are public.
     ports:
-      - "5433:5432"
+      - "127.0.0.1:5433:5432"
     tmpfs:
       - /var/lib/postgresql/data
     healthcheck:

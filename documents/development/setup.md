@@ -50,6 +50,8 @@ pnpm run docker:down
 | `fn-core` | `http://localhost:3000/docs` | NestJS, Swagger UI |
 | `fn-science` | `http://localhost:8000/docs` | FastAPI docs |
 
+Every port is published on `127.0.0.1` only, so the stack is reachable from this machine and not from the network: Docker's own firewall rules bypass ufw, and the credentials in `.env.compose_example` are public. The test database of `docker-compose.test.yml` (port 5433) is bound the same way.
+
 On start `fn-core` runs `prisma generate`, `prisma db push --accept-data-loss` and `nest start --watch` with `nest-cli.docker.json` ([Toolchain](#toolchain)), so the database always matches the schema; `fn-science` runs uvicorn with reload. Logs: `docker logs -f fn-core`.
 
 ## Run locally
