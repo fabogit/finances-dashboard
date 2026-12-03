@@ -36,10 +36,13 @@ services:
       - .env.compose
     ports:
       - "127.0.0.1:${SERVER_PORT}:3000"
+    # Only the sources are mounted, for the watch. dist/ and node_modules
+    # stay in the container: a mount nested in a bind mount of the whole
+    # folder made Docker create its mount point on the host as root (D-126).
+    # Any other file comes from the image: `up --build` after changing one.
     volumes:
-      - ./backend-core:/app
-      - backend_core_modules:/app/node_modules
-      - backend_core_dist:/app/dist
+      - ./backend-core/src:/app/src
+      - ./backend-core/prisma:/app/prisma
     environment:
       - DATABASE_URL=postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@fn-postgres:5432/${POSTGRES_DB}?schema=public
       # - DATABASE_URL=${DATABASE_URL}
@@ -79,5 +82,3 @@ networks:
 
 volumes:
   postgres_data:
-  backend_core_modules:
-  backend_core_dist:
