@@ -54,6 +54,8 @@ Every port is published on `127.0.0.1` only, so the stack is reachable from this
 
 On start `fn-core` runs `prisma generate`, `prisma db push --accept-data-loss` and `nest start --watch` with `nest-cli.docker.json` ([Toolchain](#toolchain)), so the database always matches the schema; `fn-science` runs uvicorn with reload. Logs: `docker logs -f fn-core`.
 
+The core image gets only what `backend-core/.dockerignore` lets in: it is an allowlist (the package files, the TypeScript and Nest configuration, `prisma/` and `src/`), and environment files and specs stay out even inside those folders. A new file that the start needs is added there.
+
 ## Run locally
 
 **Core.** Start only the database, then the core with `.env.local`:
