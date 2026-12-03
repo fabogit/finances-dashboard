@@ -16,11 +16,11 @@ The adapter differs from Express on purpose in a few places, listed in [nestjs/n
 
 **The core runs on `NodeAdapter` from `@nestjs/platform-node`, with no options** (D-121).
 
-- `main.ts` passes `new NodeAdapter()` to `NestFactory.create<NestNodeApplication>()`; every end-to-end test builds its application through `test/create-app.ts`, which passes one to `createNestApplication()`, so the tests run on the same adapter. `test/static-assets.e2e-spec.ts` builds the full application with `NestFactory.create()` and a `NodeAdapter`, as `main.ts` does.
+- `main.ts` passes `new NodeAdapter()` to `NestFactory.create<NestNodeApplication>()`; every end-to-end test builds its application through `test/create-app.ts`, which passes one to `createNestApplication()`, so the tests run on the same adapter. `test/static-assets.e2e-spec.ts` and `test/swagger.e2e-spec.ts` build the full application with `NestFactory.create()` and a `NodeAdapter`, as `main.ts` does.
 - `trustProxy` and `querystringParser` are not set: the core reads no `req.ip`, has no `@Req()` or `@Res()`, and its query strings are flat. They are added when one is needed.
 - The JSON body parser keeps its defaults, `limit` 100 kb and `onProtoPoisoning`/`onConstructorPoisoning` set to `'error'`: a body with a `__proto__` or `constructor.prototype` key is a `400`.
 - The uploaded file is typed by a local `MulterFile` interface (`src/modules/transactions/interfaces/`), with the fields the upload reads. `@nestjs/platform-express`, `@types/express` and `@types/multer` are removed, and `multer` leaves `types` in `tsconfig.json`.
-- `@nestjs/common`, `@nestjs/core`, `@nestjs/testing` and `@nestjs/platform-node` are on the same version, 12.5.1: Nest releases them together, and 12.5.0 changed core and adapter together (middleware mounting, empty route parameters).
+- `@nestjs/common`, `@nestjs/core`, `@nestjs/testing` and `@nestjs/platform-node` are on one version, the one in the lockfile: Nest releases them together, and 12.5.0 changed core and adapter together (middleware mounting, empty route parameters).
 
 Before the switch, end-to-end tests pinned the behaviour on Express: the upload (a valid file, no file, a file over 5 MiB, a file that is not `.xlsx`, a file in another field), the helmet headers on an API response, a static file and the single-page fallback, the CORS preflight, a JSON body over 100 kb and malformed JSON. The same tests pass on the Node adapter.
 
@@ -32,7 +32,7 @@ Before the switch, end-to-end tests pinned the behaviour on Express: the upload 
 | CORS (`enableCors`) | Same preflight response, `204` with the allowed methods (end-to-end). |
 | Upload (`FileInterceptor`) | Imported from `@nestjs/platform-node`, the same Multer 2.5.0 as under Express; same `201`, `422` and `400` responses (end-to-end). A file over 5 MiB is a `413` since D-122 ([Amendments](#amendments)). |
 | `ServeStaticModule` (`@nestjs/serve-static` 12.1.1) | Serves through `useStaticAssets()`, with no `express` package; the fallback to `index.html` works (end-to-end). |
-| Swagger (`/docs`, `/docs-json`) | Served through `useStaticAssets()`, unchanged; checked with requests on the running application and in the `fn-core` image. |
+| Swagger (`/docs`, `/docs-json`) | Served through `useStaticAssets()`, unchanged: the UI, its assets and the OpenAPI document (end-to-end). Also checked by hand in the `fn-core` image. |
 | `ValidationPipe`, and `StandardSchemaValidationPipe` from step 3 (ADR-0010) | Unchanged: both read the parsed body and query, which the adapter fills as Express did. Prototype keys are rejected before either pipe. |
 
 ### Deliberate differences, checked one by one
@@ -83,7 +83,7 @@ About a third faster on the route that only crosses the framework, 10 to 20% fas
 ## Consequences
 
 - When NestJS 13 makes the Node adapter the default, `main.ts` and `test/create-app.ts` stay as they are.
-- An end-to-end test builds its application with `createApp()` from `test/create-app.ts`; one built without an adapter runs on Express, which is no longer installed.
+- An end-to-end test builds its application with `createApp()` from `test/create-app.ts`; one built without an adapter fails at startup: `@nestjs/platform-express` is not installed.
 - Paths are case-sensitive, and a mis-cased `/API/…` path gets the router's plain-text `404`.
 - A new Express middleware is checked against the [Express compatibility](https://docs.nestjs.com/http/performance#express-compatibility) list first: `res.render()`, `res.download()`, `req.accepts()` and Express settings, among others, do not exist on the Node adapter.
 - API responses carry no `ETag`. A route that needs conditional requests sets its own validator (from `updatedAt`, for instance, which also spares the server's work) and answers the `304` itself: the adapter does not, even when the handler sets `ETag`. A global middleware wrapping `res.send()` as Express does was rejected: a hash of every response and the adapter's fast path lost, to save bytes the application does not need to save.

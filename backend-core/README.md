@@ -97,7 +97,7 @@ pnpm run prisma:generate
 
 ### Unit Tests
 
-Comprehensive unit tests for services and repositories (90%+ coverage).
+Unit tests for services and repositories; `pnpm run test:cov` writes a coverage report.
 
 ```bash
 # Run all unit tests
@@ -123,14 +123,13 @@ pnpm run test:e2e
 
 ## CI/CD 🤖
 
-The core module is part of the global GitHub Actions workflow. Every push to `backend-core/**` triggers:
+The core is checked by the repository's GitHub Actions workflow, `.github/workflows/ci.yaml`, on every push and pull request to `main`:
 
-1. **Quality Check**: oxlint, oxfmt `--check` and `tsc`.
-2. **Security**: Prisma Client generation and dependency audit.
-3. **Unit Testing**: Full Vitest suite execution.
-4. **Integration**: E2E tests run against a live Postgres service container.
+1. **Quality**: Prisma Client generation, oxlint, oxfmt `--check` and `tsc`.
+2. **Unit tests**: the Vitest suite.
+3. **End-to-end tests**: against a PostgreSQL service container.
 
-**Intelligent CI**: The pipeline is optimized with path-filtering, meaning `core` jobs only run when relevant files are modified.
+The core jobs run only when `backend-core/` or the workflow changes. Jobs, triggers and required checks: [testing § CI](../documents/development/testing.md#ci).
 
 ---
 
