@@ -1,5 +1,6 @@
 import type { ArgumentsHost } from '@nestjs/common';
 import {
+  BadRequestException,
   HttpException,
   Logger,
   PayloadTooLargeException,
@@ -86,6 +87,26 @@ describe('AllExceptionsFilter', () => {
       statusCode: 413,
       message: 'File too large',
       error: 'Payload Too Large',
+    });
+  });
+
+  it('should join the messages of a validation failure into one string', () => {
+    // As ValidationPipe builds it: one message per failed field
+    filter.catch(
+      new BadRequestException([
+        'amount must be a decimal number',
+        'date must be a valid ISO 8601 date string',
+      ]),
+      host,
+    );
+
+    const { body, status } = replied();
+    expect(status).toBe(400);
+    expect(body).toMatchObject({
+      statusCode: 400,
+      message:
+        'amount must be a decimal number, date must be a valid ISO 8601 date string',
+      error: 'Bad Request',
     });
   });
 });
