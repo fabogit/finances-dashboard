@@ -14,7 +14,7 @@ A change to an endpoint or a Pydantic model updates, in the same pull request, t
   | `SCIENCE_TIMEOUT_MS` | `10000` | Timeout of the whole call, retries included, in milliseconds (integer from 1 to 2,147,483,647, the largest delay a Node.js timer holds) |
   | `SCIENCE_RETRY_COUNT` | `2` | Retries after the first attempt, for transient failures only (integer from 0 to 10) |
 
-  The defaults, and the reasons behind them, live in `science.constants.ts`.
+  The defaults of the timeout and the retries, and the reasons behind them, live in `science.constants.ts`; the default URL is set in `env.validation.ts`.
 - The service runs with uvicorn on `src.main:app`, port 8000. Interactive docs at `/docs` and `/redoc`.
 - Its version is `__version__` in `backend-science/src/main.py`, kept equal to the repository version (D-42).
 
@@ -38,8 +38,8 @@ Forecast of income, expenses and balance for the next three months. Called by `G
 Estimated completion date of a savings goal. Called by `GET /goals/:id/projection` in the core.
 
 - **Input:** `{ "transactions": [ProcessedTransaction], "target_amount", "current_amount" }`; the two amounts are `Decimal` in v1.
-- **Logic:** linear regression on the goal's recent history gives a monthly saving velocity; high variance lowers the confidence. The months remaining are capped at 1,200, beyond which the date is reported as unreachable.
-- **Output:** `{ "estimated_date", "monthly_avg", "months_remaining", "confidence", "error" }`, all optional.
+- **Logic:** the history is summed by month. With two months or more, a linear regression gives the monthly saving velocity; with one month, the average. The confidence depends on the number of months, not on the variance: `HIGH` from four months, `MEDIUM` with two or three, `LOW` with one or when the goal is unreachable. The months remaining are capped at 1,200, beyond which the date is reported as unreachable.
+- **Output:** `{ "estimated_date", "monthly_avg", "months_remaining", "confidence", "error" }`, all optional. In v1 some outcomes are sentinels: `estimated_date` is `"COMPLETED"` for a goal already reached, and `"NEVER (Too slow or negative)"` with `months_remaining` 9999 for an unreachable one; `confidence` carries a reason, such as `"LOW (Incomplete history)"`. The v2 outcomes replace them (D-49, D-108).
 - **v2:** amounts in integer cents (`target_amount`, `current_amount`, `monthly_avg`, D-59); the input is every transaction of the goal's account except its starting balance, from the last 12 months, and `current_amount` is the account's balance at today; a goal already reached is answered by the core without calling the service, and more than 1,200 months is unreachable (D-108, [goals flow](../flows/goals.md#projection)).
 
 ### `POST /process` (v1 only)
