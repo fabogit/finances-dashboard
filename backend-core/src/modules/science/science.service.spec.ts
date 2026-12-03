@@ -14,7 +14,12 @@ import { of } from 'rxjs';
 import { createServer, IncomingMessage, Server, ServerResponse } from 'http';
 import { AddressInfo } from 'net';
 import { ScienceService } from './science.service.js';
-import { SCIENCE_RETRY_BASE_DELAY_MS } from './science.constants.js';
+import type { Env } from '../../common/env.schema.js';
+import {
+  DEFAULT_SCIENCE_RETRY_COUNT,
+  DEFAULT_SCIENCE_TIMEOUT_MS,
+  SCIENCE_RETRY_BASE_DELAY_MS,
+} from './science.constants.js';
 import { RawTransaction } from '@prisma/client';
 import { ForecastTransactionInputDto } from './dto/forecast-transaction-input.dto.js';
 import { MonthlyForecastDto } from './dto/forecast-response.dto.js';
@@ -90,11 +95,13 @@ describe('ScienceService', () => {
         post: vi.fn(),
       };
 
+      const config: Partial<Env> = {
+        SCIENCE_SERVICE_URL: 'http://mock-science:8000',
+        SCIENCE_TIMEOUT_MS: DEFAULT_SCIENCE_TIMEOUT_MS,
+        SCIENCE_RETRY_COUNT: DEFAULT_SCIENCE_RETRY_COUNT,
+      };
       const mockConfigService = {
-        get: vi.fn((key: string) => {
-          if (key === 'SCIENCE_SERVICE_URL') return 'http://mock-science:8000';
-          return null;
-        }),
+        get: vi.fn((key: keyof Env) => config[key]),
       };
 
       const module: TestingModule = await Test.createTestingModule({

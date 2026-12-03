@@ -10,10 +10,11 @@ import { HttpAdapterHost, Reflector } from '@nestjs/core';
 import { ConfigService } from '@nestjs/config';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import helmet from 'helmet';
+import { Env } from './common/env.schema.js';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter.js';
 
 export function configureApp(app: INestApplication): void {
-  const configService = app.get(ConfigService);
+  const configService = app.get<ConfigService<Env, true>>(ConfigService);
 
   // Security enhancements
   app.use(
@@ -30,7 +31,7 @@ export function configureApp(app: INestApplication): void {
   );
 
   app.enableCors({
-    origin: configService.get<string>('CORS_ORIGIN'),
+    origin: configService.get('CORS_ORIGIN', { infer: true }),
     methods: 'GET,HEAD,PUT,PATCH,POST,DELETE',
     preflightContinue: false,
     optionsSuccessStatus: 204,

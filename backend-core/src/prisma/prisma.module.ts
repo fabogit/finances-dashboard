@@ -1,5 +1,6 @@
 import { Module, Global } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { Env } from '../common/env.schema.js';
 import { PrismaService } from './prisma.service.js';
 
 @Global()
@@ -9,12 +10,8 @@ import { PrismaService } from './prisma.service.js';
   providers: [
     {
       provide: PrismaService,
-      useFactory: (configService: ConfigService) => {
-        const url = configService.get<string>('DATABASE_URL');
-        if (!url) throw new Error('DATABASE_URL missing');
-
-        return new PrismaService(url);
-      },
+      useFactory: (configService: ConfigService<Env, true>) =>
+        new PrismaService(configService.get('DATABASE_URL', { infer: true })),
       inject: [ConfigService],
     },
   ],

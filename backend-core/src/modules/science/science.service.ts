@@ -19,17 +19,14 @@ import {
 } from 'rxjs';
 import { Prisma } from '@prisma/client';
 import { AxiosError, isAxiosError } from 'axios';
+import { Env } from '../../common/env.schema.js';
 import { ProcessedTransactionDto } from './dto/processed-transaction.dto.js';
 import { ForecastTransactionInputDto } from './dto/forecast-transaction-input.dto.js';
 import { ForecastResponse } from './dto/forecast-response.dto.js';
 import { ForecastRequestPayload } from './dto/forecast-request.dto.js';
 import { GoalProjectionRequestDto } from './dto/goal-projection-request.dto.js';
 import { GoalProjectionResponseDto } from './dto/goal-projection-response.dto.js';
-import {
-  DEFAULT_SCIENCE_RETRY_COUNT,
-  DEFAULT_SCIENCE_TIMEOUT_MS,
-  SCIENCE_RETRY_BASE_DELAY_MS,
-} from './science.constants.js';
+import { SCIENCE_RETRY_BASE_DELAY_MS } from './science.constants.js';
 
 interface FastApiErrorResponse {
   detail?: string; // FastAPI returns { detail: "..." }
@@ -47,17 +44,17 @@ export class ScienceService {
 
   constructor(
     private readonly httpService: HttpService,
-    private readonly configService: ConfigService,
+    private readonly configService: ConfigService<Env, true>,
   ) {
-    this.scienceUrl =
-      this.configService.get<string>('SCIENCE_SERVICE_URL') ??
-      'http://backend-science:8000';
-    this.timeoutMs =
-      this.configService.get<number>('SCIENCE_TIMEOUT_MS') ??
-      DEFAULT_SCIENCE_TIMEOUT_MS;
-    this.retryCount =
-      this.configService.get<number>('SCIENCE_RETRY_COUNT') ??
-      DEFAULT_SCIENCE_RETRY_COUNT;
+    this.scienceUrl = this.configService.get('SCIENCE_SERVICE_URL', {
+      infer: true,
+    });
+    this.timeoutMs = this.configService.get('SCIENCE_TIMEOUT_MS', {
+      infer: true,
+    });
+    this.retryCount = this.configService.get('SCIENCE_RETRY_COUNT', {
+      infer: true,
+    });
   }
 
   /**

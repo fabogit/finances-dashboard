@@ -14,7 +14,7 @@ A change to an endpoint or a Pydantic model updates, in the same pull request, t
   | `SCIENCE_TIMEOUT_MS` | `10000` | Timeout of the whole call, retries included, in milliseconds (integer from 1 to 2,147,483,647, the largest delay a Node.js timer holds) |
   | `SCIENCE_RETRY_COUNT` | `2` | Retries after the first attempt, for transient failures only (integer from 0 to 10) |
 
-  The defaults of the timeout and the retries, and the reasons behind them, live in `science.constants.ts`; the default URL is set in `env.validation.ts`.
+  The defaults of the timeout and the retries, and the reasons behind them, live in `science.constants.ts`; the default URL is set in the environment schema, `src/common/env.schema.ts`.
 - The service runs with uvicorn on `src.main:app`, port 8000. Interactive docs at `/docs` and `/redoc`.
 - Its version is `__version__` in `backend-science/src/main.py`, kept equal to the repository version (D-42).
 

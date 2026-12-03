@@ -1,0 +1,58 @@
+import { z } from 'zod';
+import {
+  DEFAULT_SCIENCE_RETRY_COUNT,
+  DEFAULT_SCIENCE_TIMEOUT_MS,
+  MAX_SCIENCE_RETRY_COUNT,
+  MAX_SCIENCE_TIMEOUT_MS,
+} from '../modules/science/science.constants.js';
+
+/**
+ * Drops the variables set to an empty string, so that an empty variable
+ * (`PORT=`) is read as an unset one and takes its default, or is reported as
+ * missing when it has none (D-124). One rule for every variable, applied to the
+ * whole object: a variable added later needs nothing to follow it, and
+ * `z.coerce.number()` never sees the `""` it would turn into `0`.
+ */
+const emptyIsUnset = (config: unknown): unknown =>
+  typeof config === 'object' && config !== null
+    ? Object.fromEntries(
+        Object.entries(config).filter(([, value]) => value !== ''),
+      )
+    : config;
+
+/**
+ * The environment of the core, passed to `ConfigModule.forRoot({ validationSchema })`.
+ * The only place where the defaults of the variables are written, except the ones
+ * of the science client, which live in `science.constants.ts` with their reasons.
+ * Variables not declared here are not part of the validated result.
+ */
+export const envSchema = z.preprocess(
+  emptyIsUnset,
+  z.object({
+    NODE_ENV: z
+      .enum(['development', 'production', 'test'])
+      .default('development'),
+    HOST: z.string().default('0.0.0.0'),
+    /** A TCP port: 0 would pick a random one, above 65535 does not exist. */
+    PORT: z.coerce.number().int().min(1).max(65535).default(3000),
+    CORS_ORIGIN: z.string().default('*'),
+    DATABASE_URL: z.string(),
+    /** The container name in Docker Compose; `http://localhost:8000` when running locally. */
+    SCIENCE_SERVICE_URL: z.string().default('http://backend-science:8000'),
+    SCIENCE_TIMEOUT_MS: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(MAX_SCIENCE_TIMEOUT_MS)
+      .default(DEFAULT_SCIENCE_TIMEOUT_MS),
+    SCIENCE_RETRY_COUNT: z.coerce
+      .number()
+      .int()
+      .min(0)
+      .max(MAX_SCIENCE_RETRY_COUNT)
+      .default(DEFAULT_SCIENCE_RETRY_COUNT),
+  }),
+);
+
+/** The validated environment: what `ConfigService<Env, true>` returns. */
+export type Env = z.infer<typeof envSchema>;
