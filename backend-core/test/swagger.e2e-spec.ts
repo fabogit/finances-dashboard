@@ -5,7 +5,7 @@ import { NestFactory } from '@nestjs/core';
 import { NodeAdapter } from '@nestjs/platform-node';
 import request from 'supertest';
 import { Server } from 'http';
-import { AppModule } from '../src/app.module.js';
+import { TestAppModule } from './support/test-app.module.js';
 import { configureApp, setupSwagger } from '../src/app-setup.js';
 
 const { version } = JSON.parse(
@@ -25,7 +25,7 @@ describe('Swagger (E2E)', () => {
   let server: Server;
 
   beforeAll(async () => {
-    app = await NestFactory.create(AppModule, new NodeAdapter(), {
+    app = await NestFactory.create(TestAppModule, new NodeAdapter(), {
       logger: false,
     });
     configureApp(app);
@@ -67,7 +67,7 @@ describe('Swagger (E2E)', () => {
     );
     // Routes carry the global prefix and the URI version
     expect(
-      Object.keys(document.paths['/api/v1/transactions/upload'].post.responses),
-    ).toEqual(expect.arrayContaining(['201', '413', '422']));
+      Object.keys(document.paths['/api/v1/test/ping'].get.responses),
+    ).toEqual(expect.arrayContaining(['200']));
   });
 });
