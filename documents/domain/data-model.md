@@ -198,6 +198,7 @@ A payee or an account that a condition tests, one row per value, so a list "one 
 | `conditionId` | UUID → `RuleCondition` | yes | Deleted with its condition. |
 | `payeeId` | UUID → `Payee` | no | Deleted with the payee; moved to the target when the payee is merged (D-91). |
 | `accountId` | UUID → `Account` | no | Deleted with the account (D-91). |
+| `createdAt`, `updatedAt` | timestamptz | yes | |
 
 - Exactly one of `payeeId` and `accountId` is set, the one of the condition's field.
 - Unique: `(conditionId, payeeId)` and `(conditionId, accountId)`, where not `null`.
