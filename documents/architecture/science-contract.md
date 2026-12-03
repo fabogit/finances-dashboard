@@ -44,7 +44,7 @@ Estimated completion date of a savings goal. The v1 route that called it, `GET /
 
 ### `POST /process` (v1 only, no caller)
 
-The core no longer calls it: its only caller, the v1 upload, was retired in #148 (D-125). The endpoint stays in `backend-science` until #93 removes it with `processor.py` and `rules.py` (D-117). It cleans and categorises raw import rows: dates (including Excel serial dates), amounts, and a category from a static dictionary on the bank's category label.
+The core no longer calls it: its only caller, the v1 upload, was retired in #148 (D-125). D-117 had the core and Python drop it together in #93; D-125 moves the core's side earlier, because the upload went with the v1 modules. The endpoint stays in `backend-science` until #93 removes it with `processor.py` and `rules.py`. It cleans and categorises raw import rows: dates (including Excel serial dates), amounts, and a category from a static dictionary on the bank's category label.
 
 - **Input:** a list of `{ "importBatchId", "originalLine", "date", "operation", "details", "account", "amount", "category" }`, all strings except `originalLine`.
 - **Output:** a list of `ProcessedTransaction`: `{ "id", "date" (ISO), "operation", "details", "account", "amount" (Decimal), "category", "subCategory" }`.
