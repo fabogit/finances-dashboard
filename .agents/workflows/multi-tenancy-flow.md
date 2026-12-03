@@ -40,7 +40,7 @@ const rows = await this.prisma.$queryRaw<Row[]>`
 model Transaction {
   userId     String    @db.Uuid
   categoryId String?   @db.Uuid
-  category   Category? @relation(fields: [userId, categoryId], references: [userId, id], onDelete: Restrict)
+  category   Category? @relation(fields: [userId, categoryId], references: [userId, id], onDelete: Restrict, onUpdate: Restrict)
 }
 
 model Category {

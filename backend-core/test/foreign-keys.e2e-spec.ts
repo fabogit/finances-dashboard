@@ -17,6 +17,7 @@ interface ForeignKey {
   target: string;
   targetColumns: string[];
   onDelete: string;
+  onUpdate: string;
 }
 
 // Every reference between models and what deleting its target does, as
@@ -76,7 +77,8 @@ describe('Foreign keys (E2E, database)', () => {
            ARRAY(SELECT a.attname::text FROM unnest(c.confkey) WITH ORDINALITY AS k(attnum, i)
                  JOIN pg_attribute a ON a.attrelid = c.confrelid AND a.attnum = k.attnum
                  ORDER BY k.i) AS "targetColumns",
-           c.confdeltype::text AS "onDelete"
+           c.confdeltype::text AS "onDelete",
+           c.confupdtype::text AS "onUpdate"
     FROM pg_constraint c
     WHERE c.contype = 'f' AND c.connamespace = 'public'::regnamespace`;
 
@@ -271,6 +273,22 @@ describe('Foreign keys (E2E, database)', () => {
     await expect(
       prisma.account.findUnique({ where: { id: othersAccount } }),
     ).resolves.not.toBeNull();
+  });
+
+  // Ids and owners never change: a cascading update of userId would move a
+  // row's dependants to another user without an error (D-127).
+  it('no reference follows a change of the key it points to', async () => {
+    const references = (await foreignKeys()).filter(
+      (fk) => fk.target !== '"User"',
+    );
+
+    expect(references.length).toBeGreaterThan(0);
+    for (const fk of references) {
+      expect(
+        ON_DELETE[fk.onUpdate],
+        `${fk.table}(${fk.columns.join(', ')})`,
+      ).toBe('RESTRICT');
+    }
   });
 
   // A reference that must be cleared when its target is deleted cannot use

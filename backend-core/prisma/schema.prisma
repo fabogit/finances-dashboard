@@ -9,7 +9,8 @@
 //   referenced model has @@unique([userId, id]) (D-111). A reference that must
 //   be cleared when its target is deleted restricts the deletion: the flow
 //   clears it first, in the same database transaction, because SetNull on a
-//   composite key would also set userId to null (D-127);
+//   composite key would also set userId to null. Ids and owners never change,
+//   so no reference follows an update of the key it points to (D-127);
 // - money is an Int in cents (D-59); dates are DATE, times TIME (D-30);
 // - `updatedAt` also has a database default, so raw SQL inserts need not set it.
 //
@@ -175,7 +176,7 @@ model Account {
 
   user                  User                     @relation(fields: [userId], references: [id], onDelete: Cascade)
   /// Restrict: the import flow clears it before deleting the template (D-127).
-  defaultImportTemplate ImportTemplate?          @relation(fields: [userId, defaultImportTemplateId], references: [userId, id], onDelete: Restrict)
+  defaultImportTemplate ImportTemplate?          @relation(fields: [userId, defaultImportTemplateId], references: [userId, id], onDelete: Restrict, onUpdate: Restrict)
   transactions          Transaction[]
   ruleReferences        RuleConditionReference[]
   ruleActions           RuleAction[]
@@ -218,12 +219,12 @@ model Transaction {
 
   user       User         @relation(fields: [userId], references: [id], onDelete: Cascade)
   /// Restrict: a forced deletion removes the transactions first, in its flow (D-80).
-  account    Account      @relation(fields: [userId, accountId], references: [userId, id], onDelete: Restrict)
+  account    Account      @relation(fields: [userId, accountId], references: [userId, id], onDelete: Restrict, onUpdate: Restrict)
   /// Restrict: deleting a category or a payee goes through its flow (D-29, D-91, D-127).
-  category   Category?    @relation(fields: [userId, categoryId], references: [userId, id], onDelete: Restrict)
-  payee      Payee?       @relation(fields: [userId, payeeId], references: [userId, id], onDelete: Restrict)
+  category   Category?    @relation(fields: [userId, categoryId], references: [userId, id], onDelete: Restrict, onUpdate: Restrict)
+  payee      Payee?       @relation(fields: [userId, payeeId], references: [userId, id], onDelete: Restrict, onUpdate: Restrict)
   /// Restrict: both sides are deleted together, or the flow clears the counterpart (D-80, D-127).
-  transfer   Transaction? @relation("TransferPair", fields: [userId, transferId], references: [userId, id], onDelete: Restrict)
+  transfer   Transaction? @relation("TransferPair", fields: [userId, transferId], references: [userId, id], onDelete: Restrict, onUpdate: Restrict)
   transferOf Transaction? @relation("TransferPair")
 
   @@unique([accountId, bankId])
@@ -276,7 +277,7 @@ model Category {
 
   user  User          @relation(fields: [userId], references: [id], onDelete: Cascade)
   /// Restrict: a group with categories is deleted by its flow.
-  group CategoryGroup @relation(fields: [userId, groupId], references: [userId, id], onDelete: Restrict)
+  group CategoryGroup @relation(fields: [userId, groupId], references: [userId, id], onDelete: Restrict, onUpdate: Restrict)
 
   transactions           Transaction[]
   defaultOfPayees        Payee[]
@@ -303,7 +304,7 @@ model Payee {
 
   user            User                     @relation(fields: [userId], references: [id], onDelete: Cascade)
   /// Restrict: the category deletion moves it first (D-29, D-127).
-  defaultCategory Category?                @relation(fields: [userId, defaultCategoryId], references: [userId, id], onDelete: Restrict)
+  defaultCategory Category?                @relation(fields: [userId, defaultCategoryId], references: [userId, id], onDelete: Restrict, onUpdate: Restrict)
   transactions    Transaction[]
   ruleReferences  RuleConditionReference[]
   ruleActions     RuleAction[]
@@ -357,9 +358,9 @@ model ImportTemplateCategoryMapping {
   updatedAt    DateTime @default(now()) @updatedAt @db.Timestamptz(3)
 
   user     User           @relation(fields: [userId], references: [id], onDelete: Cascade)
-  template ImportTemplate @relation(fields: [userId, templateId], references: [userId, id], onDelete: Cascade)
+  template ImportTemplate @relation(fields: [userId, templateId], references: [userId, id], onDelete: Cascade, onUpdate: Restrict)
   /// Cascade when there is no target; the category deletion moves it first otherwise (D-95).
-  category Category       @relation(fields: [userId, categoryId], references: [userId, id], onDelete: Cascade)
+  category Category       @relation(fields: [userId, categoryId], references: [userId, id], onDelete: Cascade, onUpdate: Restrict)
 
   @@unique([templateId, bankCategory])
 }
@@ -405,7 +406,7 @@ model RuleCondition {
   updatedAt  DateTime           @default(now()) @updatedAt @db.Timestamptz(3)
 
   user       User                     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  rule       Rule                     @relation(fields: [userId, ruleId], references: [userId, id], onDelete: Cascade)
+  rule       Rule                     @relation(fields: [userId, ruleId], references: [userId, id], onDelete: Cascade, onUpdate: Restrict)
   references RuleConditionReference[]
 
   @@unique([userId, id])
@@ -423,11 +424,11 @@ model RuleConditionReference {
   updatedAt   DateTime @default(now()) @updatedAt @db.Timestamptz(3)
 
   user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
-  condition RuleCondition @relation(fields: [userId, conditionId], references: [userId, id], onDelete: Cascade)
+  condition RuleCondition @relation(fields: [userId, conditionId], references: [userId, id], onDelete: Cascade, onUpdate: Restrict)
   /// Deleted with the payee; moved to the target of a merge (D-91).
-  payee     Payee?        @relation(fields: [userId, payeeId], references: [userId, id], onDelete: Cascade)
+  payee     Payee?        @relation(fields: [userId, payeeId], references: [userId, id], onDelete: Cascade, onUpdate: Restrict)
   /// Deleted with the account (D-91).
-  account   Account?      @relation(fields: [userId, accountId], references: [userId, id], onDelete: Cascade)
+  account   Account?      @relation(fields: [userId, accountId], references: [userId, id], onDelete: Cascade, onUpdate: Restrict)
 
   @@unique([conditionId, payeeId])
   @@unique([conditionId, accountId])
@@ -451,13 +452,13 @@ model RuleAction {
   updatedAt  DateTime       @default(now()) @updatedAt @db.Timestamptz(3)
 
   user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  rule     Rule      @relation(fields: [userId, ruleId], references: [userId, id], onDelete: Cascade)
+  rule     Rule      @relation(fields: [userId, ruleId], references: [userId, id], onDelete: Cascade, onUpdate: Restrict)
   /// Deleted with the payee; moved to the target of a merge (D-91).
-  payee    Payee?    @relation(fields: [userId, payeeId], references: [userId, id], onDelete: Cascade)
+  payee    Payee?    @relation(fields: [userId, payeeId], references: [userId, id], onDelete: Cascade, onUpdate: Restrict)
   /// Deleted with the category when there is no target; moved first otherwise (D-29, D-76).
-  category Category? @relation(fields: [userId, categoryId], references: [userId, id], onDelete: Cascade)
+  category Category? @relation(fields: [userId, categoryId], references: [userId, id], onDelete: Cascade, onUpdate: Restrict)
   /// Deleted with the account (D-91).
-  account  Account?  @relation(fields: [userId, accountId], references: [userId, id], onDelete: Cascade)
+  account  Account?  @relation(fields: [userId, accountId], references: [userId, id], onDelete: Cascade, onUpdate: Restrict)
 
   @@unique([ruleId, type])
 }
@@ -479,7 +480,7 @@ model MonthlyBudget {
 
   user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   /// Deleted with its category (D-29).
-  category Category @relation(fields: [userId, categoryId], references: [userId, id], onDelete: Cascade)
+  category Category @relation(fields: [userId, categoryId], references: [userId, id], onDelete: Cascade, onUpdate: Restrict)
 
   @@unique([categoryId, month])
 }
@@ -506,10 +507,10 @@ model SavingsGoal {
 
   user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   /// Restrict: an account with a goal cannot be deleted (D-106).
-  account       Account  @relation("GoalAccount", fields: [userId, accountId], references: [userId, id], onDelete: Restrict)
+  account       Account  @relation("GoalAccount", fields: [userId, accountId], references: [userId, id], onDelete: Restrict, onUpdate: Restrict)
   /// Composite like every reference, so a goal cannot hold another user's
   /// account in the unique below (D-111).
-  activeAccount Account? @relation("ActiveGoalAccount", fields: [userId, activeAccountId], references: [userId, id], onDelete: Restrict)
+  activeAccount Account? @relation("ActiveGoalAccount", fields: [userId, activeAccountId], references: [userId, id], onDelete: Restrict, onUpdate: Restrict)
 
   /// At most one goal that is not archived per account, and one name among
   /// them: archived goals have null in both, and NULLs never collide (D-110).
