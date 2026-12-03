@@ -1,0 +1,62 @@
+import { PrismaPg } from '@prisma/adapter-pg';
+import { Prisma, PrismaClient } from '@prisma/client';
+import { toNameKey } from '../../src/common/name-key.js';
+
+/**
+ * A Prisma client on the test database, for the tests that exercise the
+ * schema itself (data-model, foreign keys). Refuses any other database.
+ */
+export function createTestPrisma(): PrismaClient {
+  const url = process.env.DATABASE_URL;
+  if (!url?.includes('finance_test_db')) {
+    throw new Error(`Refusing to run database tests on ${url}`);
+  }
+  return new PrismaClient({ adapter: new PrismaPg({ connectionString: url }) });
+}
+
+/** Removes every row: each table has a `userId` foreign key to `User`. */
+export async function resetDatabase(prisma: PrismaClient): Promise<void> {
+  await prisma.$executeRaw`TRUNCATE TABLE "User" CASCADE`;
+}
+
+export async function createUser(prisma: PrismaClient): Promise<string> {
+  const user = await prisma.user.create({ data: {} });
+  return user.id;
+}
+
+export async function createAccount(
+  prisma: PrismaClient,
+  userId: string,
+  name: string,
+): Promise<string> {
+  const account = await prisma.account.create({
+    data: {
+      userId,
+      name,
+      nameKey: toNameKey(name),
+      type: 'CHECKING',
+      isOnBudget: true,
+      currency: 'EUR',
+    },
+  });
+  return account.id;
+}
+
+/**
+ * The PostgreSQL error code (SQLSTATE) behind a rejected Prisma call, raw SQL
+ * included: `23505` unique, `23503` foreign key, `23502` not null.
+ */
+export async function sqlStateOf(promise: Promise<unknown>): Promise<string> {
+  try {
+    await promise;
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError) {
+      const cause = (
+        error.meta?.driverAdapterError as { cause?: { originalCode?: string } }
+      )?.cause;
+      if (cause?.originalCode) return cause.originalCode;
+    }
+    throw error;
+  }
+  throw new Error('Expected the database to reject the write');
+}
