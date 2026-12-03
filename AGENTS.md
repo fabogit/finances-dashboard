@@ -47,7 +47,8 @@ A pull request that changes the method updates, in the same pull request:
 
 - `backend-core/Dockerfile`: the `fn-core` start command (`CMD`, today `prisma db push --accept-data-loss`);
 - `.github/workflows/ci.yaml`: the `core-e2e-tests` job (today `prisma db push`);
-- `backend-core/package.json`: the scripts that apply the schema (`db:test:push`, used by `test:e2e:docker`, and `prisma:push`) and the leftovers of `migrate` (`db:test:migrate`, `prisma:deploy`, `prisma:migrate`, `prisma:reset`);
+- `backend-core/package.json`: the scripts that apply the schema (`db:test:push`, used by `test:e2e:docker`, `prisma:push`, and `prisma:reset`, today `prisma db push --force-reset`);
+- `backend-core/prisma.config.ts`: `migrations.path`, absent while there are no migrations;
 - the documents and workflows that describe the method: `documents/development/setup.md`, `documents/development/testing.md`, `.agents/workflows/database-migration-flow.md`.
 
 This list is the single source; other documents link here.

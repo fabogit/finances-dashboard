@@ -67,7 +67,7 @@ CI reads the Node version from `backend-core/.nvmrc` and the pnpm version from `
 
 ## Database sync method and CI
 
-Until the MVP the end-to-end script and the `core-e2e-tests` job apply the schema with `prisma db push` (D-19). What a change of method must update is listed in [`AGENTS.md` § Database sync method](../../AGENTS.md#database-sync-method). The leftovers of `migrate` are not used until then ([database-migration-flow.md](../../.agents/workflows/database-migration-flow.md#do-not-use)).
+Until the MVP the end-to-end script and the `core-e2e-tests` job apply the schema with `prisma db push` (D-19). What a change of method must update is listed in [`AGENTS.md` § Database sync method](../../AGENTS.md#database-sync-method). There are no `migrate` scripts until then ([database-migration-flow.md](../../.agents/workflows/database-migration-flow.md#no-prisma-migrate)).
 
 ## Troubleshooting
 
