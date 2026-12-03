@@ -12,6 +12,10 @@
 //   composite key would also set userId to null (D-127);
 // - money is an Int in cents (D-59); dates are DATE, times TIME (D-30);
 // - `updatedAt` also has a database default, so raw SQL inserts need not set it.
+//
+// Write references as scalar ids and clear them with `xId: null`: a nested
+// `connect` takes userId from the connected row, and `disconnect` nulls userId
+// (.agents/workflows/multi-tenancy-flow.md).
 
 generator client {
   provider = "prisma-client-js"
@@ -366,8 +370,8 @@ model ImportTemplateCategoryMapping {
 model Rule {
   id           String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   userId       String           @db.Uuid
-  /// The user's order, unique per user. The unique is immediate: moving a rule
-  /// updates the positions in two steps.
+  /// The user's order, unique per user. The unique is checked immediately, not
+  /// deferred to the end of the transaction.
   position     Int
   conditionsOp RuleConditionsOp
   createdAt    DateTime         @default(now()) @db.Timestamptz(3)

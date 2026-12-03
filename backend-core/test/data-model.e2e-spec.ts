@@ -55,8 +55,9 @@ describe('Data model (E2E, database)', () => {
     });
 
     // Read back, a DATE is a Date at midnight UTC: its calendar date is read
-    // with the UTC getters. The local ones give 31 October off UTC, which is
-    // why the suites run in America/New_York.
+    // with the UTC getters. With the local ones this line reads 31 October in
+    // America/New_York and passes in UTC, as the time zone of the suites
+    // exists to catch in the modules (testing.md § Time zone).
     const read = await prisma.transaction.findUniqueOrThrow({ where: { id } });
     expect(read.date.toISOString().slice(0, 10)).toBe('2026-11-01');
   });
@@ -168,6 +169,102 @@ describe('Data model (E2E, database)', () => {
     expect(await sqlStateOf(withoutAccount)).toBe('23502');
   });
 
+  describe('column types and unique constraints', () => {
+    const columns = () => prisma.$queryRaw<{ column: string; type: string }[]>`
+      SELECT table_name || '.' || column_name AS "column", data_type AS "type"
+      FROM information_schema.columns WHERE table_schema = 'public'`;
+
+    it('DM-3: every amount is an integer number of cents, never a decimal or a float (D-59)', async () => {
+      const all = await columns();
+      const money = [
+        'MonthlyBudget.amount',
+        'RuleCondition.amount',
+        'RuleCondition.amountTo',
+        'SavingsGoal.targetAmount',
+        'Transaction.amount',
+      ];
+      for (const column of money) {
+        expect(all.find((c) => c.column === column)?.type, column).toBe(
+          'integer',
+        );
+      }
+      const inexact = all.filter((c) =>
+        ['numeric', 'real', 'double precision', 'money'].includes(c.type),
+      );
+      expect(inexact).toEqual([]);
+    });
+
+    it('DM-1: dates are DATE, times TIME, audit columns timestamptz (D-30)', async () => {
+      const all = await columns();
+      const typeOf = (column: string) =>
+        all.find((c) => c.column === column)?.type;
+      for (const column of [
+        'Transaction.date',
+        'Account.closedAt',
+        'MonthlyBudget.month',
+        'RuleCondition.date',
+        'SavingsGoal.targetDate',
+      ]) {
+        expect(typeOf(column), column).toBe('date');
+      }
+      expect(typeOf('Transaction.time')).toBe('time without time zone');
+      const audit = all.filter((c) =>
+        /\.(createdAt|updatedAt)$/.test(c.column),
+      );
+      expect(audit.length).toBeGreaterThan(0);
+      for (const c of audit)
+        expect(c.type, c.column).toBe('timestamp with time zone');
+      expect(
+        all.filter((c) => c.type === 'timestamp without time zone'),
+      ).toEqual([]);
+    });
+
+    // The unique constraints of data-model.md, model by model. A plain unique
+    // over nullable columns already ignores rows with NULL, which gives the
+    // "where not null" of the spec and the partial uniqueness of goals (D-110).
+    it('has exactly the unique constraints of the data model', async () => {
+      const uniques = await prisma.$queryRaw<{ unique: string }[]>`
+        SELECT format('%s(%s)', t.relname,
+               (SELECT string_agg(a.attname, ', ' ORDER BY k.i)
+                FROM unnest(x.indkey) WITH ORDINALITY AS k(attnum, i)
+                JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = k.attnum)) AS "unique"
+        FROM pg_index x
+        JOIN pg_class t ON t.oid = x.indrelid
+        WHERE x.indisunique AND NOT x.indisprimary
+          AND t.relnamespace = 'public'::regnamespace`;
+
+      expect(uniques.map((u) => u.unique).sort()).toEqual(
+        [
+          'Account(userId, id)',
+          'Account(userId, nameKey)',
+          'Category(groupId, nameKey)',
+          'Category(userId, id)',
+          'Category(userId, systemKey)',
+          'CategoryGroup(userId, id)',
+          'CategoryGroup(userId, nameKey)',
+          'ImportTemplate(userId, id)',
+          'ImportTemplate(userId, nameKey)',
+          'ImportTemplateCategoryMapping(templateId, bankCategory)',
+          'MonthlyBudget(categoryId, month)',
+          'Payee(userId, id)',
+          'Payee(userId, nameKey)',
+          'Rule(userId, id)',
+          'Rule(userId, position)',
+          'RuleAction(ruleId, type)',
+          'RuleCondition(userId, id)',
+          'RuleConditionReference(conditionId, accountId)',
+          'RuleConditionReference(conditionId, payeeId)',
+          'SavingsGoal(activeAccountId)',
+          'SavingsGoal(userId, activeNameKey)',
+          'Transaction(accountId, bankId)',
+          'Transaction(accountId, importHash)',
+          'Transaction(userId, id)',
+          'Transaction(userId, transferId)',
+        ].sort(),
+      );
+    });
+  });
+
   describe('savings goals (D-106, D-107, D-110)', () => {
     const createGoal = (userId: string, accountId: string, name: string) =>
       prisma.savingsGoal.create({
@@ -218,6 +315,24 @@ describe('Data model (E2E, database)', () => {
       const userId = await createUser(prisma);
       const holiday = await createAccount(prisma, userId, 'Holiday fund');
       await createGoal(userId, holiday, 'Holiday');
+
+      expect(
+        await sqlStateOf(prisma.account.delete({ where: { id: holiday } })),
+      ).toBe('23503');
+    });
+
+    it('rejects deleting an account that an archived goal uses (D-106)', async () => {
+      const userId = await createUser(prisma);
+      const holiday = await createAccount(prisma, userId, 'Holiday fund');
+      const goal = await createGoal(userId, holiday, 'Holiday');
+      await prisma.savingsGoal.update({
+        where: { id: goal.id },
+        data: {
+          status: 'ARCHIVED',
+          activeAccountId: null,
+          activeNameKey: null,
+        },
+      });
 
       expect(
         await sqlStateOf(prisma.account.delete({ where: { id: holiday } })),

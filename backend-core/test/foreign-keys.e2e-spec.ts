@@ -90,6 +90,19 @@ describe('Foreign keys (E2E, database)', () => {
       'Groceries',
     );
     const checking = await createAccount(prisma, userA, 'Checking');
+    const ownGroceries = await createCategory(
+      prisma,
+      userA,
+      await createGroup(prisma, userA, 'Food'),
+      'Groceries',
+    );
+    const insertWithCategory = (categoryId: string) => prisma.$executeRaw`
+      INSERT INTO "Transaction" ("userId", "accountId", "kind", "date", "amount", "categoryId")
+      VALUES (${userA}::uuid, ${checking}::uuid, 'REGULAR', DATE '2026-11-01', -500,
+              ${categoryId}::uuid)`;
+
+    // The same write with A's own category is accepted: only the owner differs.
+    await expect(insertWithCategory(ownGroceries)).resolves.toBe(1);
 
     const crossUser = prisma.$executeRaw`
       INSERT INTO "Transaction" ("userId", "accountId", "kind", "date", "amount", "categoryId")
@@ -148,6 +161,116 @@ describe('Foreign keys (E2E, database)', () => {
     for (const fk of all.filter((fk) => fk.target === '"User"')) {
       expect(ON_DELETE[fk.onDelete], fk.table).toBe('CASCADE');
     }
+  });
+
+  it('deleting a user deletes every row of theirs (D-127)', async () => {
+    const userId = await createUser(prisma);
+    const otherUserId = await createUser(prisma);
+    const othersAccount = await createAccount(prisma, otherUserId, 'Checking');
+    const checking = await createAccount(prisma, userId, 'Checking');
+    const savings = await createAccount(prisma, userId, 'Savings');
+    const templateId = await createTemplate(prisma, userId, 'Fineco');
+    await prisma.account.update({
+      where: { id: checking },
+      data: { defaultImportTemplateId: templateId },
+    });
+    const categoryId = await createCategory(
+      prisma,
+      userId,
+      await createGroup(prisma, userId, 'Food'),
+      'Groceries',
+    );
+    const payeeId = await createPayee(prisma, userId, 'Esselunga');
+    await prisma.payee.update({
+      where: { id: payeeId },
+      data: { defaultCategoryId: categoryId },
+    });
+    const date = new Date('2026-11-01');
+    await prisma.transaction.create({
+      data: {
+        userId,
+        accountId: checking,
+        kind: 'REGULAR',
+        date,
+        amount: -4500,
+        categoryId,
+        payeeId,
+      },
+    });
+    const out = await prisma.transaction.create({
+      data: {
+        userId,
+        accountId: checking,
+        kind: 'TRANSFER',
+        date,
+        amount: -100,
+      },
+    });
+    const into = await prisma.transaction.create({
+      data: {
+        userId,
+        accountId: savings,
+        kind: 'TRANSFER',
+        date,
+        amount: 100,
+        transferId: out.id,
+      },
+    });
+    await prisma.transaction.update({
+      where: { id: out.id },
+      data: { transferId: into.id },
+    });
+    const rule = await prisma.rule.create({
+      data: { userId, position: 1, conditionsOp: 'ALL' },
+    });
+    const condition = await prisma.ruleCondition.create({
+      data: { userId, ruleId: rule.id, field: 'PAYEE', operator: 'IS' },
+    });
+    await prisma.ruleConditionReference.create({
+      data: { userId, conditionId: condition.id, payeeId },
+    });
+    await prisma.ruleAction.create({
+      data: { userId, ruleId: rule.id, type: 'SET_CATEGORY', categoryId },
+    });
+    await prisma.importTemplateCategoryMapping.create({
+      data: { userId, templateId, bankCategory: 'Spesa', categoryId },
+    });
+    await prisma.monthlyBudget.create({
+      data: {
+        userId,
+        categoryId,
+        month: new Date('2026-11-01'),
+        amount: 30000,
+      },
+    });
+    await prisma.savingsGoal.create({
+      data: {
+        userId,
+        accountId: savings,
+        name: 'Holiday',
+        nameKey: 'holiday',
+        targetAmount: 100000,
+        activeAccountId: savings,
+        activeNameKey: 'holiday',
+      },
+    });
+
+    await prisma.user.delete({ where: { id: userId } });
+
+    const tables = await prisma.$queryRaw<{ table: string }[]>`
+      SELECT format('%I', tablename) AS "table" FROM pg_tables
+      WHERE schemaname = 'public' AND tablename <> 'User'`;
+    // Table names come from pg_tables, already quoted by format(%I).
+    for (const { table } of tables) {
+      const [{ left }] = await prisma.$queryRawUnsafe<{ left: number }[]>(
+        `SELECT COUNT(*)::int AS "left" FROM ${table} WHERE "userId" = $1::uuid`,
+        userId,
+      );
+      expect(left, table).toBe(0);
+    }
+    await expect(
+      prisma.account.findUnique({ where: { id: othersAccount } }),
+    ).resolves.not.toBeNull();
   });
 
   // A reference that must be cleared when its target is deleted cannot use
