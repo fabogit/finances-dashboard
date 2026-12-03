@@ -2,7 +2,7 @@ import { Module } from '@nestjs/common';
 import { ServeStaticModule } from '@nestjs/serve-static';
 import { join } from 'path';
 import { ConfigModule } from '@nestjs/config';
-import { validate } from './common/env.validation.js';
+import { envSchema } from './common/env.schema.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { AnalyticsModule } from './modules/analytics/analytics.module.js';
 import { AssetsModule } from './modules/assets/assets.module.js';
@@ -17,7 +17,7 @@ import { TransactionsModule } from './modules/transactions/transactions.module.j
       isGlobal: true,
       envFilePath:
         process.env.NODE_ENV === 'production' ? undefined : '.env.local',
-      validate,
+      validationSchema: envSchema,
     }),
     ServeStaticModule.forRoot({
       rootPath: join(import.meta.dirname, 'public'),
