@@ -2,7 +2,7 @@
 name = "finances-science"
 description = "Computation service of the finance dashboard: forecasts and goal projections."
 # The repository version (D-42): a release commit aligns it with __version__ in src/main.py.
-version = "1.0.0"
+version = "2.0.0-alpha.1"
 requires-python = ">=3.15,<3.16"
 dependencies = [
     "fastapi>=0.162.2",
