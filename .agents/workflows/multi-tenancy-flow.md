@@ -18,11 +18,11 @@ What v1 has is described in [architecture § Multi-tenancy](../../documents/arch
 
 ```typescript
 // The extension scopes this to the current user.
-const accounts = await this.prisma.asset.findMany();
+const accounts = await this.prisma.account.findMany();
 
 // Redundant: duplicates the extension and drifts from it.
 const userId = this.cls.get('userId');
-const scoped = await this.prisma.asset.findMany({ where: { userId } });
+const scoped = await this.prisma.account.findMany({ where: { userId } });
 ```
 
 4. **Raw SQL is the exception.** Extensions do not see `$queryRaw` or `$executeRaw`. Every raw query reads the user from the context and filters explicitly.
@@ -30,7 +30,7 @@ const scoped = await this.prisma.asset.findMany({ where: { userId } });
 ```typescript
 const userId = this.cls.get<string>('userId');
 const rows = await this.prisma.$queryRaw<Row[]>`
-  SELECT "id", "name" FROM "Asset" WHERE "userId" = ${userId}
+  SELECT "id", "name" FROM "Account" WHERE "userId" = ${userId}
 `;
 ```
 
