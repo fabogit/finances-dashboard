@@ -11,7 +11,7 @@ The v2 data model: every model, field, relation and constraint, and the invarian
 - **Sign.** A positive amount brings money into the account, a negative amount takes it out, for every kind of transaction.
 - **Dates.** A transaction has a calendar `date` (PostgreSQL `DATE`, no time zone) and an optional local `time` (`TIME`, no time zone). Months and days are computed on the calendar date, never converted between time zones. The user's time zone (default `Europe/Rome`) only decides what "today" is and the date of transactions created by the application (D-30).
 - **Audit.** Every model has `createdAt` and, where rows change, `updatedAt` (`timestamptz`). They record when a row was written, not when the money moved.
-- **Constraints in the modules.** Prisma declares neither checks nor partial indexes, and with `db push` (D-19) there is no place for extra SQL: a range (`matchWindowDays`), an "exactly one of" (`MonthlyBudget`, `RuleAction`, `RuleConditionReference`) or a rule between columns (a category only on some kinds of transaction) is enforced by the module that writes the row, not by the database. The unique constraints, the foreign keys and `NOT NULL` are in the database.
+- **Constraints in the modules.** Prisma declares neither checks nor partial indexes, and with `db push` (D-19) there is no place for extra SQL: a range (`matchWindowDays`, `percentOfIncome`, a `targetAmount` greater than zero), an "exactly one of" (`MonthlyBudget`, `RuleAction`, `RuleConditionReference`), a budget `month` on the first day, or a rule between columns (a category only on some kinds of transaction, `activeAccountId` and `activeNameKey` equal to `accountId` and `nameKey`, a transfer that points to the other side and not to itself) is enforced by the module that writes the row, not by the database. The unique constraints, the foreign keys and `NOT NULL` are in the database.
 - **No stored derived values.** Balances and goal progress are computed from transactions, never stored or updated by deltas ([ADR-0003](../adr/0003-derived-balances.md), D-11, D-26).
 - **Names.** The models take the names of the [glossary](../CONTEXT.md), which are Actual Budget's: `Account`, `Transaction`, `MonthlyBudget`, not the v1 `Asset` and `EnrichedTransaction` (D-60).
 - **User-visible names.** A name the user sees (an account, a category group, a category) is stored without leading and trailing spaces, and is unique within its scope ignoring case: "Home", "home" and "Home " collide (D-79). The scope is the user for accounts and groups, the group for categories (D-75); payees and import templates follow the same rule, defined in their flows.
@@ -146,7 +146,7 @@ The clean name of who was paid or who paid, such as "Esselunga", with an optiona
 | `userId` | UUID | yes | |
 | `name` | text | yes | Unique per user, ignoring case (D-79). |
 | `nameKey` | text | yes | The name trimmed and in lower case, written with it ([Conventions](#conventions), D-110). |
-| `defaultCategoryId` | UUID → `Category` | no | Proposed for the payee's transactions when no rule sets a category (D-13). Moved by category deletion (D-29). |
+| `defaultCategoryId` | UUID → `Category` | no | Proposed for the payee's transactions when no rule sets a category (D-13). Moved by category deletion (D-29), which the foreign key otherwise restricts (D-127). |
 | `createdAt`, `updatedAt` | timestamptz | yes | |
 
 - Unique: `(userId, nameKey)` (D-79, D-110).
