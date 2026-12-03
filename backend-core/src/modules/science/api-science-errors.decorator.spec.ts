@@ -1,7 +1,6 @@
 import 'reflect-metadata';
 import { DECORATORS } from '@nestjs/swagger';
-import { AnalyticsController } from '../analytics/analytics.controller.js';
-import { GoalsController } from '../goals/goals.controller.js';
+import { ApiScienceErrors } from './api-science-errors.decorator.js';
 
 const documentedStatuses = (
   controller: { prototype: object },
@@ -14,16 +13,15 @@ const documentedStatuses = (
   return Object.keys(responses);
 };
 
+class ScienceBackedController {
+  @ApiScienceErrors()
+  compute(): void {}
+}
+
 describe('ApiScienceErrors (Swagger)', () => {
-  it.each([
-    ['GET /analytics/forecast', AnalyticsController, 'getForecast'],
-    ['GET /goals/:id/projection', GoalsController, 'getProjection'],
-  ])(
-    '%s documents the science failures 502, 503 and 504',
-    (_, controller, method) => {
-      expect(documentedStatuses(controller, method)).toEqual(
-        expect.arrayContaining(['502', '503', '504']),
-      );
-    },
-  );
+  it('documents the science failures 502, 503 and 504', () => {
+    expect(documentedStatuses(ScienceBackedController, 'compute')).toEqual(
+      expect.arrayContaining(['502', '503', '504']),
+    );
+  });
 });

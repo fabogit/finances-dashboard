@@ -17,10 +17,8 @@ import {
   timer,
   TimeoutError,
 } from 'rxjs';
-import { Prisma } from '@prisma/client';
 import { AxiosError, isAxiosError } from 'axios';
 import { Env } from '../../common/env.schema.js';
-import { ProcessedTransactionDto } from './dto/processed-transaction.dto.js';
 import { ForecastTransactionInputDto } from './dto/forecast-transaction-input.dto.js';
 import { ForecastResponse } from './dto/forecast-response.dto.js';
 import { ForecastRequestPayload } from './dto/forecast-request.dto.js';
@@ -84,27 +82,6 @@ export class ScienceService {
     payload: GoalProjectionRequestDto,
   ): Promise<GoalProjectionResponseDto> {
     return this.post<GoalProjectionResponseDto>('/goals/projection', payload);
-  }
-
-  /**
-   * Send Raw Transactions to Python for Cleaning & Enrichment.
-   *
-   * Rejects with an HttpException (502/503/504) when the call fails.
-   */
-  async processTransactions(
-    transactions: Prisma.RawTransactionCreateManyInput[],
-  ): Promise<ProcessedTransactionDto[]> {
-    this.logger.log(
-      `Sending ${transactions.length} transactions to Science Service: ${this.scienceUrl}/process`,
-    );
-
-    const data = await this.post<ProcessedTransactionDto[]>(
-      '/process',
-      transactions,
-    );
-
-    this.logger.log('Processing completed successfully by the Python service');
-    return data;
   }
 
   /**

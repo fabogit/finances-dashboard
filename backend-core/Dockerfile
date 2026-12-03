@@ -21,4 +21,4 @@ RUN pnpm prisma generate
 
 EXPOSE 3000
 
-CMD ["sh", "-c", "pnpm prisma generate && pnpm prisma db push --accept-data-loss && pnpm prisma db seed && pnpm exec nest start --watch --config nest-cli.docker.json"]
+CMD ["sh", "-c", "pnpm prisma generate && pnpm prisma db push --accept-data-loss && pnpm exec nest start --watch --config nest-cli.docker.json"]

@@ -3,10 +3,9 @@
  * retries and their backoff included. Overridden by `SCIENCE_TIMEOUT_MS`.
  *
  * 10 s bounds a user-facing request while leaving room for the slowest normal
- * call: a forecast over 18 months of history, or the cleaning of a large
- * upload, on a freshly started container. A call that reaches it fails with
- * 504, even in the middle of a retry, so a request never waits much longer
- * than this.
+ * call, a forecast over 18 months of history, on a freshly started container.
+ * A call that reaches it fails with 504, even in the middle of a retry, so a
+ * request never waits much longer than this.
  */
 export const DEFAULT_SCIENCE_TIMEOUT_MS = 10_000;
 
