@@ -66,7 +66,7 @@ export const SWAGGER_PATH = 'docs';
 
 /** Serves the Swagger UI and the OpenAPI document of the API. */
 export function setupSwagger(app: INestApplication): void {
-  // The same relative path from src/ (tests, tsx) and from dist/ (build).
+  // The same relative path from src/ (tests) and from dist/ (build).
   const { version } = JSON.parse(
     readFileSync(join(import.meta.dirname, '../package.json'), 'utf8'),
   ) as { version: string };

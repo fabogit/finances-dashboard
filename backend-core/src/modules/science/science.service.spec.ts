@@ -20,10 +20,8 @@ import {
   DEFAULT_SCIENCE_TIMEOUT_MS,
   SCIENCE_RETRY_BASE_DELAY_MS,
 } from './science.constants.js';
-import { RawTransaction } from '@prisma/client';
 import { ForecastTransactionInputDto } from './dto/forecast-transaction-input.dto.js';
 import { MonthlyForecastDto } from './dto/forecast-response.dto.js';
-import { ProcessedTransactionDto } from './dto/processed-transaction.dto.js';
 
 const createAxiosResponse = <T>(data: T): AxiosResponse<T> => ({
   data,
@@ -53,23 +51,6 @@ const goalRequest = {
   target_amount: 1000,
   current_amount: 500,
 };
-
-const rawTransactions: RawTransaction[] = [
-  {
-    id: 'raw_1',
-    importBatchId: 'batch_1',
-    originalLine: 1,
-    date: '2025-01-01',
-    amount: '-20.50',
-    details: 'Test Raw',
-    operation: null,
-    account: null,
-    currency: 'EUR',
-    category: null,
-    accountingStatus: 'PENDING',
-    createdAt: new Date(),
-  },
-];
 
 const mockForecast: MonthlyForecastDto[] = [
   {
@@ -150,28 +131,6 @@ describe('ScienceService', () => {
       expect(result).toEqual(mockResponse);
       expect(httpService.post.mock.calls[0][0]).toContain('/goals/projection');
       expect(httpService.post.mock.calls[0][1]).toEqual(goalRequest);
-    });
-
-    it('processTransactions should return processed transactions on SUCCESS', async () => {
-      const mockProcessed: ProcessedTransactionDto[] = [
-        {
-          id: 'processed_1',
-          date: '2025-01-01',
-          amount: -20,
-          category: 'Food',
-          subCategory: 'Groceries',
-          account: 'Bank',
-          details: 'Coop',
-          operation: 'POS',
-        },
-      ];
-
-      httpService.post.mockReturnValue(of(createAxiosResponse(mockProcessed)));
-
-      const result = await service.processTransactions(rawTransactions);
-
-      expect(result).toHaveLength(1);
-      expect(result[0].category).toBe('Food');
     });
   });
 
@@ -447,7 +406,7 @@ describe('ScienceService', () => {
         const service = await buildService(url);
 
         const error = await captureError(
-          service.processTransactions(rawTransactions),
+          service.getGoalProjection(goalRequest),
         );
 
         expect(error).toBeInstanceOf(BadGatewayException);
@@ -492,18 +451,6 @@ describe('ScienceService', () => {
 
         expect(error).toBeInstanceOf(ServiceUnavailableException);
         expect(error.getStatus()).toBe(503);
-      });
-
-      it('processTransactions should fail with 503', async () => {
-        const service = await buildService(await closedPortUrl(), {
-          SCIENCE_RETRY_COUNT: 0,
-        });
-
-        const error = await captureError(
-          service.processTransactions(rawTransactions),
-        );
-
-        expect(error).toBeInstanceOf(ServiceUnavailableException);
       });
     });
   });

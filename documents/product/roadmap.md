@@ -9,7 +9,7 @@ The plan rewrites the schema once, then rebuilds the modules flow by flow in dep
 Six MVP milestones grouped by theme, plus two after the MVP (D-45). Each MVP milestone ends with its own Review & consolidation issue ([below](#review--consolidation)).
 
 - **M1 · Groundwork** — fixes that survive the redesign, documentation restructured with agent entry files, dependencies refreshed (NestJS 12), the core toolchain on the NestJS 12 project defaults, the science toolchain, the native HTTP adapter, the validation choice, the runtime on Node 26, the versioned index of the decisions, and the v2 specs. Step 1.
-- **M2 · Ledger** — Schema v2 and the profile-based seed, per-user isolation with a fixed user, accounts with derived balances, category groups, transactions with `kind` and transfers, then closing, reopening and deleting accounts. Steps 2, 3, 4, 6.
+- **M2 · Ledger** — retiring the v1 modules, Schema v2 and the profile-based seed, per-user isolation with a fixed user, accounts with derived balances, category groups, transactions with `kind` and transfers, then closing, reopening and deleting accounts. Steps 2, 3, 4, 6.
 - **M3 · Import** — payees and rules, then the guided import: templates, column mapper, stateless preview, layered deduplication, transfer detection. Steps 5, 7.
 - **M4 · Planning** — monthly budget per category and savings goals on a dedicated account. Steps 8, 9.
 - **M5 · Insights** — analytics aggregated in the database with the `kind` rules, Net Worth history, a robust `ScienceClient` with the adapted forecast. Steps 10, 11.
@@ -33,7 +33,7 @@ Six MVP milestones grouped by theme, plus two after the MVP (D-45). Each MVP mil
    - **v2 specs: data model and flow documents (#104)**, after #86 and **before Schema v2**: the data model and one flow document per MVP area, with numbered Given / When / Then examples (D-46, D-47).
    - Documents and issues aligned after the v2 specs (#128), after #104.
    - Versioned index of the decisions, where the next decision ID and ADR number are taken (#135) (D-119).
-2. **Schema v2** (#89) and the **profile-based seed** (#90) (M2). Done alone, with no other session touching the code. Then **per-user isolation with a fixed user** (#108): the request context and the Prisma extension, before the modules that rely on them (D-48).
+2. **Retire the v1 modules** (#148), then **Schema v2** (#89) and the **profile-based seed** (#90) (M2). The v1 modules (`assets`, `transactions`, `categories`, `goals`, `analytics`) and the v1 seed are removed before the schema changes, not adapted to it: steps 3 to 8 rebuild them from the v2 specs, so adapting them first would be thrown away (D-125, refines D-37). v1 stays readable at the tag `v1.0.0`; the core serves no domain route until step 3, and its end-to-end tests cover the cross-cutting behaviour on routes of the test application. Done alone, with no other session touching the code. Then **per-user isolation with a fixed user** (#108): the request context and the Prisma extension, before the modules that rely on them (D-48).
 3. **Accounts with derived balances** (#91): starting balance, reconciliation, adjustments (M2).
 4. **Category groups and categories** (#92), with deletion that moves everything to a chosen category (M2).
 5. **Payees and rules** (#79) (M3).
@@ -63,6 +63,7 @@ flowchart TD
     S1s["#104 v2 specs"]
     S1n["#133 Node 26"]
     S1i["#135 Decisions index"]
+    S2r["#148 Retire v1 modules"]
     S2["2 · Schema v2 + seed"]
     S2i["#108 Isolation"]
     S3["3 · Accounts, derived balances"]
@@ -84,6 +85,7 @@ flowchart TD
     S1c --> S1s --> S2
     S1n --> S2
     S1i --> S2
+    S1h & S1v --> S2r --> S2
     S2 --> S2i --> S3 & S4
     S4 --> S5
     S3 & S4 --> S6
@@ -142,9 +144,9 @@ M1 (#98) pilots the step.
 - **Database sync method tied to CI and scripts.** The schema is applied with `prisma db push` until the MVP, then a `prisma migrate` baseline (D-19). Every place that applies the schema (Dockerfile, CI, scripts) must follow the same method ([`AGENTS.md` § Database sync method](../../AGENTS.md#database-sync-method)): a mismatch already broke CI once (fixed in #83). **Carried forward (#89):** `prisma:migrate`, `prisma:reset`, `prisma:deploy` and `db:test:migrate` are leftovers of `migrate` and are not used until the baseline.
 - **No durable data before the migrate baseline.** `db push` with resets erases the database, so the maintainer's own data cannot live in it yet. Accepted: imports must be repeatable, the bank files stay the source, and the baseline comes when the MVP closes, before any data that cannot be rebuilt.
 - **Per-user isolation not yet enforced.** v1 does not isolate users ([architecture § Multi-tenancy](../architecture/overview.md#multi-tenancy)), and there is no authentication until the post-MVP milestone. **Planned (D-48):** the request context and the Prisma extension that enforce isolation are built in M2 by #108, with a fixed user until authentication; that part of #63 moves into #108. Until authentication exists, nothing beyond the generated `demo` data should be exposed publicly.
-- **Science "no result" outcomes still answered as 200 with an error body.** Since #85, failed calls to Python get timeouts, retries and real HTTP errors (502, 503, 504). Insufficient history, invalid dates and unreachable goals are still passed through as `200 { error }`. They follow D-49 (422 for insufficient data, an explicit outcome for unreachable goals): the goal projection changes with #94, the forecast and the removal of the leftovers with #96.
-- **Analytics in memory and in floating point.** In v1 distribution and monthly trends load every row and sum with `toNumber()`; the issue that claimed otherwise (#76) was closed without the work. Rewritten in the database by #95.
-- **`xlsx` parser with known advisories.** The v1 upload parses files with `xlsx` 0.18.5, which has two high advisories (prototype pollution GHSA-4r6h-8v6p-xvw6, ReDoS GHSA-5pgg-2g8v-p4x9). SheetJS publishes fixed versions only on its own CDN, not on npm, and since #143 they are the only advisories `pnpm audit --prod` reports. The v1 upload goes away with #93, which chooses a maintained parser.
+- **Science "no result" outcomes still answered as 200 with an error body.** Since #85, failed calls to Python get timeouts, retries and real HTTP errors (502, 503, 504). Insufficient history, invalid dates and unreachable goals are still passed through by Python as `200 { error }`; the core has no route that calls the forecast or the goal projection since #148, so nothing reaches a client until they are rebuilt. They follow D-49 (422 for insufficient data, an explicit outcome for unreachable goals): the goal projection changes with #94, the forecast with #96.
+- **Analytics in memory and in floating point.** In v1 distribution and monthly trends loaded every row and summed with `toNumber()`; the module was retired in #148 (v1 stays readable at `v1.0.0`), and the v2 analytics are written in the database by #95.
+- **`xlsx` parser with known advisories.** The v1 upload parsed files with `xlsx` 0.18.5, which has two high advisories (prototype pollution GHSA-4r6h-8v6p-xvw6, ReDoS GHSA-5pgg-2g8v-p4x9); SheetJS publishes fixed versions only on its own CDN, not on npm. The dependency left the core with the v1 upload in #148, so the advisories no longer apply to it; #93 chooses a maintained parser for the v2 import.
 - **Toolchain holds (#87, checked again in #109 on 2026-11-09 and in #98 on 2026-12-03).** Majors held back, each with its reason:
   - **TypeScript 7.** The Nest CLI (`@nestjs/cli` 12.0.15 depends on `typescript ~6.0.2`) and Angular 22 (`<6.1`, 22.3 included) cap TypeScript at 6.0. `ts-jest` and `typescript-eslint`, the other caps, left with #109.
   - **Prisma 8.** A release candidate only. npm's `latest` tag points to it, so Prisma is pinned to `^7.10`: never `prisma@latest`.

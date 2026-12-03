@@ -50,7 +50,7 @@ pnpm run docker:down
 | `fn-core` | `http://localhost:3000/docs` | NestJS, Swagger UI |
 | `fn-science` | `http://localhost:8000/docs` | FastAPI docs |
 
-On start `fn-core` runs `prisma generate`, `prisma db push --accept-data-loss`, the seed and `nest start --watch` with `nest-cli.docker.json` ([Toolchain](#toolchain)), so the database always matches the schema; `fn-science` runs uvicorn with reload. Logs: `docker logs -f fn-core`.
+On start `fn-core` runs `prisma generate`, `prisma db push --accept-data-loss` and `nest start --watch` with `nest-cli.docker.json` ([Toolchain](#toolchain)), so the database always matches the schema; `fn-science` runs uvicorn with reload. Logs: `docker logs -f fn-core`.
 
 ## Run locally
 
@@ -60,7 +60,6 @@ On start `fn-core` runs `prisma generate`, `prisma db push --accept-data-loss`, 
 docker compose --env-file .env.compose up -d db-postgres     # from the repository root
 cd backend-core
 pnpm run prisma:push     # apply the schema (db push)
-pnpm run prisma:seed
 pnpm run start:dev
 ```
 
@@ -90,7 +89,7 @@ To add or update a dependency, see [science-service-flow.md § Dependencies](../
 
 ## Seed
 
-`pnpm run prisma:seed` (from `backend-core/`, with `.env.local`) runs `prisma/seed.ts`: the bootstrap categories and sample data. The Docker container runs it on every start. The profile-based generator (`empty`, `minimal`, `demo`, `edge`) replaces it in #90 (D-31).
+There is no seed for now. The v1 seed (`prisma/seed.ts`, the `prisma:seed` script and the seed step of the `fn-core` start) was retired with the v1 modules (#148, D-125), so a fresh database stays empty. The profile-based generator (`empty`, `minimal`, `demo`, `edge`) comes with #90 (D-31), which also settles whether the Compose start runs it. v1 and its seed stay readable at the tag `v1.0.0`.
 
 ## Schema changes
 
@@ -101,7 +100,7 @@ The schema is applied with `prisma db push`, not migrations, until the MVP (D-19
 `backend-core` follows what `nest new` generates in NestJS 12 for an ESM project (`@nestjs/schematics` 12.0.13), with oxfmt instead of Prettier (D-53):
 
 - **ESM:** `"type": "module"`, `.js` extensions on relative imports, `import.meta.dirname`, top-level `await bootstrap()`.
-- **Build:** `tsconfig.build.json` compiles `src/` only (`rootDir: ./src`) into `dist/`, which `nest build` empties first (`deleteOutDir`); `pnpm build && pnpm start:prod` runs `node dist/main`. In Docker, `fn-core` starts with `nest-cli.docker.json`, the same configuration with `deleteOutDir: false`; keep the two files aligned. `prisma/` and `prisma.config.ts` are not built: the seed runs through `tsx`.
+- **Build:** `tsconfig.build.json` compiles `src/` only (`rootDir: ./src`) into `dist/`, which `nest build` empties first (`deleteOutDir`); `pnpm build && pnpm start:prod` runs `node dist/main`. In Docker, `fn-core` starts with `nest-cli.docker.json`, the same configuration with `deleteOutDir: false`; keep the two files aligned. `prisma/` and `prisma.config.ts` are not built.
 - **Tests:** Vitest, `vitest.config.ts` (unit, `*.spec.ts`) and `vitest.config.e2e.ts` (`*.e2e-spec.ts`), with globals; decorator metadata works without SWC.
 - **Lint:** `oxlint --type-aware` (`oxlint-tsgolint`), rules in `.oxlintrc.json`.
 - **Format:** oxfmt, options in `.oxfmtrc.json`.
@@ -116,7 +115,6 @@ The schema is applied with `prisma db push`, not migrations, until the MVP (D-19
 | Prettier | oxfmt, with the previous Prettier options (`singleQuote`, `trailingComma: all`, `printWidth: 80`) | D-53 |
 | `vitest` and `@vitest/coverage-v8` ^4 | ^5.1 | Latest major, the one `client-preview` uses |
 | `.oxlintrc.json` turns `no-explicit-any` off and `no-floating-promises` to error | The rules of the former ESLint setup (`@eslint/js` recommended, `typescript-eslint` `recommendedTypeChecked` and its overrides) at the same levels, on top of oxlint's default `correctness` category. oxlint has 88 of the 89; `no-octal` is missing, and octal literals are already a TypeScript error in strict mode | Carry the existing rules over (#109) |
-| `lint` and `format` cover `src/` and `test/` | Also `prisma/` | The seed is application code |
 | `vitest.config.e2e.ts` | Adds `setupFiles: ['./test/setup-e2e.ts']` (loads `.env.test`) and `fileParallelism: false` | The end-to-end files share one real database |
 | Express (`@nestjs/platform-express`) | The native Node adapter, `NodeAdapter` from `@nestjs/platform-node`, in `main.ts` and in the end-to-end tests | D-52, [ADR-0011](../adr/0011-native-http-adapter.md) |
 | `tsconfig.json` | Adds `noUnusedLocals`, `noUnusedParameters` and `forceConsistentCasingInFileNames` | Checks already in use |

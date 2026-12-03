@@ -2,10 +2,11 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { Server } from 'http';
-import { AppModule } from '../src/app.module.js';
+import { TestAppModule } from './support/test-app.module.js';
 import { createApp } from './create-app.js';
 
-const CATEGORIES_URL = '/api/v1/categories';
+/** A route that exists only in the test application. */
+const ECHO_URL = '/api/v1/test/echo';
 
 /** The JSON body parser's default limit, the same on Express and Node. */
 const BODY_LIMIT_BYTES = 100 * 1024;
@@ -17,7 +18,7 @@ describe('HTTP body parsing (E2E)', () => {
 
   beforeAll(async () => {
     const moduleFixture: TestingModule = await Test.createTestingModule({
-      imports: [AppModule],
+      imports: [TestAppModule],
     }).compile();
 
     app = await createApp(moduleFixture);
@@ -37,7 +38,7 @@ describe('HTTP body parsing (E2E)', () => {
     expect(body).toEqual({
       statusCode,
       timestamp: expect.any(String) as string,
-      path: CATEGORIES_URL,
+      path: ECHO_URL,
       message: expect.any(String) as string,
       error,
     });
@@ -45,7 +46,7 @@ describe('HTTP body parsing (E2E)', () => {
 
   it('Should answer 413 to a JSON body over 100 kb', async () => {
     const res = await request(server)
-      .post(CATEGORIES_URL)
+      .post(ECHO_URL)
       .set('Content-Type', 'application/json')
       .send(JSON.stringify({ name: 'x'.repeat(BODY_LIMIT_BYTES) }))
       .expect(413);
@@ -55,7 +56,7 @@ describe('HTTP body parsing (E2E)', () => {
 
   it('Should answer 413 to a URL-encoded body over 100 kb', async () => {
     const res = await request(server)
-      .post(CATEGORIES_URL)
+      .post(ECHO_URL)
       .set('Content-Type', 'application/x-www-form-urlencoded')
       .send(`name=${'x'.repeat(BODY_LIMIT_BYTES)}`)
       .expect(413);
@@ -65,7 +66,7 @@ describe('HTTP body parsing (E2E)', () => {
 
   it('Should answer 415 to a body with an unsupported content encoding', async () => {
     const res = await request(server)
-      .post(CATEGORIES_URL)
+      .post(ECHO_URL)
       .set('Content-Type', 'application/json')
       .set('Content-Encoding', 'foo')
       .send('{"name":"P"}')
@@ -76,7 +77,7 @@ describe('HTTP body parsing (E2E)', () => {
 
   it('Should answer 400 to malformed JSON', async () => {
     const res = await request(server)
-      .post(CATEGORIES_URL)
+      .post(ECHO_URL)
       .set('Content-Type', 'application/json')
       .send('{"name": ')
       .expect(400);
@@ -93,7 +94,7 @@ describe('HTTP body parsing (E2E)', () => {
     ],
   ])('Should answer 400 to a JSON body with a %s key', async (_key, body) => {
     const res = await request(server)
-      .post(CATEGORIES_URL)
+      .post(ECHO_URL)
       .set('Content-Type', 'application/json')
       .send(body)
       .expect(400);

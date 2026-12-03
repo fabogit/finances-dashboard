@@ -3,7 +3,7 @@ import { NestFactory } from '@nestjs/core';
 import { NodeAdapter } from '@nestjs/platform-node';
 import request from 'supertest';
 import { Server } from 'http';
-import { AppModule } from '../src/app.module.js';
+import { TestAppModule } from './support/test-app.module.js';
 import { configureApp } from '../src/app-setup.js';
 
 // The headers helmet sets with the options of configureApp, on every response.
@@ -26,12 +26,13 @@ const expectSecurityHeaders = (res: request.Response) => {
 
 // Built with NestFactory, as in main.ts: a TestingModule instantiates
 // ServeStaticModule before the HTTP adapter exists, so it would serve nothing.
+// TestAppModule adds the test-only routes, as the core has no domain route.
 describe('Static assets (E2E)', () => {
   let app: INestApplication;
   let server: Server;
 
   beforeAll(async () => {
-    app = await NestFactory.create(AppModule, new NodeAdapter(), {
+    app = await NestFactory.create(TestAppModule, new NodeAdapter(), {
       logger: false,
     });
     configureApp(app);
@@ -83,17 +84,17 @@ describe('Static assets (E2E)', () => {
     });
   });
 
-  it('/api/v1/categories (GET) - Should reach the API route, not the static fallback', async () => {
+  it('/api/v1/test/ping (GET) - Should reach the API route, not the static fallback', async () => {
     const res = await request(server)
-      .get('/api/v1/categories')
+      .get('/api/v1/test/ping')
       .expect(200)
       .expect('Content-Type', /json/);
 
-    expect(Array.isArray(res.body)).toBe(true);
+    expect(res.body).toEqual({ ok: true });
   });
 
   it('Should send the security headers on an API response', async () => {
-    const res = await request(server).get('/api/v1/categories').expect(200);
+    const res = await request(server).get('/api/v1/test/ping').expect(200);
 
     expectSecurityHeaders(res);
   });
@@ -105,7 +106,7 @@ describe('Static assets (E2E)', () => {
 
   it('Should answer a CORS preflight on an API route', async () => {
     const res = await request(server)
-      .options('/api/v1/categories')
+      .options('/api/v1/test/ping')
       .set('Origin', 'http://localhost:4200')
       .set('Access-Control-Request-Method', 'POST')
       .expect(204);
