@@ -16,7 +16,7 @@ graph TD
 - **Transport:** REST over HTTP, behind a `ScienceClient` interface in the core with timeouts, retries and a circuit breaker; NATS behind the same interface once a truly asynchronous job exists (D-21). The contract is in [science-contract.md](science-contract.md).
 - **`client-preview`** (Angular) is part of the MVP, built screen by screen once each API is closed and tested (D-34).
 
-**v1 difference:** the v1 import sends raw rows to Python (`POST /process`) for date and amount parsing and static categorisation; this goes away with the v2 import (#93). The HTTP proxy (`ScienceService`) has bounded timeouts, retries and HTTP errors since #85; `ScienceClient` replaces it in #96.
+**v1 difference:** the v1 import sent raw rows to Python (`POST /process`) for date and amount parsing and static categorisation; its only caller was retired with the v1 modules (#148), and the endpoint leaves `backend-science` with the v2 import (#93). The HTTP proxy (`ScienceService`) keeps the forecast and goal projection calls, with bounded timeouts, retries and HTTP errors since #85; `ScienceClient` replaces it in #96.
 
 ## Local deployment
 
@@ -25,23 +25,23 @@ graph TD
 | Container | Service | Port | Notes |
 | --- | --- | --- | --- |
 | `fn-postgres` | PostgreSQL 17 | `${POSTGRES_PORT}` (5432) | Data in the `postgres_data` volume |
-| `fn-core` | backend-core | `${SERVER_PORT}` (3000) | Swagger at `/docs`; on start it runs `prisma generate`, `prisma db push`, the seed and `nest start --watch` (with `nest-cli.docker.json`) |
+| `fn-core` | backend-core | `${SERVER_PORT}` (3000) | Swagger at `/docs`; on start it runs `prisma generate`, `prisma db push` and `nest start --watch` (with `nest-cli.docker.json`); it seeds nothing (the v1 seed was retired in #148, the profile-based generator is #90) |
 | `fn-science` | backend-science | `${SCIENCE_PORT}` (8000) | FastAPI docs at `/docs` |
 
 How to run it: [development/setup.md](../development/setup.md).
 
 ## Backend core modules
 
-Business logic lives in `backend-core/src/modules/`, one NestJS module per area, with the repository pattern (controllers → services → repositories → Prisma). Cross-cutting pieces (decorators, filters, interceptors, environment validation) live in `src/common/`.
+Business logic lives in `backend-core/src/modules/`, one NestJS module per area, with the repository pattern (controllers → services → repositories → Prisma). Cross-cutting pieces (decorators, filters, environment validation) live in `src/common/`.
 
-- **v1 modules:** `transactions` (manual CRUD and `.xlsx` upload), `assets` (accounts), `categories`, `goals`, `analytics`, `science` (HTTP proxy to Python).
+- **Today:** only `science` (HTTP proxy to Python). The v1 domain modules (`transactions`, `assets`, `categories`, `goals`, `analytics`) and the v1 seed were retired before Schema v2 instead of being adapted to it (#148, D-125, refines D-37); v1 stays readable at the tag [`v1.0.0`](https://github.com/fabogit/finances-dashboard/tree/v1.0.0). Until steps 3 to 8 rebuild them the core serves no domain route; the end-to-end tests cover the cross-cutting behaviour on routes registered only in the test application ([testing § End-to-end tests](../development/testing.md#end-to-end-tests)).
 - **v2 adds:** payees, rules, import templates and the import preview, transfers, monthly budgets, and the `ScienceClient` interface. The MVP scope by area is in [product/vision.md](../product/vision.md#mvp-scope); the order of the work is in [product/roadmap.md](../product/roadmap.md).
 
 ## Consistency and precision
 
 - **Atomic writes.** Operations that touch several rows (a transfer pair, a confirmed import) run in one Prisma transaction.
 - **Derived balances.** In v2 no balance is stored or updated by deltas: balances, history and goal progress are computed from transactions ([ADR-0003](../adr/0003-derived-balances.md)). v1 still keeps `Asset.balance` and `AssetHistory` updated by deltas.
-- **Money in cents.** Every amount is an integer number of cents (`Int`), as in Actual Budget: in the database, the core, the API and the computation service; the client turns it into euros for display, in one place (D-59, [ADR-0009](../adr/0009-money-in-integer-cents.md), [data model § Conventions](../domain/data-model.md#conventions)). Integer sums are exact; aggregations happen in the database. Responses let out only the fields of their schema ([below](#validation-and-dtos)). **v1 difference:** a global `SerializeInterceptor` lets out only properties marked `@Expose()`; money is `Prisma.Decimal`, parsed by `@ParseDecimal()` and serialised by `@SerializeDecimal()`; distribution and monthly trends load every row and sum with `toNumber()` in memory (fixed by #95).
+- **Money in cents.** Every amount is an integer number of cents (`Int`), as in Actual Budget: in the database, the core, the API and the computation service; the client turns it into euros for display, in one place (D-59, [ADR-0009](../adr/0009-money-in-integer-cents.md), [data model § Conventions](../domain/data-model.md#conventions)). Integer sums are exact; aggregations happen in the database. Responses let out only the fields of their schema ([below](#validation-and-dtos)). **v1 difference** (code retired in #148, readable at `v1.0.0`): money was `Prisma.Decimal`, parsed by `@ParseDecimal()` and serialised by `@SerializeDecimal()`, and distribution and monthly trends loaded every row and summed with `toNumber()` in memory (rebuilt by #95).
 - **Dates.** Transactions carry a calendar date (`DATE`) and an optional local time; months and days are computed on the calendar date, never converted between time zones. The user's time zone (default Europe/Rome) only decides "today" and the date of transactions created by the app (D-30). **v1 difference:** `date` is a `DateTime`; trends group by UTC month and the budget by the server's local month.
 
 ## Validation and DTOs
@@ -81,7 +81,7 @@ create(@Body({ schema: createImportTemplateSchema }) dto: CreateImportTemplateDt
 - **Errors:** a failed validation is a `400` through the global exception filter, each message prefixed by the path of its field (`limitValue: Too big: expected number to be <=2147483647`).
 - **Environment:** one Zod schema, `src/common/env.schema.ts`, passed to `ConfigModule.forRoot({ validationSchema })`, with `z.coerce` for numbers; the code reads it through `ConfigService<Env, true>` and `get(key, { infer: true })`, so the defaults are written only in the schema (and, for the science client, in `science.constants.ts`). **An empty variable (`PORT=`) counts as unset** (D-124): it takes its default, or is reported as missing when it has none (`DATABASE_URL=`); the NestJS documentation leaves empty values unspecified, and `z.coerce.number()` alone would read `PORT=` as `0`. The rule is one `z.preprocess` over the whole object, so a variable added later follows it. A value of only spaces is not empty: a number made only of spaces is rejected, a text variable keeps it as it is. At startup an invalid environment stops the core with one line per variable, `PATH: message` (`PORT: Too small: expected number to be >=1`).
 
-`StandardSchemaValidationPipe` and `StandardSchemaSerializerInterceptor` are registered globally in `app-setup.ts` next to the v1 ones, and act only where a schema is declared. **v1 difference:** DTOs are class-validator classes with `@ApiProperty`, responses go through `@Serialize()` and `@Expose()`, and money through `@ParseDecimal()` and `@SerializeDecimal()`. They go as the modules are rebuilt (D-37); with the last one, class-validator, class-transformer, `ValidationPipe` and `ClassSerializerInterceptor` go too.
+`StandardSchemaValidationPipe` and `StandardSchemaSerializerInterceptor` are registered globally in `app-setup.ts` next to the class-validator ones, and act only where a schema is declared. **v1 difference:** the v1 DTOs, `@Serialize()` and `@ParseDecimal()` went with the v1 modules (#148). What is left of the old system is the science client's DTOs (class-validator and class-transformer decorators, `@SerializeDecimal()`) and the global `ValidationPipe` and `ClassSerializerInterceptor`, which no route exercises today. ADR-0010 has them go with the last v1 module; they stay until #96 rebuilds the science client, and go then.
 
 ## Multi-tenancy
 

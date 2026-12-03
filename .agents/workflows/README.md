@@ -10,7 +10,7 @@ Step-by-step procedures for recurring tasks. They complement [`AGENTS.md`](../..
 | --- | --- |
 | [start-backend.md](start-backend.md) | Start the stack (Docker, or the services locally) |
 | [test-backend.md](test-backend.md) | Verify a change before reporting it or opening a pull request |
-| [database-migration-flow.md](database-migration-flow.md) | Change `prisma/schema.prisma`, reset the database, reseed |
+| [database-migration-flow.md](database-migration-flow.md) | Change `prisma/schema.prisma`, reset the database |
 | [database-delegation-flow.md](database-delegation-flow.md) | Move aggregations, filters or sorting from TypeScript into PostgreSQL |
 | [science-service-flow.md](science-service-flow.md) | Work on `backend-science` or on its contract with the core |
 | [multi-tenancy-flow.md](multi-tenancy-flow.md) | Add a model or a query that must respect per-user isolation |

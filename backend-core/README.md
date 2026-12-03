@@ -4,10 +4,8 @@ Backend Core engine for the Finance Dashboard project. Built with **NestJS**, **
 
 ## 🚀 Features
 
-- **Transaction Engine**: Multi-stage import (CSV/XLSX -> Science Enrichment -> DB).
-- **Automated Savings**: Linking categories to Assets and Savings Goals for real-time balance updates.
-- **ML Projections**: Integration with Python Science Service for goal completion ETAs.
-- **ACID Transactions**: Financial consistency guaranteed via database-level transactions.
+- **Domain modules being rebuilt**: the v1 modules (transactions, assets, categories, goals, analytics) and the v1 seed were retired before Schema v2 ([`documents/product/roadmap.md`](../documents/product/roadmap.md)); v1 is readable at the tag `v1.0.0`. The core serves no domain route until they come back, step by step.
+- **Science client**: calls to the Python Science Service for forecasts and goal projections, with timeouts and retries.
 - **Swagger Documentation**: Interactive API testing available at `/docs`.
 
 ---
@@ -80,9 +78,6 @@ Until the MVP the schema is applied with `prisma db push`, without migrations. S
 ```bash
 # Apply the schema to the local database
 pnpm run prisma:push
-
-# Seed the local database
-pnpm run prisma:seed
 
 # Open Prisma Studio (UI for database)
 pnpm run prisma:studio

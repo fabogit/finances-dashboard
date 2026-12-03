@@ -1,8 +1,8 @@
 ---
-description: Change the Prisma schema, apply it with db push, reset the database and reseed, keeping CI and scripts aligned.
+description: Change the Prisma schema, apply it with db push and reset the database, keeping CI and scripts aligned.
 ---
 
-# Schema changes, reset and seed
+# Schema changes and reset
 
 Until the MVP the schema is applied with **`prisma db push`**, without migration files, and the local database can be reset at any time (D-19). There is no `prisma/migrations/` folder: do not create one.
 
@@ -15,17 +15,16 @@ All commands run from `backend-core/`, from fish or a shell with fnm loaded. The
 
 ## Procedure
 
-1. **Edit** `prisma/schema.prisma`. From Schema v2 (#89), every model carries `userId` and unique constraints and indexes include it, enforced by the mechanism of D-48 ([ADR-0001](../../documents/adr/0001-userid-on-all-models.md)). In v1 this does not apply: do not add `userId` to v1 models.
+1. **Edit** `prisma/schema.prisma`. From Schema v2 (#89), every model carries `userId` and unique constraints and indexes include it, enforced by the mechanism of D-48 ([ADR-0001](../../documents/adr/0001-userid-on-all-models.md)).
 2. **Regenerate the client:** `pnpm prisma generate`.
 3. **Apply** to the local database: `pnpm run prisma:push`. If the change cannot be applied over the existing data, reset:
 
    ```bash
    pnpm exec dotenv-cli -e .env.local -- prisma db push --force-reset
-   pnpm run prisma:seed
    ```
 
-   This erases the local database. Imports must stay repeatable: the bank files are the source.
-4. **Update the seed** (`prisma/seed.ts`, the profile generator after #90) in the same pull request: the seed always matches the current schema (D-31).
+   This erases the local database, and nothing refills it: there is no seed until the generator of #90 (the v1 seed was retired in #148). Imports must stay repeatable: the bank files are the source.
+4. **Update the seed generator** (from #90) in the same pull request, if the change touches data it creates: the seed always matches the current schema (D-31). Until #90 there is no seed to update.
 5. **Update the spec** (`documents/domain/data-model.md`) if the model changed.
 6. **Verify** with [test-backend.md](test-backend.md). The end-to-end script applies the schema to a fresh test database with `db push`, so it catches a schema that does not apply.
 
@@ -42,7 +41,6 @@ When the project moves to `prisma migrate` (a baseline at the end of the MVP) or
 | Problem | Likely cause | Fix |
 | --- | --- | --- |
 | `db push` refuses because of data loss | The change drops or narrows a column with data | Reset with `--force-reset` as above (local data only) |
-| Seed fails on a foreign key | Parents inserted after children | Insert parent entities first in the seed |
 | `prisma generate` cannot find the schema | Wrong directory | Run from `backend-core/` |
 | Cannot reach the database | `fn-postgres` down, or `DATABASE_URL` wrong in `.env.local` | `docker ps`; compare `.env.local` with `.env.local_example` |
 | Port 5432 already in use | Another PostgreSQL running | `docker ps`, stop the conflicting container |

@@ -27,8 +27,8 @@ Run the Python commands when `backend-science/` or the contract with it changes,
 
 Useful variants, from `backend-core/`:
 
-- one file or pattern: `pnpm test transactions`;
-- one test by name: `pnpm test -t "should calculate balance correctly"`;
+- one file or pattern: `pnpm test science`;
+- one test by name: `pnpm test -t "should not retry a 500"`;
 - watch mode: `pnpm run test:watch`;
 - coverage: `pnpm run test:cov` (V8 coverage, report in `coverage/`);
 - debugger: `pnpm run test:debug` (Vitest with `--inspect-brk`, files one at a time).
@@ -42,7 +42,9 @@ Useful variants, from `backend-core/`:
 3. `test:e2e` runs Vitest with `vitest.config.e2e.ts`: `test/setup-e2e.ts` loads `.env.test`, and the `*.e2e-spec.ts` files run one at a time (`fileParallelism: false`), because they share the database;
 4. `db:test:down` removes the container.
 
-Each test file builds its application with `createApp()` from `test/create-app.ts`, on the same HTTP adapter as `main.ts` ([ADR-0011](../adr/0011-native-http-adapter.md)); `static-assets.e2e-spec.ts` and `swagger.e2e-spec.ts` build it with `NestFactory.create()`, as `main.ts` does, so that the static files and the Swagger UI are served.
+The core has no domain route while the v1 modules are retired (#148, D-125; v1 stays readable at the tag `v1.0.0`), so the end-to-end tests cover what does not depend on one: the HTTP adapter and its body parser (`http-body`), the static files and the single-page fallback, the security headers, CORS and the global error format (`static-assets`), Swagger (`swagger`), and that the application starts against the test database (`app`). Four files, 18 tests.
+
+The routes they call, `POST /api/v1/test/echo` and `GET /api/v1/test/ping`, exist only in the test application: `test/support/test-routes.controller.ts`, registered by `TestAppModule` next to `AppModule`, never in `src/`. A test builds its application with `createApp()` from `test/create-app.ts`, on the same HTTP adapter as `main.ts` ([ADR-0011](../adr/0011-native-http-adapter.md)); `static-assets.e2e-spec.ts` and `swagger.e2e-spec.ts` build it with `NestFactory.create(TestAppModule)`, as `main.ts` does, so that the static files and the Swagger UI are served. A route that comes back with a rebuilt module (the upload limit with #93 and #142, the science error mapping with #96) is tested on its own route, not on the test one.
 
 If a run is interrupted, the container may stay up: `pnpm run db:test:down`.
 
@@ -76,5 +78,5 @@ Until the MVP the end-to-end script and the `core-e2e-tests` job apply the schem
 | `ECONNREFUSED` in end-to-end tests | Test database not ready, or `.env.test` missing | Run the full `test:e2e:docker` script; check `backend-core/.env.test` |
 | `Cannot find module '.prisma/client/default'` | Prisma client not generated for the installed `@prisma/client` (after `pnpm install` or `pnpm add`) | `pnpm prisma generate`, then run again |
 | `format:check` fails | Unformatted code | `pnpm run format`, then commit |
-| Unit tests fail after a schema change | Repository mocks no longer match | Update the mocks in the `*.spec.ts` files; run `pnpm prisma generate` |
+| Unit tests fail after a schema change | Mocks or fixtures no longer match the generated Prisma types | Update the `*.spec.ts` files; run `pnpm prisma generate` |
 | Python `ModuleNotFoundError` | Environment missing or not up to date | `uv sync` in `backend-science/`, then `uv run pytest` from there |

@@ -26,7 +26,7 @@ Returns `{ "status": "healthy", "service": "backend-science" }`.
 
 ### `POST /forecast`
 
-Forecast of income, expenses and balance for the next three months. Called by `GET /analytics/forecast` in the core.
+Forecast of income, expenses and balance for the next three months. The v1 route that called it, `GET /analytics/forecast`, was retired with the v1 modules (#148); the forecast routes come back with #96.
 
 - **Input:** `{ "transactions": [ProcessedTransaction], "std_deviation_threshold": 0.2 }`. The threshold (0.0–1.0) decides how loosely a recurring expense counts as fixed.
 - **Logic:** monthly totals with a linear-regression trend; recurring items (at least three occurrences with low variance) are the fixed part; variable = total − fixed.
@@ -35,20 +35,20 @@ Forecast of income, expenses and balance for the next three months. Called by `G
 
 ### `POST /goals/projection`
 
-Estimated completion date of a savings goal. Called by `GET /goals/:id/projection` in the core.
+Estimated completion date of a savings goal. The v1 route that called it, `GET /goals/:id/projection`, was retired with the v1 modules (#148); the projection comes back with #94 and #96.
 
 - **Input:** `{ "transactions": [ProcessedTransaction], "target_amount", "current_amount" }`; the two amounts are `Decimal` in v1.
 - **Logic:** the history is summed by month. With two months or more, a linear regression gives the monthly saving velocity; with one month, the average. The confidence depends on the number of months, not on the variance: `HIGH` from four months, `MEDIUM` with two or three, `LOW` with one or when the goal is unreachable. The months remaining are capped at 1,200, beyond which the date is reported as unreachable.
 - **Output:** `{ "estimated_date", "monthly_avg", "months_remaining", "confidence", "error" }`, all optional. In v1 some outcomes are sentinels: `estimated_date` is `"COMPLETED"` for a goal already reached, and `"NEVER (Too slow or negative)"` with `months_remaining` 9999 for an unreachable one; `confidence` carries a reason, such as `"LOW (Incomplete history)"`. The v2 outcomes replace them (D-49, D-108).
 - **v2:** amounts in integer cents (`target_amount`, `current_amount`, `monthly_avg`, D-59); the input is every transaction of the goal's account except its starting balance, from the last 12 months, and `current_amount` is the account's balance at today; a goal already reached is answered by the core without calling the service, and more than 1,200 months is unreachable (D-108, [goals flow](../flows/goals.md#projection)).
 
-### `POST /process` (v1 only)
+### `POST /process` (v1 only, no caller)
 
-Cleans and categorises raw import rows: dates (including Excel serial dates), amounts, and a category from a static dictionary on the bank's category label.
+The core no longer calls it: its only caller, the v1 upload, was retired in #148 (D-125). The endpoint stays in `backend-science` until #93 removes it with `processor.py` and `rules.py` (D-117). It cleans and categorises raw import rows: dates (including Excel serial dates), amounts, and a category from a static dictionary on the bank's category label.
 
 - **Input:** a list of `{ "importBatchId", "originalLine", "date", "operation", "details", "account", "amount", "category" }`, all strings except `originalLine`.
 - **Output:** a list of `ProcessedTransaction`: `{ "id", "date" (ISO), "operation", "details", "account", "amount" (Decimal), "category", "subCategory" }`.
-- **Retired in v2:** parsing, mapping and categorisation move to the core ([ADR-0005](../adr/0005-python-science-service-rest.md)); the endpoint disappears with the v1 import.
+- **Retired in v2:** parsing, mapping and categorisation move to the core ([ADR-0005](../adr/0005-python-science-service-rest.md)); the endpoint disappears with #93.
 
 ## Types
 
@@ -62,7 +62,7 @@ Every call from the core to Python goes through the same path in `ScienceService
 
 **Timeout.** `SCIENCE_TIMEOUT_MS` bounds the whole call: every attempt, and the backoff between them. When it runs out the call fails, even in the middle of a retry, and is **not** retried, so a call fails after roughly `SCIENCE_TIMEOUT_MS` at most (#98).
 
-**Retry.** All three endpoints (`/process`, `/forecast`, `/goals/projection`) are stateless computations, so repeating a call is safe. Only transient failures are retried, up to `SCIENCE_RETRY_COUNT` times, with exponential backoff (200 ms, 400 ms, …), and only while the timeout of the call has not run out:
+**Retry.** Both endpoints the core calls (`/forecast`, `/goals/projection`) are stateless computations, so repeating a call is safe. Only transient failures are retried, up to `SCIENCE_RETRY_COUNT` times, with exponential backoff (200 ms, 400 ms, …), and only while the timeout of the call has not run out:
 
 | Failure | Retried |
 | --- | --- |
@@ -79,7 +79,7 @@ Every call from the core to Python goes through the same path in `ScienceService
 | Service unreachable (network error after the retries) | `503 Service Unavailable` | `SCIENCE_UNAVAILABLE` |
 | Service answered with an error (any status, including `502` / `503` / `504` after the retries) | `502 Bad Gateway` | `SCIENCE_BAD_RESPONSE` |
 
-Example, `GET /api/v1/analytics/forecast` with the Python service stopped:
+Example, the v1 route `GET /api/v1/analytics/forecast` (retired in #148) with the Python service stopped:
 
 ```json
 {
@@ -91,11 +91,10 @@ Example, `GET /api/v1/analytics/forecast` with the Python service stopped:
 }
 ```
 
-**Per endpoint today:**
+**Per endpoint:**
 
-- **Forecast** (`GET /analytics/forecast`) and **goal projection** (`GET /goals/:id/projection`) answer the errors above; a failure of the call is never returned as `200 {error}`.
-- **"No result" outcomes are not failures yet.** When the history is too short, the dates are invalid or the goal cannot be reached, Python answers `200` with `{ "error": "..." }` and the core passes it through unchanged. The same holds for the forecast when the database has no transactions in the period (`{ "error": "No data available in DB for forecast" }`, without calling Python).
-- **Upload** (`POST /transactions/upload`) does not fail: the raw transactions are saved, `/process` errors are caught, and the response reports `science.status: "failed"` with the error message. No enriched transactions are created for that batch.
+- **Forecast** and **goal projection**: `ScienceService.getForecast` and `getGoalProjection` fail with the errors above; a failure of the call is never returned as `200 {error}`. The core has no route that calls them until #94 and #96 rebuild them; the end-to-end tests of this mapping come back with #96, and the unit tests of `ScienceService` cover it meanwhile.
+- **"No result" outcomes are not failures yet.** When the history is too short, the dates are invalid or the goal cannot be reached, Python answers `200` with `{ "error": "..." }` and the core passes it through unchanged. The same holds for the forecast when the database has no transactions in the period (`{ "error": "No data available in DB for forecast" }`, without calling Python; a v1 behaviour, as its route is retired).
 
 **Planned:**
 
