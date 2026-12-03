@@ -125,10 +125,12 @@ Every milestone M1–M6 ends with an `M<N> · Review & consolidation` issue (#98
    - the `demo` seed profile exercises what the milestone added;
    - the agent workflows in `.agents/workflows/` still match the code and the commands;
    - an end-to-end check with `docker compose`.
+
+   Code from v1 that the milestone did not touch is reported only when it worsens an [open risk](#open-risks) or blocks the milestone.
 2. **Findings** posted as one checklist comment on the issue, each tagged **bug**, **refactor**, **docs** or **defer**.
-3. **Triage** with the maintainer: fix now, new issue in a later milestone, or drop. Fix now only code this milestone delivered, without abstractions for later steps.
+3. **Triage** with the maintainer: fix now, new issue in a later milestone, or drop. Fix now only code this milestone delivered, without abstractions for later steps. The outcome of every finding, with its pull request or issue, is posted as a comment before the first fix; a deferred finding goes into the target issue's scope.
 4. **Fixes** in small pull requests, one per theme, bug fixes separate from refactors, tests green before and after. The last pull request closes the issue. A new decision gets an ADR or goes in its flow document.
-5. **Close-out:** `documents/` current, [open risks](#open-risks) updated, a short retro as a comment on the issue.
+5. **Close-out:** `documents/` current, [open risks](#open-risks) updated, the `docker compose` check run again on `main`, a short retro as a comment on the issue.
 
 M1 (#98) pilots the step.
 
