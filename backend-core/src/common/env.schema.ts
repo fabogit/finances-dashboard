@@ -37,6 +37,14 @@ export const envSchema = z.preprocess(
     PORT: z.coerce.number().int().min(1).max(65535).default(3000),
     CORS_ORIGIN: z.string().default('*'),
     DATABASE_URL: z.string(),
+    /**
+     * The user every request runs as until authentication exists (D-48, #62,
+     * #63): the request context reads it, and the Prisma extension scopes
+     * every query to it. A UUID, like `User.id`. No default: a core started
+     * without it stops, instead of running as a user nobody chose. The seed
+     * creates this user; if it does not exist, the core starts with a warning.
+     */
+    FIXED_USER_ID: z.uuid(),
     /** The container name in Docker Compose; `http://localhost:8000` when running locally. */
     SCIENCE_SERVICE_URL: z.string().default('http://backend-science:8000'),
     SCIENCE_TIMEOUT_MS: z.coerce
