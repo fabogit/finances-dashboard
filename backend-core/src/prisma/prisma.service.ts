@@ -1,53 +1,21 @@
-import {
-  Injectable,
-  Logger,
-  OnModuleDestroy,
-  OnModuleInit,
-} from '@nestjs/common';
-import { PrismaPg } from '@prisma/adapter-pg';
-import { Prisma, PrismaClient } from '@prisma/client';
+import type { ScopedPrismaClient } from './prisma.extension.js';
 
-@Injectable()
-export class PrismaService
-  extends PrismaClient<Prisma.PrismaClientOptions, 'query' | 'error'>
-  implements OnModuleInit, OnModuleDestroy
-{
-  private readonly logger = new Logger(PrismaService.name);
+/*
+ * `PrismaService` is the injection token of the scoped client and its type
+ * (D-48). `$extends` returns a new client instead of changing the one it
+ * extends, so the instance behind this token is the extended client that
+ * `PrismaModule` builds, not an instance of this class: adding methods or
+ * lifecycle hooks here does nothing. The interface merged with the class gives
+ * the token the type of the extended client, so a repository injects
+ * `PrismaService` and calls `this.prisma.account.findMany()`.
+ *
+ * Keep the two declarations alone in this file: in the file of a class that
+ * injects the token, the test transform (oxc) emits the wrong constructor
+ * metadata and Nest cannot resolve the dependency.
+ */
 
-  constructor(databaseUrl: string) {
-    const adapter = new PrismaPg({ connectionString: databaseUrl });
+// oxlint-disable-next-line typescript/no-empty-object-type, typescript/no-unsafe-declaration-merging -- the interface carries the type of the scoped client
+export interface PrismaService extends ScopedPrismaClient {}
 
-    super({
-      adapter,
-      log: [
-        { emit: 'event', level: 'query' },
-        { emit: 'event', level: 'error' },
-        { emit: 'stdout', level: 'info' },
-        { emit: 'stdout', level: 'warn' },
-      ],
-    });
-  }
-
-  async onModuleInit() {
-    this.$on('query', (e: Prisma.QueryEvent) => {
-      this.logger.debug(`Query: ${e.query}`);
-      this.logger.debug(`Params: ${e.params}`);
-      this.logger.debug(`Duration: ${e.duration}ms`);
-    });
-
-    this.$on('error', (e: Prisma.LogEvent) => {
-      this.logger.error(`Prisma Error: ${e.message}`);
-    });
-
-    try {
-      await this.$connect();
-      this.logger.log('✅ Prisma connected to PostgreSQL');
-    } catch (err) {
-      this.logger.error('❌ Failed to connect to PostgreSQL', err);
-    }
-  }
-
-  async onModuleDestroy() {
-    await this.$disconnect();
-  }
-}
+// A class, so that the token is a value Nest can use.
+export abstract class PrismaService {}
