@@ -141,6 +141,78 @@ describe('scopeArgs', () => {
     });
   });
 
+  // userId in the data stops nested writes on the side that holds the foreign
+  // key, not on the other: `category.update({ data: { monthlyBudgets: {
+  // connect } } })` would rewrite the userId of the connected rows. Every
+  // relation field in the data is refused (D-130).
+  describe('nested writes', () => {
+    it.each([
+      [
+        'Category',
+        'update',
+        {
+          where: { id: 'c1' },
+          data: { monthlyBudgets: { connect: [{ id: 'b1' }] } },
+        },
+      ],
+      [
+        'Payee',
+        'updateMany',
+        { data: { defaultCategory: { connect: { id: 'c1' } } } },
+      ],
+      [
+        'Account',
+        'create',
+        { data: { name: 'Mine', transactions: { connect: [{ id: 't1' }] } } },
+      ],
+      [
+        'Account',
+        'create',
+        { data: { name: 'Mine', user: { connect: { id: B } } } },
+      ],
+      [
+        'Rule',
+        'createMany',
+        { data: [{ position: 1, actions: { create: [] } }] },
+      ],
+      [
+        'Payee',
+        'upsert',
+        {
+          where: { id: 'p1' },
+          create: { name: 'Coop' },
+          update: { transactions: { set: [] } },
+        },
+      ],
+      [
+        'Payee',
+        'upsert',
+        {
+          where: { id: 'p1' },
+          create: { name: 'Coop', ruleActions: { create: [] } },
+          update: {},
+        },
+      ],
+    ])(
+      '%s.%s refuses a relation field in the data',
+      (model, operation, args) => {
+        expect(() => scopeArgs(model, operation, args, A)).toThrow(
+          UnscopedOperationError,
+        );
+      },
+    );
+  });
+
+  it('scopes a cursor, which reads its row in a subquery', () => {
+    expect(
+      scopeArgs('Payee', 'findMany', { cursor: { id: 'p1' }, take: 10 }, A),
+    ).toEqual({
+      cursor: { id: 'p1', userId: A },
+      take: 10,
+      where: { userId: A },
+    });
+  });
+
   describe('deletes', () => {
     it.each(['delete', 'deleteMany'])('%s adds userId to the where', (op) => {
       expect(scopeArgs('Payee', op, { where: { id: 'p1' } }, A)).toEqual({

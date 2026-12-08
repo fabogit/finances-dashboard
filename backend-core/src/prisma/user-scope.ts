@@ -42,12 +42,19 @@ const DELETES = new Set(['delete', 'deleteMany']);
 /** Operations that insert several rows: the user goes in each row. */
 const CREATE_MANY = new Set(['createMany', 'createManyAndReturn']);
 
-/** The relation fields of `User`, which an update of the user may not write. */
-const USER_RELATIONS = new Set(
-  Prisma.dmmf.datamodel.models
-    .find((model) => model.name === 'User')
-    ?.fields.filter((field) => field.kind === 'object')
-    .map((field) => field.name),
+/**
+ * The relation fields of each model, by model name. A query may not write
+ * through any of them: see `refuseNestedWrites`.
+ */
+const RELATIONS = new Map(
+  Prisma.dmmf.datamodel.models.map((model) => [
+    model.name,
+    new Set(
+      model.fields
+        .filter((field) => field.kind === 'object')
+        .map((field) => field.name),
+    ),
+  ]),
 );
 
 const asArgs = (value: unknown): QueryArgs =>
@@ -55,6 +62,33 @@ const asArgs = (value: unknown): QueryArgs =>
 
 const asList = (value: unknown): unknown[] =>
   value === undefined ? [] : Array.isArray(value) ? value : [value];
+
+/**
+ * Throws if the data of a write names a relation of `model`. Nested writes run
+ * inside Prisma, below the extension: `userId` in the data stops them only on
+ * the side that holds the foreign key, while `category.update({ data: {
+ * monthlyBudgets: { connect } } })` would still rewrite the `userId` of the
+ * connected rows (review of #108).
+ */
+function refuseNestedWrites(
+  model: string,
+  operation: string,
+  rows: unknown[],
+): void {
+  const relations = RELATIONS.get(model);
+  for (const row of rows) {
+    const relation = Object.keys(asArgs(row)).find((key) =>
+      relations?.has(key),
+    );
+    if (relation) {
+      throw new UnscopedOperationError(
+        model,
+        operation,
+        `nested write to ${relation}: write related rows on their own`,
+      );
+    }
+  }
+}
 
 /**
  * The arguments of a model query, scoped to `userId`, the user of the request
@@ -65,14 +99,15 @@ const asList = (value: unknown): unknown[] =>
  *   `where` and in the `data`; creates get it in every row; upserts in the
  *   `where` and in both branches. The context always wins over a `userId`
  *   passed by the caller.
- * - `userId` in the `data` of an update makes Prisma read the unchecked input,
- *   which takes no nested relation write: a nested `connect` on a composite
- *   relation would otherwise write the `userId` of the connected row and move
- *   the row to its owner, which the composite foreign keys do not catch
+ * - A relation field in the data of a create, an update or an upsert is
+ *   refused: nested writes do not reach the extension, and a nested `connect`
+ *   on a composite relation writes `userId`, so from either side it could move
+ *   a row to another user, which the composite foreign keys do not catch
  *   (D-130).
+ * - A `cursor` gets `userId` too: Prisma reads the cursor's row in a subquery.
  * - `User` has no `userId`: its reads and updates are limited to the row whose
- *   id is the user, its updates may not write a relation, and it is never
- *   created, upserted or deleted through the application (D-48).
+ *   id is the user, and it is never created, upserted or deleted through the
+ *   application (D-48).
  * - Any other operation, and a query with no user, throw before the database
  *   (D-128, D-130).
  *
@@ -87,6 +122,11 @@ export function scopeArgs(
 ): QueryArgs {
   if (!userId) throw new MissingUserContextError(model, operation);
   const input = asArgs(args);
+  refuseNestedWrites(
+    model,
+    operation,
+    operation === 'upsert' ? [input.create, input.update] : asList(input.data),
+  );
   return model === 'User'
     ? scopeUserArgs(operation, input, userId)
     : scopeOwnedArgs(model, operation, input, userId);
@@ -99,7 +139,12 @@ function scopeOwnedArgs(
   userId: string,
 ): QueryArgs {
   const where = { ...asArgs(args.where), userId };
-  if (READS.has(operation) || DELETES.has(operation)) {
+  if (READS.has(operation)) {
+    return args.cursor === undefined
+      ? { ...args, where }
+      : { ...args, where, cursor: { ...asArgs(args.cursor), userId } };
+  }
+  if (DELETES.has(operation)) {
     return { ...args, where };
   }
   if (UPDATES.has(operation)) {
@@ -140,21 +185,8 @@ function scopeUserArgs(
     );
   }
   const where = asArgs(args.where);
-  const scoped = {
+  return {
     ...args,
     where: { ...where, AND: [...asList(where.AND), { id: userId }] },
   };
-  if (UPDATES.has(operation)) {
-    const relation = Object.keys(asArgs(args.data)).find((key) =>
-      USER_RELATIONS.has(key),
-    );
-    if (relation) {
-      throw new UnscopedOperationError(
-        'User',
-        operation,
-        `nested write to ${relation}`,
-      );
-    }
-  }
-  return scoped;
 }

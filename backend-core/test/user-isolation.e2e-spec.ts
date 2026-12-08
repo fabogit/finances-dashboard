@@ -297,6 +297,36 @@ describe('User isolation through PrismaService (E2E, database)', () => {
     });
   });
 
+  // A cursor is a unique where of its own: unscoped, it reads another user's
+  // row in a subquery, and the answer tells whether that row exists.
+  describe('a cursor', () => {
+    it('on another user row behaves as on a row that does not exist', async () => {
+      await createPayee(db, userA, 'Coop');
+      await createPayee(db, userA, 'Zeta');
+      const others = await createPayee(db, userB, 'Lidl');
+      const missing = '00000000-0000-4000-8000-0000000000ff';
+      // Unscoped, the cursor reads the name of B's row and returns A's rows
+      // after it: ['Zeta'] for B's id, [] for an id that does not exist.
+      const after = (id: string) =>
+        prisma.payee.findMany({
+          cursor: { id },
+          orderBy: { name: 'asc' },
+          select: { name: true },
+        });
+
+      await as(userA, async () => {
+        await expect(after(missing)).resolves.toEqual([]);
+        await expect(after(others)).resolves.toEqual([]);
+        await expect(
+          prisma.payee.findFirst({
+            cursor: { id: others },
+            orderBy: { name: 'asc' },
+          }),
+        ).resolves.toBeNull();
+      });
+    });
+  });
+
   describe('a query with no user in the context (D-128)', () => {
     it('throws before reaching the database', async () => {
       await createPayee(db, userA, 'Coop');
@@ -322,7 +352,8 @@ describe('User isolation through PrismaService (E2E, database)', () => {
   // A nested write on a composite relation writes the userId of the row it
   // connects: through an update it would move A's row to B with no error, and
   // the composite foreign keys do not catch it when the row has no other
-  // composite reference. The extension refuses every nested write (D-130).
+  // composite reference. The extension refuses every relation field in the
+  // data of a write, on both sides of the relation (D-130).
   describe('nested writes', () => {
     it('cannot move a row to another user through a nested connect', async () => {
       const payeeId = await createPayee(db, userA, 'Esselunga');
@@ -339,11 +370,74 @@ describe('User isolation through PrismaService (E2E, database)', () => {
             where: { id: payeeId },
             data: { defaultCategory: { connect: { id: othersCategory } } },
           }),
-        ).rejects.toBeInstanceOf(Prisma.PrismaClientValidationError);
+        ).rejects.toBeInstanceOf(UnscopedOperationError);
       });
       await expect(
         db.payee.findUniqueOrThrow({ where: { id: payeeId } }),
       ).resolves.toMatchObject({ userId: userA, defaultCategoryId: null });
+    });
+
+    // The unchecked input still takes nested writes on the side without the
+    // foreign key: connecting B's rows to A's row would rewrite their userId.
+    it('cannot take another user rows through a back-relation connect', async () => {
+      const ownCategory = await createCategory(
+        db,
+        userA,
+        await createGroup(db, userA, 'Food'),
+        'Groceries',
+      );
+      const othersCategory = await createCategory(
+        db,
+        userB,
+        await createGroup(db, userB, 'Food'),
+        'Groceries',
+      );
+      const othersBudget = await db.monthlyBudget.create({
+        data: {
+          userId: userB,
+          categoryId: othersCategory,
+          month: new Date('2026-11-01'),
+          amount: 30000,
+        },
+      });
+      const othersTransaction = await db.transaction.create({
+        data: {
+          userId: userB,
+          accountId: await createAccount(db, userB, 'Checking'),
+          kind: 'REGULAR',
+          date: new Date('2026-11-01'),
+          amount: -100,
+        },
+      });
+
+      await as(userA, async () => {
+        await expect(
+          prisma.category.update({
+            where: { id: ownCategory },
+            data: { monthlyBudgets: { connect: [{ id: othersBudget.id }] } },
+          }),
+        ).rejects.toBeInstanceOf(UnscopedOperationError);
+        await expect(
+          prisma.account.create({
+            data: {
+              name: 'Mine',
+              nameKey: 'mine',
+              type: 'CHECKING',
+              isOnBudget: true,
+              currency: 'EUR',
+              transactions: { connect: [{ id: othersTransaction.id }] },
+            } as never,
+          }),
+        ).rejects.toBeInstanceOf(UnscopedOperationError);
+      });
+      await expect(
+        db.monthlyBudget.findUniqueOrThrow({ where: { id: othersBudget.id } }),
+      ).resolves.toMatchObject({ userId: userB, categoryId: othersCategory });
+      await expect(
+        db.transaction.findUniqueOrThrow({
+          where: { id: othersTransaction.id },
+        }),
+      ).resolves.toMatchObject({ userId: userB });
     });
 
     it('refuses a nested create', async () => {
@@ -358,7 +452,7 @@ describe('User isolation through PrismaService (E2E, database)', () => {
               },
             } as never,
           }),
-        ).rejects.toBeInstanceOf(Prisma.PrismaClientValidationError);
+        ).rejects.toBeInstanceOf(UnscopedOperationError);
       });
       await expect(db.categoryGroup.count()).resolves.toBe(0);
     });
