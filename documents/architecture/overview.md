@@ -87,10 +87,17 @@ create(@Body({ schema: createImportTemplateSchema }) dto: CreateImportTemplateDt
 
 Every model carries `userId`, with unique constraints and indexes scoped per user ([ADR-0001](../adr/0001-userid-on-all-models.md), D-18, from Schema v2).
 
-Isolation is enforced by one mechanism, built before authentication (D-48):
+Isolation is enforced by one mechanism, built before authentication (D-48), in `src/request-context/` and `src/prisma/`:
 
-1. A middleware puts the request's user into the request context (`nestjs-cls`). Until authentication exists it is a fixed, configured user; afterwards a JWT guard sets it (#62, #63).
-2. A Prisma client extension adds `where: { userId }` to every query and sets `userId` on every create, so repositories do not filter by hand.
-3. Raw SQL (`$queryRaw`) bypasses extensions: it reads the user from the context and filters on it explicitly.
+1. **Request context.** A middleware of `nestjs-cls` puts the request's user in the context of every request. Until authentication exists it is the fixed user of `FIXED_USER_ID` ([setup § Environment files](../development/setup.md#environment-files)); afterwards a JWT guard sets it (#62, #63), and nothing that reads the context changes. If that user is not in the database, the core starts with a warning and creates nothing: the seed creates it (D-NEW-ENV).
+2. **Prisma extension.** `PrismaService` is a Prisma Client extended so that every model query is scoped to the user of the context: reads and deletes get `userId` in the `where`, updates in the `where` and in the `data`, creates in every row, upserts in the `where` and in both branches. The context wins over a `userId` passed by the caller, and an operation outside that list is refused. Repositories do not filter by hand. It is the only client of the application: the unscoped one stays inside `PrismaModule` (D-129).
+3. **No user, no query** (D-128). A query with no user in the context throws before it reaches the database. Code that runs outside a request, such as the bootstrap of a user's categories, opens a context for that user, `cls.runWith({ userId }, async () => await …)`, and goes through the extension.
+4. **No nested writes** (D-130). A nested `connect` on a composite relation writes the `userId` of the row it connects, so an update could move a row to another user, and the composite foreign keys do not catch it when the row has no other composite reference. With `userId` in the `data`, Prisma refuses every nested write; modules write related rows on their own, in one `$transaction`.
+5. **`User`** has no `userId` (D-NEW-USER): reads and updates reach only the row of the user in the context, an update writes no relation, and creating, upserting or deleting a user is refused (the seed creates users until authentication).
+6. **Raw SQL** (`$queryRaw`, `$executeRaw`) bypasses the extension: each raw query reads the user from the context, filters on it explicitly, and has its own isolation test.
+7. **References carry the owner** (D-111): every reference is a composite foreign key, so the database rejects a write that points to another user's row from any path. A reference to another user's row fails exactly like a reference to a row that does not exist, and the exception filter answers both with the same `409` (`DB_FOREIGN_KEY`), naming no constraint or field (D-NEW-4XX).
+8. **The seed** (#90) runs outside the application, with its own Prisma Client, and writes `userId` on every row itself (D-129).
 
-**v1 difference:** `userId` exists only on `Asset`, `Category` and `SavingsGoal`, defaults to `"demo_user"`, and no query filters on it. Procedure for agents: [`.agents/workflows/multi-tenancy-flow.md`](../../.agents/workflows/multi-tenancy-flow.md).
+Every route with an `:id` answers `404`, never `403`, to another user's id. The procedure, with the tests each model, raw query and route adds: [`.agents/workflows/multi-tenancy-flow.md`](../../.agents/workflows/multi-tenancy-flow.md).
+
+**v1 difference:** `userId` exists only on `Asset`, `Category` and `SavingsGoal`, defaults to `"demo_user"`, and no query filters on it.
