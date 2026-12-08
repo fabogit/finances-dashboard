@@ -27,6 +27,9 @@ describe('Swagger (E2E)', () => {
   beforeAll(async () => {
     app = await NestFactory.create(TestAppModule, new NodeAdapter(), {
       logger: false,
+      // A startup error fails the test with its stack, instead of aborting
+      // the Vitest worker (Nest's default) with no message.
+      abortOnError: false,
     });
     configureApp(app);
     setupSwagger(app);
