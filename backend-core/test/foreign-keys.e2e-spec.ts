@@ -1,4 +1,9 @@
-import { PrismaClient } from '@prisma/client';
+import { Test, TestingModule } from '@nestjs/testing';
+import { Prisma, PrismaClient } from '@prisma/client';
+import { ClsService } from 'nestjs-cls';
+import { AppModule } from '../src/app.module.js';
+import { PrismaService } from '../src/prisma/prisma.service.js';
+import { RequestContext } from '../src/request-context/request-context.js';
 import {
   createAccount,
   createCategory,
@@ -10,6 +15,8 @@ import {
   resetDatabase,
   sqlStateOf,
 } from './support/database.js';
+import { REFERENCES } from './support/references.js';
+import { OwnedDelegate, ROWS } from './support/rows.js';
 
 interface ForeignKey {
   table: string;
@@ -19,32 +26,6 @@ interface ForeignKey {
   onDelete: string;
   onUpdate: string;
 }
-
-// Every reference between models and what deleting its target does, as
-// data-model.md describes it (D-29, D-91, D-95, D-106, D-127). `userId -> User`
-// cascades on every table: deleting a user deletes their rows.
-const REFERENCES = [
-  'Account.defaultImportTemplateId -> ImportTemplate RESTRICT',
-  'Category.groupId -> CategoryGroup RESTRICT',
-  'ImportTemplateCategoryMapping.categoryId -> Category CASCADE',
-  'ImportTemplateCategoryMapping.templateId -> ImportTemplate CASCADE',
-  'MonthlyBudget.categoryId -> Category CASCADE',
-  'Payee.defaultCategoryId -> Category RESTRICT',
-  'RuleAction.accountId -> Account CASCADE',
-  'RuleAction.categoryId -> Category CASCADE',
-  'RuleAction.payeeId -> Payee CASCADE',
-  'RuleAction.ruleId -> Rule CASCADE',
-  'RuleCondition.ruleId -> Rule CASCADE',
-  'RuleConditionReference.accountId -> Account CASCADE',
-  'RuleConditionReference.conditionId -> RuleCondition CASCADE',
-  'RuleConditionReference.payeeId -> Payee CASCADE',
-  'SavingsGoal.accountId -> Account RESTRICT',
-  'SavingsGoal.activeAccountId -> Account RESTRICT',
-  'Transaction.accountId -> Account RESTRICT',
-  'Transaction.categoryId -> Category RESTRICT',
-  'Transaction.payeeId -> Payee RESTRICT',
-  'Transaction.transferId -> Transaction RESTRICT',
-];
 
 const ON_DELETE: Record<string, string> = {
   a: 'NO ACTION',
@@ -397,5 +378,96 @@ describe('Foreign keys (E2E, database)', () => {
       });
       expect(count).toBe(2);
     });
+  });
+});
+
+/** `Account` → `account`: the delegate of a model on the client. */
+const delegateName = (model: string) =>
+  (model.charAt(0).toLowerCase() + model.slice(1)) as OwnedDelegate;
+
+interface CreateDelegate {
+  create(args: { data: unknown }): Promise<{ id: string }>;
+}
+
+const delegateOf = (client: unknown, model: string) =>
+  (client as Record<OwnedDelegate, CreateDelegate>)[delegateName(model)];
+
+/** The constraint a rejected write violated, as the driver adapter reports it. */
+const violatedConstraint = async (promise: Promise<unknown>) => {
+  const error: unknown = await promise.then(
+    () => undefined,
+    (e: unknown) => e,
+  );
+  if (!(error instanceof Prisma.PrismaClientKnownRequestError)) {
+    throw new Error(`Expected a Prisma error, got ${String(error)}`);
+  }
+  const cause = (
+    error.meta?.driverAdapterError as {
+      cause?: { constraint?: { index?: string } };
+    }
+  )?.cause;
+  return { code: error.code, constraint: cause?.constraint?.index };
+};
+
+// The extension scopes reads, not the ids a write carries: a row written by
+// user A with the id of user B's row in a reference is rejected by the
+// composite foreign key (D-111), one test per reference. DM-6, above, proves
+// the same in raw SQL for Transaction.categoryId.
+describe('A reference to another user row, through PrismaService (E2E, database)', () => {
+  let moduleRef: TestingModule;
+  let prisma: PrismaService;
+  let cls: ClsService<RequestContext>;
+  let db: PrismaClient;
+
+  beforeAll(async () => {
+    db = createTestPrisma();
+    moduleRef = await Test.createTestingModule({
+      imports: [AppModule],
+    }).compile();
+    await moduleRef.init();
+    prisma = moduleRef.get(PrismaService);
+    cls = moduleRef.get(ClsService);
+  });
+
+  afterAll(async () => {
+    await resetDatabase(db);
+    await db.$disconnect();
+    await moduleRef.close();
+  });
+
+  it.each(REFERENCES)('%s', async (reference) => {
+    const [, table, column, target] =
+      /^(\w+)\.(\w+) -> (\w+) /.exec(reference) ?? [];
+    await resetDatabase(db);
+    const userA = await createUser(db);
+    const userB = await createUser(db);
+    const othersTarget = await delegateOf(db, target).create({
+      data: await ROWS[delegateName(target)](db, userB),
+    });
+    const ownTarget = await delegateOf(db, target).create({
+      data: await ROWS[delegateName(target)](db, userA),
+    });
+    const ownRow = await ROWS[delegateName(table)](db, userA);
+
+    const rejected = await cls.runWith({ userId: userA }, async () => {
+      return await violatedConstraint(
+        delegateOf(prisma, table).create({
+          data: { ...ownRow, [column]: othersTarget.id },
+        }),
+      );
+    });
+
+    expect(rejected).toEqual({
+      code: 'P2003',
+      constraint: `${table}_userId_${column}_fkey`,
+    });
+    // The same write with A's own row is accepted: only the owner differs.
+    await expect(
+      cls.runWith({ userId: userA }, async () => {
+        return await delegateOf(prisma, table).create({
+          data: { ...ownRow, [column]: ownTarget.id },
+        });
+      }),
+    ).resolves.toMatchObject({ [column]: ownTarget.id });
   });
 });
