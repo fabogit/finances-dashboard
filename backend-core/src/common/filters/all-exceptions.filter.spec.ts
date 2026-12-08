@@ -175,4 +175,55 @@ describe('AllExceptionsFilter', () => {
       expect(replied().status).toBe(500);
     });
   });
+
+  // Prisma 7 with the PostgreSQL adapter puts no `target` in the meta of a
+  // P2002: the fields come from the name of the unique index instead.
+  describe('a unique constraint violation', () => {
+    const uniqueError = (meta: Record<string, unknown>) =>
+      new Prisma.PrismaClientKnownRequestError(
+        'Unique constraint failed on the constraint: `Payee_userId_nameKey_key`',
+        { code: 'P2002', clientVersion: Prisma.prismaVersion.client, meta },
+      );
+    const adapterMeta = (index: string) => ({
+      modelName: 'Payee',
+      driverAdapterError: {
+        name: 'DriverAdapterError',
+        cause: {
+          originalCode: '23505',
+          kind: 'UniqueConstraintViolation',
+          constraint: { index },
+        },
+      },
+    });
+
+    it.each([
+      [
+        'an index of the adapter',
+        adapterMeta('Payee_userId_nameKey_key'),
+        'userId, nameKey',
+      ],
+      ['the primary key', adapterMeta('Payee_pkey'), 'id'],
+      [
+        'an index with another name',
+        adapterMeta('payee_custom_unique'),
+        'payee_custom_unique',
+      ],
+      ['a target', { target: ['userId', 'nameKey'] }, 'userId, nameKey'],
+    ])('should name the fields from %s', (_, meta, fields) => {
+      filter.catch(uniqueError(meta), host);
+
+      const { body, status } = replied();
+      expect(status).toBe(409);
+      expect(body).toMatchObject({
+        message: `Duplicate entry for field: ${fields}`,
+        error: 'DB_CONFLICT',
+      });
+    });
+
+    it('should not write undefined when nothing names the fields', () => {
+      filter.catch(uniqueError({}), host);
+
+      expect(replied().body).toMatchObject({ message: 'Duplicate entry' });
+    });
+  });
 });

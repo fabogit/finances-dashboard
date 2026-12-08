@@ -28,6 +28,39 @@ function sqlStateOf(
   return typeof code === 'string' ? code : undefined;
 }
 
+/**
+ * The fields of the unique constraint behind a P2002. Prisma 7 with the
+ * PostgreSQL driver adapter puts no `target` in the meta, only the name of
+ * the index; Prisma names it `{Model}_{field}_{field}_key`, or `{Model}_pkey`
+ * for the primary key, and field names have no underscore. An index named
+ * otherwise is given as it is.
+ */
+function uniqueFieldsOf(
+  exception: Prisma.PrismaClientKnownRequestError,
+): string | undefined {
+  const target = exception.meta?.target;
+  if (Array.isArray(target)) return target.join(', ');
+  if (typeof target === 'string') return target;
+
+  const adapterError = exception.meta?.driverAdapterError as
+    | { cause?: { constraint?: { index?: unknown; fields?: unknown } } }
+    | undefined;
+  const constraint = adapterError?.cause?.constraint;
+  if (Array.isArray(constraint?.fields)) return constraint.fields.join(', ');
+  const index = constraint?.index;
+  if (typeof index !== 'string') return undefined;
+
+  const model = exception.meta?.modelName;
+  if (typeof model === 'string') {
+    if (index === `${model}_pkey`) return 'id';
+    const prefix = `${model}_`;
+    if (index.startsWith(prefix) && index.endsWith('_key')) {
+      return index.slice(prefix.length, -'_key'.length).split('_').join(', ');
+    }
+  }
+  return index;
+}
+
 interface ErrorResponseObject {
   statusCode: number;
   message: string | string[];
@@ -82,12 +115,10 @@ export class AllExceptionsFilter implements ExceptionFilter {
       if (code === 'P2002') {
         httpStatus = HttpStatus.CONFLICT;
 
-        const target = exception.meta?.target;
-        const targetString = Array.isArray(target)
-          ? target.join(', ')
-          : JSON.stringify(target);
-
-        message = `Duplicate entry for field: ${targetString}`;
+        const fields = uniqueFieldsOf(exception);
+        message = fields
+          ? `Duplicate entry for field: ${fields}`
+          : 'Duplicate entry';
         errorCode = 'DB_CONFLICT';
       }
 
