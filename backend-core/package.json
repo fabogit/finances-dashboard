@@ -52,6 +52,7 @@
     "db:test:up": "docker-compose -f ../docker-compose.test.yml up -d --wait",
     "docker:down": "docker-compose --env-file ../.env.compose down",
     "docker:up": "docker-compose --env-file ../.env.compose up --build",
+    "docker:seed": "docker-compose --env-file ../.env.compose run --rm --build seed",
     "format": "oxfmt src test",
     "format:check": "oxfmt --check src test",
     "lint": "oxlint --type-aware src/ test/",

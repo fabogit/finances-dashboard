@@ -75,6 +75,37 @@ services:
     networks:
       - fn-network
 
+  # --- 4. Seed generator (on request, not part of `up`) ---
+  # `pnpm run docker:seed <profile>` (from backend-core/) builds the core and
+  # writes a profile into the running stack's database, then exits. It needs
+  # the schema, which fn-core applies when it starts, so run it on a stack
+  # that is up (D-131, documents/development/seed.md).
+  seed:
+    build:
+      context: ./backend-core
+      dockerfile: Dockerfile
+    profiles: ["seed"]
+    env_file:
+      - .env.compose
+    # Same mounts as fn-core: the sources and the schema come from the working tree
+    volumes:
+      - ./backend-core/src:/app/src
+      - ./backend-core/prisma:/app/prisma
+    environment:
+      - DATABASE_URL=postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@fn-postgres:5432/${POSTGRES_DB}?schema=public
+    networks:
+      - fn-network
+    depends_on:
+      db-postgres:
+        condition: service_healthy
+    # The image has no dist/ (fn-core's watch builds its own inside the
+    # container): build, then run with the arguments after the service name
+    entrypoint:
+      - sh
+      - -c
+      - pnpm exec nest build && node dist/seed/main.js "$$@"
+      - seed
+
 networks:
   fn-network:
     name: fn-network
