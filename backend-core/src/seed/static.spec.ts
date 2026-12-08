@@ -1,0 +1,185 @@
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { dirname, join, relative, resolve } from 'node:path';
+
+/*
+ * Rules of the generator that a test of its output cannot see, read from its
+ * source: what it may import (it runs outside the per-user extension of #108,
+ * with its own Prisma client, D-131) and what it must never write (the local
+ * time zone and unseeded randomness, which break D-132 and DM-1; a nested
+ * `connect`, which takes `userId` from the connected row, D-111; a name key
+ * that does not come from `toNameKey`, D-110).
+ */
+
+const SRC = resolve(import.meta.dirname, '..');
+const SEED = join(SRC, 'seed');
+
+/** Packages the generator may import: its own client and adapter, Zod, Node. */
+const ALLOWED_PACKAGES = [
+  /^node:/,
+  /^@prisma\/client$/,
+  /^@prisma\/adapter-pg$/,
+  /^zod$/,
+];
+
+/** Files outside `src/seed/` it may import: pure, with no import of their own. */
+const ALLOWED_OUTSIDE = new Set([
+  join(SRC, 'common', 'name-key.ts'),
+  join(SRC, 'common', 'bootstrap-categories.ts'),
+]);
+
+function sourceFiles(dir: string): string[] {
+  return readdirSync(dir).flatMap((entry) => {
+    const path = join(dir, entry);
+    if (statSync(path).isDirectory()) return sourceFiles(path);
+    return path.endsWith('.ts') && !path.endsWith('.spec.ts') ? [path] : [];
+  });
+}
+
+function specifiersOf(source: string): string[] {
+  return [
+    ...source.matchAll(/(?:\bfrom\s*|\bimport\s*\(\s*)['"]([^'"]+)['"]/g),
+  ].map((match) => match[1]);
+}
+
+/** Problems with one import, given the file that has it: empty if it is fine. */
+function importProblem(file: string, specifier: string): string | null {
+  if (!specifier.startsWith('.')) {
+    return ALLOWED_PACKAGES.some((pattern) => pattern.test(specifier))
+      ? null
+      : `${relative(SRC, file)} imports the package ${specifier}`;
+  }
+  const target = resolve(dirname(file), specifier.replace(/\.js$/, '.ts'));
+  if (target.startsWith(SEED + '/') || ALLOWED_OUTSIDE.has(target)) return null;
+  return `${relative(SRC, file)} imports ${relative(SRC, target)}`;
+}
+
+/** Lines of the generator's source that break a rule; empty when it keeps them all. */
+function ruleProblems(source: string): string[] {
+  const rules: [RegExp, string][] = [
+    [
+      /\.(?:get|set)(?:Date|Day|Month|FullYear|Hours|Minutes|Seconds)\(/,
+      'a local-time Date method (use the UTC ones, DM-1)',
+    ],
+    [
+      /new Date\([^()]*,/,
+      'the local Date constructor with several arguments (use Date.UTC, DM-1)',
+    ],
+    [
+      /Math\.random|randomUUID|randomBytes|Date\.now/,
+      'unseeded randomness or the clock (D-132)',
+    ],
+    [
+      /\b(?:connect|connectOrCreate|disconnect)\s*:/,
+      'a nested connect, which takes userId from the connected row (D-111)',
+    ],
+    [/\.toLowerCase\(/, 'a name key not computed with toNameKey (D-110)'],
+  ];
+  return rules.flatMap(([pattern, why]) =>
+    source
+      .split('\n')
+      .filter((line) => pattern.test(line.replace(/\/\/.*$/, '')))
+      .map((line) => `${why}: ${line.trim()}`),
+  );
+}
+
+describe('the source of the seed generator', () => {
+  const files = sourceFiles(SEED);
+
+  it('finds the generator', () => {
+    expect(files.map((f) => relative(SEED, f))).toEqual(
+      expect.arrayContaining([
+        'main.ts',
+        'write.ts',
+        'builder.ts',
+        'profiles/demo.ts',
+      ]),
+    );
+  });
+
+  it('imports only its own files, the two pure ones of src/common, and its packages (D-131)', () => {
+    const problems: string[] = [];
+    const seen = new Set<string>();
+    const visit = (file: string): void => {
+      if (seen.has(file)) return;
+      seen.add(file);
+      for (const specifier of specifiersOf(readFileSync(file, 'utf8'))) {
+        const problem = importProblem(file, specifier);
+        if (problem) problems.push(problem);
+        else if (specifier.startsWith('.')) {
+          visit(resolve(dirname(file), specifier.replace(/\.js$/, '.ts')));
+        }
+      }
+    };
+    files.forEach(visit);
+    expect(problems).toEqual([]);
+    // the pure files of src/common really are reached and have no import of their own
+    for (const file of ALLOWED_OUTSIDE) {
+      expect(specifiersOf(readFileSync(file, 'utf8'))).toEqual([]);
+    }
+  });
+
+  it('never uses the local time zone, unseeded randomness, a nested connect or a hand-made name key', () => {
+    const problems = files.flatMap((file) =>
+      ruleProblems(readFileSync(file, 'utf8')).map(
+        (p) => `${relative(SEED, file)}: ${p}`,
+      ),
+    );
+    expect(problems).toEqual([]);
+  });
+});
+
+describe('the rules of the generator', () => {
+  it.each([
+    [
+      'new Application(1)',
+      "import { Injectable } from '@nestjs/common';",
+      true,
+    ],
+    [
+      'PrismaService',
+      "import { PrismaService } from '../prisma/prisma.service.js';",
+      true,
+    ],
+    ['nestjs-cls', "import { ClsService } from 'nestjs-cls';", true],
+    [
+      'a file of the application',
+      "import { x } from '../common/env.schema.js';",
+      true,
+    ],
+    ['name-key', "import { toNameKey } from '../common/name-key.js';", false],
+    ['zod', "import { z } from 'zod';", false],
+    ['the client', "import { PrismaClient } from '@prisma/client';", false],
+  ] as [string, string, boolean][])(
+    'flags %s only when forbidden',
+    (_name, line, forbidden) => {
+      const file = join(SEED, 'x.ts');
+      const problems = specifiersOf(line)
+        .map((s) => importProblem(file, s))
+        .filter(Boolean);
+      expect(problems.length > 0).toBe(forbidden);
+    },
+  );
+
+  it.each([
+    'const d = new Date(2026, 10, 1);',
+    'd.getDate()',
+    'd.setMonth(3)',
+    'Math.random()',
+    'crypto.randomUUID()',
+    'const t = Date.now();',
+    'user: { connect: { id } }',
+    'const key = name.toLowerCase();',
+  ])('flags %s', (line) => {
+    expect(ruleProblems(line)).toHaveLength(1);
+  });
+
+  it.each([
+    'new Date(Date.UTC(2026, 10, 1))',
+    'new Date(date.getTime() + 86_400_000)',
+    'date.getUTCDate()',
+    'await prisma.$disconnect();',
+    '// d.getDate() in a comment',
+  ])('does not flag %s', (line) => {
+    expect(ruleProblems(line)).toEqual([]);
+  });
+});

@@ -59,6 +59,7 @@
     "prisma:push": "dotenv-cli -e .env.local -- prisma db push",
     "prisma:reset": "dotenv-cli -e .env.local -- prisma db push --force-reset",
     "prisma:studio": "dotenv-cli -e .env.local -- prisma studio",
+    "seed": "nest build && dotenv-cli -e .env.local -- node dist/seed/main.js",
     "start": "nest start",
     "start:debug": "nest start --debug --watch",
     "start:dev": "nest start --watch",
