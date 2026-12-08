@@ -1,0 +1,82 @@
+# Seed
+
+The seed generator fills an empty database with the data of one **profile**, so that a new checkout, a demo or a manual test has something to look at. It is the `src/seed/` folder of `backend-core/` (D-31, D-131) and writes straight to the database: it does not go through the API or the modules, and it never uses the per-user Prisma extension (D-48). Because it must always match the current schema, a change to a model that touches data the generator creates updates the generator in the same pull request ([database-migration-flow.md](../../.agents/workflows/database-migration-flow.md)).
+
+## Profiles
+
+| Profile | What it holds | Used for |
+| --- | --- | --- |
+| `empty` | The fixed user and the [bootstrap categories](#bootstrap-categories); nothing else. | The state of a new user. |
+| `minimal` | `empty` plus one checking account with its starting balance, a salary and a few bills, groceries and restaurants over the history. | A quick look, smoke tests. |
+| `demo` | A whole household over `--months`: nine accounts (checking, deposit, card, second card, cash, a holiday fund, an off-budget brokerage account and mortgage, a closed account), payees with a default category, two import templates with their mappings, twelve rules (condition chains, references, `TRANSFER_TO`, an account condition, `ONE_OF`), monthly budgets (fixed, percent of income, income), two savings goals (one with a projection that succeeds), and the transfers between accounts. | Showing the product; the base of the import tests. |
+| `edge` | `demo` with the categories deformed, plus the cases the spec calls out: the data-model examples (a one-cent transaction, a transaction at 00:30, a repeated bank id), category deletion and rule examples, a future-dated row, import duplicates and a manual entry to match, transfers from an off-budget account, accounts that are closed or have a balance adjustment, rules with no action or a condition with no references, one goal of every kind, and a **second user** with their own data. | Edge cases, per-user isolation. |
+
+Every element of `edge` cites in a comment the spec example that justifies it (`DM-1`, `RUL-12`, `IMP-21`, …), so an example can be traced to its data.
+
+## Running
+
+From `backend-core/`, with `.env.local` created from its example ([setup.md](setup.md#environment-files)) and the schema applied (`pnpm run prisma:push`):
+
+```bash
+pnpm run seed demo
+pnpm run seed demo --months 6 --seed 42 --today 2026-12-03
+```
+
+The script builds the application (`nest build`) and runs `dist/seed/main.js` with the variables of `.env.local`. Node cannot run the `.ts` files directly: the core imports with `.js` extensions, which type stripping does not resolve, so the generator is compiled with the application and covered by `tsc`, lint and format like the rest of `src/` (D-131).
+
+| Parameter | Default | Meaning |
+| --- | --- | --- |
+| `<profile>` | required | `empty`, `minimal`, `demo` or `edge`. |
+| `--months N` | 12 | Months of history before today, from 1 to 60. |
+| `--seed N` | 1 | Seeds the pseudo-random numbers, a whole number up to 2³² − 1. |
+| `--today YYYY-MM-DD` | today in `Europe/Rome` | The day the data is built for. |
+
+It reads two variables: `DATABASE_URL` and `FIXED_USER_ID` ([The user](#the-user)). A bad option or a missing variable lists every problem and exits with **2**; a database that is unreachable, has no schema or refuses the write exits with **1**; success exits with 0 and prints how many rows it wrote per table.
+
+**One transaction, empty database only.** The whole profile is written in one database transaction, in chunks of 1000 rows, so a failure leaves nothing behind. The generator refuses a database that already has a user, and tells you to run `pnpm run prisma:reset` first (it erases every row): it never merges into existing data. Before writing it validates the data it built against the invariants the database does not enforce (an account is closed at zero, a transfer is two rows with opposite amounts, a rule's operators fit its field, and so on), so a generator bug fails loudly instead of producing a database that the application would read wrongly.
+
+**With Docker Compose.** The stack does not seed by itself: a start leaves the database empty, as the `fn-core` start only applies the schema (D-19). To seed a running stack, from `backend-core/`:
+
+```bash
+pnpm run docker:up                       # in one terminal, or with -d
+pnpm run docker:seed demo --months 6     # builds the core, runs the generator once, removes its container
+```
+
+`seed` is a service of the `seed` Compose profile, so `docker:up` never starts it. It waits for the database to be healthy, not for `fn-core`, which has no healthcheck yet; when one is added (#96) the service can wait for `fn-core` to be healthy too. It reads `FIXED_USER_ID` from `.env.compose`.
+
+## Determinism
+
+The same profile, `--seed`, `--today`, `--months` and `FIXED_USER_ID` give **identical data, ids and timestamps included** (D-132). Two empty databases seeded twice compare equal row by row, and the end-to-end test does exactly that for every profile.
+
+- **Ids** are UUID v5 whose namespace is the user's id and whose name is the table and a natural key (`Account\0Checking`), so an id never depends on the order rows are created in.
+- **Random numbers** come from a small generator written for the project (mulberry32), not `Math.random`: its algorithm cannot change under a Node upgrade, and a unit test pins its first values.
+- **Today** is a parameter. Without `--today` it is today in the user's time zone, so the data is not identical from one day to the next unless you pass the date. `createdAt` and `updatedAt` are that day at midnight UTC.
+- **Dates** are built with `Date.UTC` and read with the UTC getters only; a unit test fails if the generator uses the local `Date` constructor or getters (the tests run in `America/New_York`, [testing.md § Time zone](testing.md#time-zone)). The same test lists the packages the generator may import, so it cannot grow a dependency on the application.
+
+## The user
+
+The generator creates the **fixed user** whose id is `FIXED_USER_ID`, the variable the core reads for the user it runs as (D-48, D-133). The seed validates it itself: it must be a UUID, and an empty value counts as unset. Every `.env.*_example` carries the same example value, so a seeded database is what a started core serves.
+
+The second user of `edge` has an id derived from the first (`deriveId(userId, 'User', 'second')`), a different time zone (`America/New_York`) and data of their own, to show that one user never sees the other's rows. The fixed user's time zone is `Europe/Rome`.
+
+## Bootstrap categories
+
+The groups and categories every new user starts with, with their `systemKey` (D-28, CAT-8), are one list: `BOOTSTRAP_CATEGORY_GROUPS` in `backend-core/src/common/bootstrap-categories.ts`. It has no imports, so the application can use it when it creates a user, and the seed uses the same list (D-134). The groups are Income, Home, Food, Car, Health, Leisure, Shopping, Savings and Bank; [categories § Bootstrap categories](../flows/categories.md#bootstrap-categories) says what each is for.
+
+Every profile creates them, `empty` included. `edge` renames one (`GROCERIES` becomes "Supermarket") and deletes another (`ELECTRONICS`), as a user can (CAT-8): a system key identifies a category even after it is renamed.
+
+## Data rules
+
+- Every row has its `userId` written explicitly, and a reference to another row stays on the same user (D-111): the generator builds composite references from ids, never with a nested `connect`, which would take `userId` from the linked row ([multi-tenancy-flow.md](../../.agents/workflows/multi-tenancy-flow.md)). The end-to-end test searches the written `edge` data for a reference that crosses users.
+- `nameKey` is always `toNameKey()` (D-110).
+- Amounts are integer cents, dates are UTC midnight, times are `1970-01-01` UTC.
+
+## Example bank files
+
+`backend-core/test/fixtures/bank-files/` holds three files for the import tests (`fineco-account.csv`, `fineco-card.csv`, `duplicates.csv`). They line up with the `demo` profile at `--today 2026-12-03`, `--seed 1`, `--months 12` (`FIXTURE_TODAY`): some rows already exist in the demo checking account, some are new, one is not booked and one matches the manual entry of `edge` (IMP-6, IMP-21). `bank-files.spec.ts` checks that they still do.
+
+## Known limits
+
+- **[TECHNICAL DEBT]** `src/seed/` is part of the build of the application, and so of the production image, although only a command uses it. Cost: a few unused files in `dist/`. Fix: exclude it in `tsconfig.build.json` and build it with its own command, when the image size matters.
+- **[TECHNICAL DEBT]** The import template `columns` and the rows' `importHash` are provisional until the import (#93) fixes their format; `provisionalImportHash` in `src/seed/import-hash.ts` is where to change it. Until then, imported rows in the seed do not dedupe against a real import.
+- **[TECHNICAL DEBT]** The bank files are tied to `FIXTURE_TODAY`: another `--today` shifts the demo data and the files stop lining up. A test fixes the date, so only a manual import test with a different date is affected.

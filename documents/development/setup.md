@@ -15,8 +15,8 @@ None of these are versioned; each is created from its example.
 
 | File | Created from | Used by |
 | --- | --- | --- |
-| `.env.compose` (repository root) | `.env.compose_example` | `docker compose`: ports, database credentials, `SCIENCE_SERVICE_URL` |
-| `backend-core/.env.local` | `backend-core/.env.local_example` | The core outside Docker (loaded unless `NODE_ENV=production`) and the `prisma:*` scripts |
+| `.env.compose` (repository root) | `.env.compose_example` | `docker compose`: ports, database credentials, `SCIENCE_SERVICE_URL`, `FIXED_USER_ID` |
+| `backend-core/.env.local` | `backend-core/.env.local_example` | The core outside Docker (loaded unless `NODE_ENV=production`), the `prisma:*` scripts and `pnpm run seed` |
 | `backend-core/.env.test` | `backend-core/.env.test_example` | End-to-end tests (database on port 5433) |
 
 ```bash
@@ -95,7 +95,15 @@ To add or update a dependency, see [science-service-flow.md § Dependencies](../
 
 ## Seed
 
-There is no seed for now. The v1 seed (`prisma/seed.ts`, the `prisma:seed` script and the seed step of the `fn-core` start) was retired with the v1 modules (#148, D-125), so a fresh database stays empty. The profile-based generator (`empty`, `minimal`, `demo`, `edge`) comes with #90 (D-31), which also settles whether the Compose start runs it. v1 and its seed stay readable at the tag `v1.0.0`.
+A fresh database is empty: the `fn-core` start only applies the schema. The profile-based generator (`empty`, `minimal`, `demo`, `edge`; D-31, D-131) fills an empty database on request:
+
+```bash
+cd backend-core
+pnpm run seed demo                # outside Docker, with .env.local
+pnpm run docker:seed demo         # against the running Compose stack, with .env.compose
+```
+
+Profiles, parameters, determinism, the fixed user and what to do when the database is not empty: [seed.md](seed.md). The v1 seed (`prisma/seed.ts`) was retired with the v1 modules (#148, D-125) and stays readable at the tag `v1.0.0`.
 
 ## Schema changes
 
