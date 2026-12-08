@@ -8,7 +8,7 @@ Every row belongs to a user, and no request may read or change another user's da
 
 ## How it works
 
-1. **Every model carries `userId`.** Unique constraints and indexes include it: a name, a hash or a key is unique per user (or per account), never globally.
+1. **Every model carries `userId`.** Unique constraints and indexes include it, or are scoped by a parent that belongs to one user (an account, a category, a template, a rule): a name, a hash or a key is never unique across users.
 2. **Request context** (`src/request-context/`). A middleware of `nestjs-cls` stores the request's user in the context of every request. Until authentication exists it is `FIXED_USER_ID` from the environment ([setup](../../documents/development/setup.md#environment-files)); afterwards a JWT guard sets it (#62, #63), and nothing else changes. If that user is not in the database, the core starts with a warning and creates nothing (D-NEW-ENV).
 3. **Prisma extension** (`src/prisma/`). `PrismaService` is the extended client, and the only one the application has: the unscoped client stays inside `PrismaModule` (D-129). Every model query is scoped to the user of the context, by `scopeArgs` in `user-scope.ts`. Repositories therefore **do not** add the filter by hand.
 
@@ -44,6 +44,8 @@ await this.cls.runWith({ userId }, async () => await this.bootstrapCategories())
 await this.cls.runWith({ userId }, () => this.prisma.category.count());
 ```
 
+   Never keep a query's promise to await it later, in another request or a job: it runs as the user of the context where it is awaited.
+
    The seed (#90) stays outside the extension: a script with its own Prisma Client that writes `userId` explicitly on every row, kept to that user by the composite foreign keys.
 
 6. **`User` (D-NEW-USER).** `User` has no `userId`. Through the extension, reads and updates reach only the row of the user in the context (an `AND` passed by the caller is kept, not replaced), an update may not write a relation, and `create`, `createMany`, `upsert`, `delete` and `deleteMany` are refused: the seed creates users, and deleting an account, which cascades to all of its rows, comes with authentication.
@@ -72,11 +74,11 @@ model Category {
 }
 ```
 
-   A reference to another user's row fails exactly like a reference to a row that does not exist (`P2003`, or `P2010` with `23503` from raw SQL), and so does deleting a row that is still referenced. The exception filter answers all of them with `409`, `error: DB_FOREIGN_KEY` and a generic message that names no constraint or field, so the answer reveals nothing about other users' rows (D-NEW-4XX). It is a safety net: a module checks the references of a write first, with a `findUnique` through the extension, and answers `404` or `422` naming the field.
+   A reference to another user's row fails exactly like a reference to a row that does not exist (`P2003`, or `P2010` with `23503` from raw SQL), and so does deleting a row that is still referenced. The exception filter answers all of them with `409`, `error: DB_FOREIGN_KEY` and a generic message that names no constraint or field, so the answer reveals nothing about other users' rows (D-NEW-4XX). It is a safety net: a module checks the references of a write first, with a `findUnique` through the extension, and answers `404` or `422` naming the field. The check matters: a unique constraint scoped by a parent is checked before the foreign key, so `monthlyBudget.create` with another user's `categoryId` and a month that user has budgeted fails with `P2002` (`409 DB_CONFLICT`) instead of `P2003`, and tells that the budget exists.
 
 9. **Write references as scalars, and related rows on their own (D-130).** The composite key changes how a reference is written and cleared (spike of #89, D-127; spike of #108):
 
-   - **Write the ids as scalars**, `{ categoryId }`, never with a nested `connect`, `create`, `connectOrCreate` or `upsert`. A nested `connect` on a composite relation writes `userId` from the connected row: through an update, `payee.update({ where: { id }, data: { defaultCategory: { connect: { id: <B's category> } } } })` would move A's payee to B with no error. **The composite foreign keys do not catch it** when the row has no other composite reference; the extension blocks it, because `userId` in the `data` of a create or an update makes Prisma refuse every nested write (`PrismaClientValidationError`).
+   - **Write the ids as scalars**, `{ categoryId }`, never with a nested `connect`, `create`, `connectOrCreate` or `upsert`. A nested `connect` on a composite relation writes `userId` from the connected row: through an update, `payee.update({ where: { id }, data: { defaultCategory: { connect: { id: <B's category> } } } })` would move A's payee to B with no error. **The composite foreign keys do not catch it** when the row has no other composite reference, and the other side of a relation is no safer: `category.update({ where: { id }, data: { monthlyBudgets: { connect: [{ id: <B's budget> }] } } })` rewrites the `userId` of B's budget. The extension refuses every relation field in the `data` of a create, an update or an upsert, on either side of the relation (`UnscopedOperationError`).
    - **Write related rows on their own**, in one `$transaction`: a rule, then its conditions and actions with the rule's id; never nested in the parent's `data`.
    - **Clear a reference with `xId: null`**, never with `disconnect: true`.
    - **No `onDelete: SetNull`** on a composite key: it sets `userId` to `null` too and the deletion fails. A reference cleared when its target is deleted restricts the deletion, and the flow clears it and deletes in one database transaction:
