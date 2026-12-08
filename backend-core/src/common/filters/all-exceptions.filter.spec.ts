@@ -6,7 +6,31 @@ import {
   PayloadTooLargeException,
 } from '@nestjs/common';
 import type { HttpAdapterHost } from '@nestjs/core';
+import { Prisma } from '@prisma/client';
 import { AllExceptionsFilter } from './all-exceptions.filter.js';
+
+/** A Prisma error as the PostgreSQL driver adapter of Prisma 7 reports it. */
+const prismaError = (
+  code: string,
+  message: string,
+  cause: Record<string, unknown>,
+) =>
+  new Prisma.PrismaClientKnownRequestError(message, {
+    code,
+    clientVersion: Prisma.prismaVersion.client,
+    meta: {
+      modelName: 'Transaction',
+      driverAdapterError: { name: 'DriverAdapterError', cause },
+    },
+  });
+
+const foreignKeyCause = {
+  originalCode: '23503',
+  originalMessage:
+    'insert or update on table "Transaction" violates foreign key constraint "Transaction_userId_payeeId_fkey"',
+  kind: 'ForeignKeyConstraintViolation',
+  constraint: { index: 'Transaction_userId_payeeId_fkey' },
+};
 
 describe('AllExceptionsFilter', () => {
   const PATH = '/api/v1/transactions';
@@ -107,6 +131,48 @@ describe('AllExceptionsFilter', () => {
       message:
         'amount must be a decimal number, date must be a valid ISO 8601 date string',
       error: 'Bad Request',
+    });
+  });
+
+  // A reference to another user's row and to a row that does not exist fail
+  // the same way, so the answer reveals nothing about other users' rows. The
+  // modules check references before writing; this is the safety net (D-48).
+  describe('a foreign key violation', () => {
+    it.each([
+      [
+        'P2003, from the Prisma Client',
+        prismaError(
+          'P2003',
+          'Foreign key constraint violated on the constraint: `Transaction_userId_payeeId_fkey`',
+          foreignKeyCause,
+        ),
+      ],
+      [
+        'P2010 with 23503, from raw SQL',
+        prismaError(
+          'P2010',
+          'Raw query failed. Code: `23503`. Message: `insert or update on table "Transaction" violates foreign key constraint "Transaction_userId_payeeId_fkey"`',
+          foreignKeyCause,
+        ),
+      ],
+    ])('should answer %s with a 409 and a generic message', (_, exception) => {
+      filter.catch(exception, host);
+
+      const { body, status } = replied();
+      expect(status).toBe(409);
+      expect(body).toMatchObject({ statusCode: 409, error: 'DB_FOREIGN_KEY' });
+      expect(body.message).not.toMatch(/fkey|constraint|payee|transaction/i);
+    });
+
+    it('should leave another raw SQL error a 500', () => {
+      filter.catch(
+        prismaError('P2010', 'Raw query failed. Code: `42P01`.', {
+          originalCode: '42P01',
+        }),
+        host,
+      );
+
+      expect(replied().status).toBe(500);
     });
   });
 });

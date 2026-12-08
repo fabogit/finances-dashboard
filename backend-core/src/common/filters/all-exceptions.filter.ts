@@ -10,6 +10,24 @@ import { HttpAdapterHost } from '@nestjs/core';
 import { Prisma } from '@prisma/client';
 import { STATUS_CODES } from 'node:http';
 
+/** SQLSTATE of a foreign key violation in PostgreSQL. */
+const FOREIGN_KEY_VIOLATION = '23503';
+
+/**
+ * The PostgreSQL error code (SQLSTATE) behind a Prisma error, as the driver
+ * adapter of Prisma 7 reports it; undefined when the error did not come from
+ * the database.
+ */
+function sqlStateOf(
+  exception: Prisma.PrismaClientKnownRequestError,
+): string | undefined {
+  const adapterError = exception.meta?.driverAdapterError as
+    | { cause?: { originalCode?: unknown } }
+    | undefined;
+  const code = adapterError?.cause?.originalCode;
+  return typeof code === 'string' ? code : undefined;
+}
+
 interface ErrorResponseObject {
   statusCode: number;
   message: string | string[];
@@ -71,6 +89,22 @@ export class AllExceptionsFilter implements ExceptionFilter {
 
         message = `Duplicate entry for field: ${targetString}`;
         errorCode = 'DB_CONFLICT';
+      }
+
+      // P2003, or P2010 from raw SQL: a foreign key rejected the write. A
+      // reference to another user's row fails exactly like a reference to a
+      // row that does not exist (D-111), and deleting a row still referenced
+      // fails the same way; the message names neither the constraint nor the
+      // field, so it reveals nothing about other users' rows. The modules
+      // check references before writing: this is the safety net (D-48).
+      else if (
+        code === 'P2003' ||
+        (code === 'P2010' && sqlStateOf(exception) === FOREIGN_KEY_VIOLATION)
+      ) {
+        httpStatus = HttpStatus.CONFLICT;
+        message =
+          'The request references a record that does not exist, or the record is still referenced';
+        errorCode = 'DB_FOREIGN_KEY';
       }
 
       // P2025: Record not found
