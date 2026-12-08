@@ -1,5 +1,6 @@
 import type { SeedOptions } from '../args.js';
 import {
+  categoryLookup,
   UserBuilder,
   type BootstrapOptions,
   type BootstrapResult,
@@ -82,7 +83,7 @@ export function populateDemo(
   const history = new History(options.today, options.months);
   const { start } = history;
   const bootstrap = b.bootstrapCategories(bootstrapOptions);
-  const category = (key: string): string => bootstrap.categories.get(key)!;
+  const category = categoryLookup(bootstrap.categories);
 
   // --- templates, accounts, payees -------------------------------------------
   // [TECHNICAL DEBT] The shape of `columns` and the header signature are the
@@ -185,7 +186,7 @@ export function populateDemo(
     const date = history.at(month, day);
     if (!date) return;
     const amount = -random.int(min, max);
-    b.transaction({
+    b.imported({
       accountId,
       date,
       amount,
@@ -203,7 +204,7 @@ export function populateDemo(
 
     const salary = on(27);
     if (salary) {
-      b.transaction({
+      b.imported({
         accountId: checking,
         date: salary,
         amount: 320_000,
@@ -215,7 +216,7 @@ export function populateDemo(
     }
     const rent = on(5);
     if (rent) {
-      b.transaction({
+      b.imported({
         accountId: checking,
         date: rent,
         amount: -75_000,
@@ -227,7 +228,7 @@ export function populateDemo(
     }
     const bill = on(12);
     if (bill) {
-      b.transaction({
+      b.imported({
         accountId: checking,
         date: bill,
         amount: -random.int(6_000, 11_000),
@@ -239,7 +240,7 @@ export function populateDemo(
     }
     const internet = on(10);
     if (internet) {
-      b.transaction({
+      b.imported({
         accountId: checking,
         date: internet,
         amount: -2_990,
@@ -330,7 +331,7 @@ export function populateDemo(
       purchase(card, month, 5, 'Zalando', 'CLOTHING', 8_000, 8_000, spent);
       const refund = on(10);
       if (refund) {
-        b.transaction({
+        b.imported({
           accountId: card,
           date: refund,
           amount: 3_000,

@@ -360,6 +360,17 @@ export function validateSeedData(data: SeedData): string[] {
         }
       }
     }
+    if (
+      account.closedAt &&
+      starting.length === 1 &&
+      account.closedAt.getTime() < starting[0].date.getTime()
+    ) {
+      report(
+        'Account',
+        account.id,
+        'is closed before its starting balance (BAL-6, BAL-16)',
+      );
+    }
     if (account.closedAt) {
       const balance = list.reduce((sum, t) => sum + t.amount, 0);
       if (balance !== 0) {

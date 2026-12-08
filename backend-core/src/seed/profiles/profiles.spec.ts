@@ -229,6 +229,13 @@ describe('demo', () => {
     });
   });
 
+  it('gives every row that came from a bank file an import hash, and no bank id (IMP-22)', () => {
+    const imported = data.transactions.filter((t) => t.importedPayee !== null);
+    expect(imported.length).toBeGreaterThan(100);
+    expect(imported.every((t) => t.importHash !== null)).toBe(true);
+    expect(imported.every((t) => t.bankId === null)).toBe(true);
+  });
+
   it('has a rule that marks a transfer to Deposit (RUL-8, TRANSFER_TO) and one on an account (RUL-13)', () => {
     const deposit = account('Deposit').id;
     const transferRule = data.ruleActions.find(
@@ -332,6 +339,22 @@ describe('edge', () => {
     data.transactions.filter((t) => t.accountId === account(name, userId).id);
   const balance = (name: string) =>
     txOf(name).reduce((s, t) => s + t.amount, 0);
+
+  it('has a "transfer to" action and an account condition on an account that can be deleted (RUL-8, RUL-13, GOL-8)', () => {
+    const oldCard = account('Old card').id;
+    const goalAccounts = new Set(
+      mine(data.savingsGoals).map((g) => g.accountId),
+    );
+    expect(goalAccounts.has(oldCard)).toBe(false);
+    const transfer = mine(data.ruleActions).find(
+      (a) => a.type === 'TRANSFER_TO' && a.accountId === oldCard,
+    );
+    expect(transfer).toBeDefined();
+    const onAccount = mine(data.ruleConditionReferences).some(
+      (r) => r.accountId === oldCard,
+    );
+    expect(onAccount).toBe(true);
+  });
 
   it('contains the whole of demo for the first user', () => {
     const demo = build('demo');

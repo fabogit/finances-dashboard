@@ -14,6 +14,7 @@ import { toNameKey } from '../common/name-key.js';
 import { emptySeedData, type SeedData } from './data.js';
 import { SEED_CURRENCY } from './constants.js';
 import { deriveId } from './ids.js';
+import { provisionalImportHash } from './import-hash.js';
 
 /** What the builder needs to know about one user. */
 export interface UserBuilderOptions {
@@ -130,6 +131,23 @@ export interface BootstrapResult {
 }
 
 /**
+ * The id of a bootstrap category by `systemKey`. A key that was never created
+ * (a typo, or a category a profile deleted) throws: a silent `undefined` would
+ * become a row with no category, which no validation can tell from a choice.
+ */
+export function categoryLookup(
+  categories: ReadonlyMap<string, string>,
+): (systemKey: string) => string {
+  return (systemKey) => {
+    const id = categories.get(systemKey);
+    if (id === undefined) {
+      throw new Error(`No bootstrap category with the key ${systemKey}`);
+    }
+    return id;
+  };
+}
+
+/**
  * Collects the rows of one user, with ids derived from the user (D-132): the
  * single place where `nameKey` is computed (D-110), every row gets its
  * `userId` (D-111), and every reference is a scalar id. A profile calls its
@@ -139,6 +157,7 @@ export class UserBuilder {
   private readonly data: SeedData = emptySeedData();
   private readonly usedKeys = new Set<string>();
   private readonly transactionCounters = new Map<string, number>();
+  private readonly importOccurrences = new Map<string, number>();
   private rulePosition = 0;
 
   constructor(private readonly options: UserBuilderOptions) {}
@@ -318,6 +337,38 @@ export class UserBuilder {
     const n = (this.transactionCounters.get(spec.accountId) ?? 0) + 1;
     this.transactionCounters.set(spec.accountId, n);
     return this.pushTransaction(spec, `${spec.accountId}/${String(n)}`, null);
+  }
+
+  /**
+   * A transaction that came from a bank file: it carries an import hash, so
+   * the import never offers it as a candidate for a manual entry (IMP-22,
+   * D-88). Identical rows (account, date, amount, description) get their
+   * occurrence number in the hash, as two identical rows of one file do
+   * (IMP-9).
+   */
+  imported(
+    spec: Omit<TransactionSpec, 'importHash' | 'bankId' | 'description'> & {
+      description: string;
+    },
+  ): string {
+    const sameRow = [
+      spec.accountId,
+      spec.date.toISOString(),
+      String(spec.amount),
+      spec.description,
+    ].join('\u0000');
+    const occurrence = (this.importOccurrences.get(sameRow) ?? 0) + 1;
+    this.importOccurrences.set(sameRow, occurrence);
+    return this.transaction({
+      ...spec,
+      importHash: provisionalImportHash(
+        spec.accountId,
+        spec.date,
+        spec.amount,
+        spec.description,
+        occurrence,
+      ),
+    });
   }
 
   private pushTransaction(

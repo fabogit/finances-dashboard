@@ -1,5 +1,5 @@
 import type { SeedOptions } from '../args.js';
-import { UserBuilder } from '../builder.js';
+import { categoryLookup, UserBuilder } from '../builder.js';
 import type { SeedData } from '../data.js';
 import { SEED_USER_TIME_ZONE } from '../constants.js';
 import { createRandom } from '../random.js';
@@ -23,7 +23,7 @@ export function buildMinimal(options: SeedOptions): SeedData {
 
   b.user();
   const { categories } = b.bootstrapCategories();
-  const category = (key: string): string => categories.get(key)!;
+  const category = categoryLookup(categories);
   const checking = b.account({
     name: 'Checking',
     type: 'CHECKING',

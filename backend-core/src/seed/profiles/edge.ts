@@ -1,10 +1,9 @@
 import type { SeedOptions } from '../args.js';
-import { UserBuilder } from '../builder.js';
+import { categoryLookup, UserBuilder } from '../builder.js';
 import { mergeSeedData, type SeedData } from '../data.js';
 import { SECOND_USER_TIME_ZONE, SEED_USER_TIME_ZONE } from '../constants.js';
 import { addDays, addMonths, firstOfMonth, timeOfDay } from '../dates.js';
 import { deriveId } from '../ids.js';
-import { provisionalImportHash } from '../import-hash.js';
 import { createRandom } from '../random.js';
 import { populateDemo } from './demo.js';
 
@@ -22,14 +21,15 @@ export function secondUserId(userId: string): string {
  *   and keeps its `systemKey`; "Electronics" is deleted.
  * - Accounts: one that nets to exactly zero (DM-3); a closed card with a
  *   purchase and a transfer that closed it (BAL-9, BAL-16); "Spare", opened
- *   and never used, deletable (BAL-12); "Old card", with a transfer to
- *   "Checking" that a forced deletion turns into a regular transaction
- *   (BAL-12); the accounts that carry the goals below, which cannot be deleted (GOL-8).
+ *   and never used, deletable (BAL-12); "Old card", which Checking paid into
+ *   with a transfer that a forced deletion turns into a regular transaction
+ *   (BAL-12), and which the "transfer to" rule and the account condition of
+ *   RUL-8 and RUL-13 point at; the accounts that carry the goals below, which cannot be deleted (GOL-8).
  * - Transactions: a payment at 00:30 on the first of the month (DM-1); the same
  *   bank id on two accounts (DM-4); rows with no category (CAT-3) and a row
  *   with an imported payee and no payee (RUL-12); one dated in the future
  *   (BAL-10); two identical rows on one day with different hashes (IMP-9); a
- *   manual entry that a later import may match (IMP-6, IMP-21); a transfer out
+ *   manual entry that a later import may match (IMP-21); a transfer out
  *   of the investment account, income on the other side (TRF-6).
  * - Rules: one with no actions (CAT-6), one on a payee that no longer exists
  *   (RUL-12).
@@ -70,7 +70,7 @@ type Demo = ReturnType<typeof populateDemo>;
 function addEdgeCases(b: UserBuilder, demo: Demo): void {
   const { history, accounts } = demo;
   const { start, today } = history;
-  const category = (key: string): string => demo.bootstrap.categories.get(key)!;
+  const category = categoryLookup(demo.bootstrap.categories);
   const { checking, card, brokerage } = accounts;
 
   // DM-3: 0.10, then +0.20 and -0.30 on the same day: exactly 0.00
@@ -86,7 +86,7 @@ function addEdgeCases(b: UserBuilder, demo: Demo): void {
     time: timeOfDay(0, 30),
     amount: -1_850,
     categoryId: category('GROCERIES'),
-    description: 'PAGAMENTO POS 01/MM 00:30',
+    description: 'PAGAMENTO POS 00:30 PRIMO DEL MESE',
   });
 
   // DM-4: the same bank id on two accounts of one user
@@ -112,7 +112,7 @@ function addEdgeCases(b: UserBuilder, demo: Demo): void {
     amount: -990,
     description: 'PAGAMENTO POS KIOSK',
   });
-  b.transaction({
+  b.imported({
     accountId: checking,
     date: history.daysAgo(7),
     amount: -320,
@@ -131,23 +131,17 @@ function addEdgeCases(b: UserBuilder, demo: Demo): void {
 
   // IMP-9: two identical rows in one file, told apart by their occurrence
   const twin = history.daysAgo(6);
-  for (const occurrence of [1, 2]) {
-    b.transaction({
+  for (let occurrence = 1; occurrence <= 2; occurrence++) {
+    b.imported({
       accountId: checking,
       date: twin,
       amount: -130,
       description: 'CAFFE BANCO',
-      importHash: provisionalImportHash(
-        checking,
-        twin,
-        -130,
-        'CAFFE BANCO',
-        occurrence,
-      ),
     });
   }
 
-  // IMP-6, IMP-21: a manual entry with no bank id and no hash, that a file may match
+  // IMP-21: a manual entry with no bank id and no hash, that a file may match
+  // (the only one among the rows that came from a file: IMP-22)
   b.transaction({
     accountId: card,
     date: history.daysAgo(10),
@@ -165,7 +159,7 @@ function addEdgeCases(b: UserBuilder, demo: Demo): void {
     toCategoryId: category('INVESTMENT_INCOME'),
   });
 
-  // BAL-12: an account opened and never used; one with a transfer to "Checking"
+  // BAL-12: an account opened and never used; one that Checking paid into
   const spare = b.account({
     name: 'Spare',
     type: 'CHECKING',
@@ -197,7 +191,7 @@ function addEdgeCases(b: UserBuilder, demo: Demo): void {
     closedAt: closedOn,
   });
   b.startingBalance(closedCard, start, 0);
-  b.transaction({
+  b.imported({
     accountId: closedCard,
     date: addDays(closedOn, -10),
     amount: -4_000,
@@ -228,6 +222,22 @@ function addEdgeCases(b: UserBuilder, demo: Demo): void {
     conditionsOp: 'ALL',
     conditions: [{ field: 'PAYEE', operator: 'IS', payeeIds: [] }],
     actions: [{ type: 'SET_CATEGORY', categoryId: category('BAR') }],
+  });
+
+  // RUL-8, RUL-13: the demo rules point at Deposit, which carries a goal and
+  // cannot be deleted (GOL-8). These point at "Old card", which can, so that
+  // deleting an account has a rule to act on.
+  b.rule({
+    conditionsOp: 'ALL',
+    conditions: [
+      { field: 'DESCRIPTION', operator: 'CONTAINS', textValues: ['OLD CARD'] },
+    ],
+    actions: [{ type: 'TRANSFER_TO', accountId: oldCard }],
+  });
+  b.rule({
+    conditionsOp: 'ALL',
+    conditions: [{ field: 'ACCOUNT', operator: 'IS', accountIds: [oldCard] }],
+    actions: [{ type: 'SET_CATEGORY', categoryId: category('BANK_OTHER') }],
   });
 
   // Goals, one account each (a goal that is not archived owns its account, GOL-9)
@@ -295,7 +305,7 @@ function populateSecondUser(
   random: ReturnType<typeof createRandom>,
 ): void {
   const { categories } = b.bootstrapCategories();
-  const category = (key: string): string => categories.get(key)!;
+  const category = categoryLookup(categories);
   const start = firstOfMonth(
     addMonths(options.today, -Math.min(options.months, 3)),
   );

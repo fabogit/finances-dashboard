@@ -308,6 +308,14 @@ describe('validateSeedData', () => {
       /closed with a balance/,
     ],
     [
+      'an account closed before its starting balance (BAL-6, BAL-16)',
+      (x) => {
+        const closed = x.accounts.find((a) => a.closedAt)!;
+        closed.closedAt = d(2000, 1, 1);
+      },
+      /closed before its starting balance/,
+    ],
+    [
       'a row after the closing of its account (BAL-16)',
       (x) => {
         x.transactions.find(
