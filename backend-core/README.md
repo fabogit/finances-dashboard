@@ -12,7 +12,7 @@ Backend Core engine for the Finance Dashboard project. Built with **NestJS**, **
 
 ## 🛠️ Prerequisites
 
-- **Node.js**: 26, the patch in `.nvmrc` (>= 26.13.1)
+- **Node.js**: 26, the patch in `.nvmrc` (>= 26.14.0)
 - **pnpm**: 12, the version in `packageManager` (>= 12.18.0)
 - **Docker**: For PostgreSQL and Science Service containers.
 

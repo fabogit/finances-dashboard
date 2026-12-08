@@ -1,5 +1,5 @@
 # Lean Node.js image
-FROM node:26.13.1-alpine
+FROM node:26.14.0-alpine
 
 # Set work dir in the container
 WORKDIR /app
