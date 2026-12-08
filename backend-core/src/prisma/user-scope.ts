@@ -1,0 +1,160 @@
+import { Prisma } from '@prisma/client';
+
+/** The arguments of a model query, as the Prisma extension receives them. */
+type QueryArgs = Record<string, unknown>;
+
+/** A query reached the extension with no user in the request context (D-128). */
+export class MissingUserContextError extends Error {
+  constructor(model: string, operation: string) {
+    super(
+      `No user in the request context for ${model}.${operation}: open one with cls.runWith({ userId }, async () => await …)`,
+    );
+    this.name = 'MissingUserContextError';
+  }
+}
+
+/** A query the extension cannot scope to the user, refused before the database (D-130). */
+export class UnscopedOperationError extends Error {
+  constructor(model: string, operation: string, reason: string) {
+    super(`${model}.${operation} is not allowed: ${reason}`);
+    this.name = 'UnscopedOperationError';
+  }
+}
+
+/** Operations that only read: the user goes in the `where`. */
+const READS = new Set([
+  'findUnique',
+  'findUniqueOrThrow',
+  'findFirst',
+  'findFirstOrThrow',
+  'findMany',
+  'count',
+  'aggregate',
+  'groupBy',
+]);
+
+/** Operations that change existing rows: the user goes in the `where` and in the `data`. */
+const UPDATES = new Set(['update', 'updateMany', 'updateManyAndReturn']);
+
+/** Operations that delete rows: the user goes in the `where`. */
+const DELETES = new Set(['delete', 'deleteMany']);
+
+/** Operations that insert several rows: the user goes in each row. */
+const CREATE_MANY = new Set(['createMany', 'createManyAndReturn']);
+
+/** The relation fields of `User`, which an update of the user may not write. */
+const USER_RELATIONS = new Set(
+  Prisma.dmmf.datamodel.models
+    .find((model) => model.name === 'User')
+    ?.fields.filter((field) => field.kind === 'object')
+    .map((field) => field.name),
+);
+
+const asArgs = (value: unknown): QueryArgs =>
+  typeof value === 'object' && value !== null ? (value as QueryArgs) : {};
+
+const asList = (value: unknown): unknown[] =>
+  value === undefined ? [] : Array.isArray(value) ? value : [value];
+
+/**
+ * The arguments of a model query, scoped to `userId`, the user of the request
+ * context (D-48). The extension of `PrismaService` applies it to every model
+ * query, so repositories never filter by user by hand.
+ *
+ * - Reads and deletes get `userId` in the `where`; updates get it in the
+ *   `where` and in the `data`; creates get it in every row; upserts in the
+ *   `where` and in both branches. The context always wins over a `userId`
+ *   passed by the caller.
+ * - `userId` in the `data` of an update makes Prisma read the unchecked input,
+ *   which takes no nested relation write: a nested `connect` on a composite
+ *   relation would otherwise write the `userId` of the connected row and move
+ *   the row to its owner, which the composite foreign keys do not catch
+ *   (D-130).
+ * - `User` has no `userId`: its reads and updates are limited to the row whose
+ *   id is the user, its updates may not write a relation, and it is never
+ *   created, upserted or deleted through the application (D-48).
+ * - Any other operation, and a query with no user, throw before the database
+ *   (D-128, D-130).
+ *
+ * Raw SQL (`$queryRaw`, `$executeRaw`) does not reach this function: each raw
+ * query filters on the user itself.
+ */
+export function scopeArgs(
+  model: string,
+  operation: string,
+  args: unknown,
+  userId: string | undefined,
+): QueryArgs {
+  if (!userId) throw new MissingUserContextError(model, operation);
+  const input = asArgs(args);
+  return model === 'User'
+    ? scopeUserArgs(operation, input, userId)
+    : scopeOwnedArgs(model, operation, input, userId);
+}
+
+function scopeOwnedArgs(
+  model: string,
+  operation: string,
+  args: QueryArgs,
+  userId: string,
+): QueryArgs {
+  const where = { ...asArgs(args.where), userId };
+  if (READS.has(operation) || DELETES.has(operation)) {
+    return { ...args, where };
+  }
+  if (UPDATES.has(operation)) {
+    return { ...args, where, data: { ...asArgs(args.data), userId } };
+  }
+  if (operation === 'create') {
+    return { ...args, data: { ...asArgs(args.data), userId } };
+  }
+  if (CREATE_MANY.has(operation)) {
+    const data = asList(args.data).map((row) => ({ ...asArgs(row), userId }));
+    return { ...args, data };
+  }
+  if (operation === 'upsert') {
+    return {
+      ...args,
+      where,
+      create: { ...asArgs(args.create), userId },
+      update: { ...asArgs(args.update), userId },
+    };
+  }
+  throw new UnscopedOperationError(
+    model,
+    operation,
+    'the user scope does not cover this operation',
+  );
+}
+
+function scopeUserArgs(
+  operation: string,
+  args: QueryArgs,
+  userId: string,
+): QueryArgs {
+  if (!READS.has(operation) && !UPDATES.has(operation)) {
+    throw new UnscopedOperationError(
+      'User',
+      operation,
+      'users are created by the seed and deleted with authentication',
+    );
+  }
+  const where = asArgs(args.where);
+  const scoped = {
+    ...args,
+    where: { ...where, AND: [...asList(where.AND), { id: userId }] },
+  };
+  if (UPDATES.has(operation)) {
+    const relation = Object.keys(asArgs(args.data)).find((key) =>
+      USER_RELATIONS.has(key),
+    );
+    if (relation) {
+      throw new UnscopedOperationError(
+        'User',
+        operation,
+        `nested write to ${relation}`,
+      );
+    }
+  }
+  return scoped;
+}
