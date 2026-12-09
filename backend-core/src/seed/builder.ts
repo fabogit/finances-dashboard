@@ -230,6 +230,21 @@ export class UserBuilder {
   }
 
   /**
+   * A category the user made in a group that already exists, with no
+   * `systemKey` (CAT-8: only the bootstrap ones have one).
+   */
+  userCategory(
+    groupName: string,
+    name: string,
+    expenseType?: ExpenseType,
+  ): string {
+    const groupKey = toNameKey(groupName);
+    const group = this.data.categoryGroups.find((g) => g.nameKey === groupKey);
+    if (!group) throw new Error(`No category group named ${groupName}`);
+    return this.category(group.id, groupKey, name, { expenseType });
+  }
+
+  /**
    * Creates the groups and categories of the bootstrap, each with its
    * `systemKey` (D-28, D-134): the same list the application can use for a new
    * user. A renamed category keeps its key; an omitted one is not created.

@@ -189,6 +189,37 @@ describe('demo', () => {
     expect(balance(deposit.id)).toBeLessThan(goal.targetAmount);
   });
 
+  it('has the withdrawal of GOL-10 in June', () => {
+    const deposit = account('Deposit').id;
+    const withdrawal = data.transactions.find(
+      (t) => t.accountId === deposit && t.amount === -100_000,
+    )!;
+    expect(withdrawal.date.getUTCMonth()).toBe(5);
+  });
+
+  it('has eight payees whose default is Restaurants (CAT-4)', () => {
+    const restaurants = category('RESTAURANTS').id;
+    expect(
+      data.payees.filter((p) => p.defaultCategoryId === restaurants),
+    ).toHaveLength(8);
+  });
+
+  it('has the rules of RUL-5 and a big shop that rule 2 files under "Big shopping"', () => {
+    const big = data.categories.find((c) => c.name === 'Big shopping')!;
+    expect(big.systemKey).toBeNull();
+    const rule2 = data.ruleActions.find((a) => a.categoryId === big.id)!;
+    const amount = data.ruleConditions.find(
+      (c) => c.ruleId === rule2.ruleId && c.field === 'AMOUNT',
+    )!;
+    expect(amount).toMatchObject({ operator: 'LESS_THAN', amount: -15_000 });
+    const esselunga = payee('Esselunga').id;
+    const shops = data.transactions.filter(
+      (t) => t.payeeId === esselunga && t.amount < -15_000,
+    );
+    expect(shops.length).toBeGreaterThan(0);
+    expect(shops.every((t) => t.categoryId === big.id)).toBe(true);
+  });
+
   it('has a goal with a target date (GOL-12)', () => {
     const holidays = data.savingsGoals.find((g) =>
       g.name.startsWith('Holidays'),
@@ -419,7 +450,7 @@ describe('edge', () => {
 
   it('has two identical rows on a day with different hashes (IMP-9), and a manual entry with no bank id or hash (IMP-6, IMP-21)', () => {
     const twins = txOf('Checking').filter(
-      (t) => t.description === 'CAFFE BANCO',
+      (t) => t.description === 'BAR CENTRALE',
     );
     expect(twins).toHaveLength(2);
     expect(twins[0].amount).toBe(twins[1].amount);
@@ -440,11 +471,10 @@ describe('edge', () => {
     const income = mine(data.categories).find(
       (c) => c.systemKey === 'INVESTMENT_INCOME',
     )!;
-    expect(
-      txOf('Checking').some(
-        (t) => t.kind === 'TRANSFER' && t.categoryId === income.id,
-      ),
-    ).toBe(true);
+    const side = txOf('Checking').find(
+      (t) => t.kind === 'TRANSFER' && t.categoryId === income.id,
+    )!;
+    expect(side.amount).toBe(100_000);
   });
 
   it('has a deletable account with only its starting balance, and one with a transfer to Checking (BAL-12)', () => {
@@ -474,6 +504,42 @@ describe('edge', () => {
         !data.ruleConditionReferences.some((r) => r.conditionId === c.id),
     )!;
     expect(payeeCondition.operator).toBe('IS');
+  });
+
+  it('has the goals of GOL-4 and GOL-9 as the spec gives them', () => {
+    const goal = (name: string, status: string) =>
+      mine(data.savingsGoals).find(
+        (g) => g.name === name && g.status === status,
+      )!;
+    // GOL-4: "New car" on "Car fund" with 2,000.00
+    expect(goal('New car', 'PAUSED').accountId).toBe(account('Car fund').id);
+    expect(balance('Car fund')).toBe(200_000);
+    // GOL-9: an active "Emergency fund" on "Deposit", an archived "Holidays"
+    // on "Holiday fund" that has no active goal
+    expect(goal('Emergency fund', 'ACTIVE').accountId).toBe(
+      account('Deposit').id,
+    );
+    const holidays = goal('Holidays', 'ARCHIVED');
+    expect(holidays.accountId).toBe(account('Holiday fund').id);
+    expect(holidays.activeAccountId).toBeNull();
+    expect(
+      mine(data.savingsGoals).filter(
+        (g) => g.accountId === holidays.accountId && g.status !== 'ARCHIVED',
+      ),
+    ).toEqual([]);
+  });
+
+  it('has a manual entry of −50.00 "Fuel" on Checking for IMP-6, and two "BAR CENTRALE" rows of −1.20 for IMP-9', () => {
+    const fuel = txOf('Checking').find((t) => t.notes === 'Fuel')!;
+    expect(fuel).toMatchObject({
+      amount: -5_000,
+      bankId: null,
+      importHash: null,
+    });
+    const bar = txOf('Checking').filter(
+      (t) => t.description === 'BAR CENTRALE',
+    );
+    expect(bar.map((t) => t.amount)).toEqual([-120, -120]);
   });
 
   it('has a goal of every kind: reached, paused, archived next to an active one, overdue, unreachable, without history', () => {
@@ -541,6 +607,37 @@ describe('edge', () => {
           ].map((r) => r.id),
         );
       expect([...ids(second)].filter((id) => ids(USER).has(id))).toEqual([]);
+    });
+
+    it('has a transfer, a template with a mapping and a default for its account, and rules with account and payee references', () => {
+      const mineB = <T extends { userId: string }>(rows: T[]) =>
+        forUser(rows, second);
+      const transfers = mineB(data.transactions).filter(
+        (t) => t.kind === 'TRANSFER',
+      );
+      expect(transfers).toHaveLength(2);
+      expect(transfers[0].transferId).toBe(transfers[1].id);
+      expect(transfers[1].transferId).toBe(transfers[0].id);
+      expect(mineB(data.importTemplateMappings)).toHaveLength(1);
+      expect(
+        mineB(data.accounts).filter((a) => a.defaultImportTemplateId !== null),
+      ).toHaveLength(1);
+      expect(
+        mineB(data.ruleActions)
+          .map((a) => a.type)
+          .sort((a, b) => (a < b ? -1 : 1)),
+      ).toEqual(['SET_CATEGORY', 'SET_CATEGORY', 'SET_PAYEE', 'TRANSFER_TO']);
+      expect(
+        mineB(data.ruleConditionReferences).some((r) => r.accountId !== null),
+      ).toBe(true);
+    });
+
+    it('has a payment at 23:30 on the last day of a month, whose month is the month booked (DM-1)', () => {
+      const late = data.transactions.find(
+        (t) => t.userId === second && t.time?.getUTCHours() === 23,
+      )!;
+      const next = new Date(late.date.getTime() + 86_400_000);
+      expect(next.getUTCDate()).toBe(1);
     });
 
     it('has Restaurants with transactions, a budget and a rule that the first user cannot touch (CAT-7)', () => {

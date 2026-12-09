@@ -99,6 +99,15 @@ describe('fineco-account.csv, the statement of "Checking"', () => {
     expect(fresh.some((r) => r.description.includes('GIROCONTO'))).toBe(true);
   });
 
+  it('has a row a day after a manual entry of the same amount: a possible duplicate (IMP-6)', () => {
+    const manual = ledger(edge, 'Checking').find((t) => t.notes === 'Fuel')!;
+    expect(manual.importHash).toBeNull();
+    expect(manual.bankId).toBeNull();
+    const row = rows.find((r) => r.description === 'PAGAMENTO POS ENI 1234')!;
+    expect(row.amount).toBe(manual.amount);
+    expect((row.date.getTime() - manual.date.getTime()) / DAY).toBe(1);
+  });
+
   it('has one row not booked yet, with the value of the template (IMP-18)', () => {
     const value = template('Fineco account').notBookedValue;
     expect(rows.filter((r) => r.status === value)).toHaveLength(1);

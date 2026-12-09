@@ -2,7 +2,13 @@ import type { SeedOptions } from '../args.js';
 import { categoryLookup, UserBuilder } from '../builder.js';
 import { mergeSeedData, type SeedData } from '../data.js';
 import { SECOND_USER_TIME_ZONE, SEED_USER_TIME_ZONE } from '../constants.js';
-import { addDays, addMonths, firstOfMonth, timeOfDay } from '../dates.js';
+import {
+  addDays,
+  addMonths,
+  firstOfMonth,
+  lastOfMonth,
+  timeOfDay,
+} from '../dates.js';
 import { deriveId } from '../ids.js';
 import { createRandom } from '../random.js';
 import { populateDemo } from './demo.js';
@@ -48,10 +54,13 @@ export function buildEdge(options: SeedOptions): SeedData {
   });
   first.user();
   const random = createRandom(options.seed);
-  const demo = populateDemo(first, options, random, {
-    rename: { GROCERIES: 'Supermarket' },
-    omit: ['ELECTRONICS'],
-  });
+  const demo = populateDemo(
+    first,
+    options,
+    random,
+    { rename: { GROCERIES: 'Supermarket' }, omit: ['ELECTRONICS'] },
+    { archiveHolidays: true },
+  );
   addEdgeCases(first, demo);
 
   const second = new UserBuilder({
@@ -135,10 +144,19 @@ function addEdgeCases(b: UserBuilder, demo: Demo): void {
     b.imported({
       accountId: checking,
       date: twin,
-      amount: -130,
-      description: 'CAFFE BANCO',
+      amount: -120,
+      description: 'BAR CENTRALE',
     });
   }
+
+  // IMP-6: a manual entry of the day before a bank row "PAGAMENTO POS ENI 1234"
+  b.transaction({
+    accountId: checking,
+    date: history.daysAgo(12),
+    amount: -5_000,
+    categoryId: category('FUEL'),
+    notes: 'Fuel',
+  });
 
   // IMP-21: a manual entry with no bank id and no hash, that a file may match
   // (the only one among the rows that came from a file: IMP-22)
@@ -154,7 +172,7 @@ function addEdgeCases(b: UserBuilder, demo: Demo): void {
   b.transfer({
     from: brokerage,
     to: checking,
-    amount: 5_000,
+    amount: 100_000,
     date: history.daysAgo(5),
     toCategoryId: category('INVESTMENT_INCOME'),
   });
@@ -250,7 +268,7 @@ function addEdgeCases(b: UserBuilder, demo: Demo): void {
   const laptopFund = goalAccount('Laptop fund', 60_000);
   b.goal({ name: 'New laptop', targetAmount: 50_000, accountId: laptopFund });
   // GOL-4: paused by hand
-  const carFund = goalAccount('Car fund', 20_000);
+  const carFund = goalAccount('Car fund', 200_000);
   b.goal({
     name: 'New car',
     targetAmount: 1_500_000,
@@ -309,10 +327,26 @@ function populateSecondUser(
   const start = firstOfMonth(
     addMonths(options.today, -Math.min(options.months, 3)),
   );
+  const template = b.template({
+    name: 'Fineco account',
+    startRow: 2,
+    delimiter: ';',
+    columns: {
+      date: 'Data',
+      description: 'Descrizione',
+      amount: 'Importo',
+      bankCategory: 'Categoria',
+    },
+    dateFormat: 'DD/MM/YYYY',
+    decimalSeparator: ',',
+    signConvention: 'SIGNED',
+  });
+  b.mapping(template, 'Ristoranti', category('RESTAURANTS'));
   const checking = b.account({
     name: 'Checking',
     type: 'CHECKING',
     isOnBudget: true,
+    defaultImportTemplateId: template,
   });
   const deposit = b.account({
     name: 'Deposit',
@@ -323,15 +357,6 @@ function populateSecondUser(
   b.startingBalance(deposit, start, 50_000);
   const esselunga = b.payee('Esselunga', category('GROCERIES'));
   const trattoria = b.payee('Trattoria da Mario', category('RESTAURANTS'));
-  b.template({
-    name: 'Fineco account',
-    startRow: 2,
-    delimiter: ';',
-    columns: { date: 'Data', description: 'Descrizione', amount: 'Importo' },
-    dateFormat: 'DD/MM/YYYY',
-    decimalSeparator: ',',
-    signConvention: 'SIGNED',
-  });
   b.transaction({
     accountId: checking,
     date: addDays(start, 2),
@@ -355,6 +380,43 @@ function populateSecondUser(
     conditionsOp: 'ALL',
     conditions: [{ field: 'PAYEE', operator: 'IS', payeeIds: [trattoria] }],
     actions: [{ type: 'SET_CATEGORY', categoryId: category('RESTAURANTS') }],
+  });
+  // the two ends of a transfer, the relation that points to its own table
+  b.transfer({
+    from: checking,
+    to: deposit,
+    amount: 10_000,
+    date: addDays(start, 10),
+  });
+  // a rule that marks a transfer and one on an account, with payee and account references
+  b.rule({
+    conditionsOp: 'ALL',
+    conditions: [
+      { field: 'DESCRIPTION', operator: 'CONTAINS', textValues: ['GIROCONTO'] },
+    ],
+    actions: [
+      { type: 'TRANSFER_TO', accountId: deposit },
+      { type: 'SET_PAYEE', payeeId: esselunga },
+    ],
+  });
+  b.rule({
+    conditionsOp: 'ALL',
+    conditions: [
+      { field: 'ACCOUNT', operator: 'IS', accountIds: [checking] },
+      { field: 'PAYEE', operator: 'IS', payeeIds: [esselunga] },
+    ],
+    actions: [{ type: 'SET_CATEGORY', categoryId: category('GROCERIES') }],
+  });
+  // DM-1: a payment late on the last day of the previous month in New York,
+  // which falls on the next month in UTC; its date and its month stay as booked
+  b.transaction({
+    accountId: checking,
+    date: lastOfMonth(addMonths(options.today, -1)),
+    time: timeOfDay(23, 30),
+    amount: -1_200,
+    categoryId: category('RESTAURANTS'),
+    payeeId: trattoria,
+    description: 'PAGAMENTO POS TRATTORIA DA MARIO 23:30',
   });
   b.budget(category('RESTAURANTS'), start, { amount: 30_000 });
   b.goal({ name: 'Emergency fund', targetAmount: 500_000, accountId: deposit });

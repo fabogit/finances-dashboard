@@ -60,6 +60,13 @@ const PAYEES: readonly (readonly [string, string | null])[] = [
   ['Trattoria da Mario', 'RESTAURANTS'],
   ['Pizzeria Napoli', 'RESTAURANTS'],
   ['Sushi Zen', 'RESTAURANTS'],
+  // CAT-4: eight payees whose default is Restaurants; the other five are
+  // known payees that the ledger of the demo does not use
+  ['Osteria del Borgo', 'RESTAURANTS'],
+  ['Hamburgeria Smash', 'RESTAURANTS'],
+  ['Ristorante Wok', 'RESTAURANTS'],
+  ['Trattoria Il Girasole', 'RESTAURANTS'],
+  ['Kebab Istanbul', 'RESTAURANTS'],
   ['Bar Centrale', 'BAR'],
   ['Caffè Roma', null],
   ['Eni', 'FUEL'],
@@ -67,6 +74,15 @@ const PAYEES: readonly (readonly [string, string | null])[] = [
   ['Amazon', null],
   ['Zalando', null],
 ];
+
+/** What `edge` changes in the ordinary data of `demo`. */
+export interface DemoOptions {
+  /**
+   * The goal on "Holiday fund" is archived and named "Holidays" (GOL-9),
+   * instead of being the active "Holidays <year>" that GOL-12 projects.
+   */
+  archiveHolidays?: boolean;
+}
 
 /**
  * Fills a builder with the ordinary data of `demo` for one user: the bootstrap
@@ -79,11 +95,16 @@ export function populateDemo(
   options: SeedOptions,
   random: Random,
   bootstrapOptions: BootstrapOptions = {},
+  demoOptions: DemoOptions = {},
 ): DemoRefs {
   const history = new History(options.today, options.months);
   const { start } = history;
   const bootstrap = b.bootstrapCategories(bootstrapOptions);
-  const category = categoryLookup(bootstrap.categories);
+  const bootstrapCategory = categoryLookup(bootstrap.categories);
+  // RUL-5: a category of the user's own, next to the bootstrap ones
+  const bigShopping = b.userCategory('Food', 'Big shopping', 'NEEDS');
+  const category = (key: string): string =>
+    key === 'BIG_SHOPPING' ? bigShopping : bootstrapCategory(key);
 
   // --- templates, accounts, payees -------------------------------------------
   // [TECHNICAL DEBT] The shape of `columns` and the header signature are the
@@ -198,6 +219,11 @@ export function populateDemo(
     monthly.set(accountId, (monthly.get(accountId) ?? 0) + amount);
   };
 
+  // GOL-10: the withdrawal is in June, or in the sixth month of a history
+  // that has no June
+  const june = history.months.findIndex((m) => m.getUTCMonth() === 5);
+  const withdrawalIndex =
+    june >= 0 ? june : Math.min(5, history.months.length - 1);
   history.months.forEach((month, index) => {
     const spent = new Map<string, number>();
     const on = (day: number) => history.at(month, day);
@@ -273,6 +299,21 @@ export function populateDemo(
         9_500,
         spent,
       );
+    }
+    // RUL-5: every third month, a big shop of 180.00 that rule 2 files under
+    // "Big shopping" (no random number, so the rest of the ledger stays as is)
+    const bigShop = index % 3 === 1 ? on(20) : undefined;
+    if (bigShop) {
+      b.imported({
+        accountId: card,
+        date: bigShop,
+        amount: -18_000,
+        categoryId: category('BIG_SHOPPING'),
+        payeeId: payees['Esselunga'],
+        description: 'PAGAMENTO POS ESSELUNGA MILANO',
+        importedPayee: 'ESSELUNGA MILANO',
+      });
+      spent.set(card, (spent.get(card) ?? 0) + -18_000);
     }
     const meals = random.int(2, 4);
     for (let i = 0; i < meals; i++) {
@@ -358,7 +399,7 @@ export function populateDemo(
         });
       }
     }
-    if (index === 5) {
+    if (index === withdrawalIndex) {
       const withdrawal = on(20);
       if (withdrawal) {
         b.transaction({
@@ -448,7 +489,7 @@ export function populateDemo(
       { field: 'PAYEE', operator: 'IS', payeeIds: [esselunga] },
       { field: 'AMOUNT', operator: 'LESS_THAN', amount: -15_000 },
     ],
-    actions: [{ type: 'SET_CATEGORY', categoryId: category('FOOD_OTHER') }],
+    actions: [{ type: 'SET_CATEGORY', categoryId: category('BIG_SHOPPING') }],
   });
   b.rule({
     conditionsOp: 'ALL',
@@ -532,10 +573,13 @@ export function populateDemo(
   });
   const targetDate = lastOfMonth(addMonths(options.today, 6));
   b.goal({
-    name: `Holidays ${String(targetDate.getUTCFullYear())}`,
+    name: demoOptions.archiveHolidays
+      ? 'Holidays'
+      : `Holidays ${String(targetDate.getUTCFullYear())}`,
     targetAmount: 300_000,
     targetDate,
     accountId: holidayFund,
+    status: demoOptions.archiveHolidays ? 'ARCHIVED' : 'ACTIVE',
   });
 
   return {
