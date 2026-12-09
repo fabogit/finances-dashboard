@@ -80,6 +80,10 @@ export class AllExceptionsFilter implements ExceptionFilter {
     let httpStatus: number = HttpStatus.INTERNAL_SERVER_ERROR;
     let message = 'Internal server error';
     let errorCode = 'INTERNAL_ERROR';
+    // What the log says about an unexpected error. The body of a 500 keeps
+    // the generic message: the original can name tables, constraints, SQL or
+    // the internals of a module.
+    let detail: string | undefined;
 
     // --- 1. Standard HTTP Error Handling ---
     if (exception instanceof HttpException) {
@@ -144,19 +148,22 @@ export class AllExceptionsFilter implements ExceptionFilter {
         message = 'Record not found';
         errorCode = 'DB_NOT_FOUND';
       } else {
-        message = `Database Error: ${exception.message}`;
+        detail = `Database Error: ${exception.message}`;
         errorCode = `DB_${code}`;
       }
     }
 
     // --- 3. Generic Error Handling ---
     else if (exception instanceof Error) {
-      message = exception.message;
+      detail = `${exception.name}: ${exception.message}`;
     }
 
     // Logging
     if (httpStatus >= 500) {
-      this.logger.error(`Exception: ${message}`, (exception as Error).stack);
+      this.logger.error(
+        `Exception: ${detail ?? message}`,
+        (exception as Error).stack,
+      );
     } else {
       this.logger.warn(`Exception: ${message}`);
     }

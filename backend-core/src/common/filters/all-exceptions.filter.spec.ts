@@ -226,4 +226,43 @@ describe('AllExceptionsFilter', () => {
       expect(replied().body).toMatchObject({ message: 'Duplicate entry' });
     });
   });
+
+  // A 500 is a bug: its message can name tables, constraints, SQL or the
+  // internals of a module, so it goes to the log and the body stays generic.
+  describe('an unexpected error', () => {
+    const SECRET = 'relation "Transaction" violates check "Transaction_amount"';
+
+    it.each([
+      [
+        'a Prisma error with another code',
+        prismaError('P2010', `Raw query failed: ${SECRET}`, {
+          originalCode: '23514',
+        }),
+        'DB_P2010',
+      ],
+      ['an Error', new Error(SECRET), 'INTERNAL_ERROR'],
+      [
+        'an error of the user scope',
+        Object.assign(new Error(SECRET), { name: 'MissingUserContextError' }),
+        'INTERNAL_ERROR',
+      ],
+    ])(
+      'should answer %s with a generic message and log the original',
+      (_, exception, error) => {
+        filter.catch(exception, host);
+
+        const { body, status } = replied();
+        expect(status).toBe(500);
+        expect(body).toMatchObject({
+          message: 'Internal server error',
+          error,
+        });
+        expect(JSON.stringify(body)).not.toContain('Transaction');
+        expect(Logger.prototype.error).toHaveBeenCalledWith(
+          expect.stringContaining(SECRET),
+          expect.any(String),
+        );
+      },
+    );
+  });
 });
