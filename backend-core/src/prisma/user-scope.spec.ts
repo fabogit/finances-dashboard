@@ -139,6 +139,25 @@ describe('scopeArgs', () => {
         update: { name: 'Coop 2', userId: A },
       });
     });
+
+    // Ids never change (D-127): an update may not write one, on User either,
+    // where the row would really get a new id.
+    it.each([
+      ['Payee', 'update', { where: { id: 'p1' }, data: { id: 'p2' } }],
+      ['Payee', 'updateMany', { data: { id: 'p2' } }],
+      ['Payee', 'updateManyAndReturn', { data: { id: 'p2' } }],
+      [
+        'Payee',
+        'upsert',
+        { where: { id: 'p1' }, create: {}, update: { id: 'p2' } },
+      ],
+      ['User', 'update', { where: { id: A }, data: { id: B } }],
+      ['User', 'updateMany', { data: { id: B } }],
+    ])('%s.%s refuses an id in the data', (model, operation, args) => {
+      expect(() => scopeArgs(model, operation, args, A)).toThrow(
+        UnscopedOperationError,
+      );
+    });
   });
 
   // userId in the data stops nested writes on the side that holds the foreign

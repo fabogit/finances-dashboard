@@ -91,6 +91,26 @@ function refuseNestedWrites(
 }
 
 /**
+ * Throws if an update, or the update branch of an upsert, writes an `id`. Ids
+ * never change (D-127): on `User` the row would get a new id, and a module
+ * that forgot the rule would find out from a foreign key error, if at all.
+ */
+function refuseIdChange(
+  model: string,
+  operation: string,
+  args: QueryArgs,
+): void {
+  const data = UPDATES.has(operation)
+    ? args.data
+    : operation === 'upsert'
+      ? args.update
+      : undefined;
+  if (data !== undefined && 'id' in asArgs(data)) {
+    throw new UnscopedOperationError(model, operation, 'ids never change');
+  }
+}
+
+/**
  * The arguments of a model query, scoped to `userId`, the user of the request
  * context (D-48). The extension of `PrismaService` applies it to every model
  * query, so repositories never filter by user by hand.
@@ -104,6 +124,8 @@ function refuseNestedWrites(
  *   on a composite relation writes `userId`, so from either side it could move
  *   a row to another user, which the composite foreign keys do not catch
  *   (D-130).
+ * - An `id` in the data of an update, or of the update branch of an upsert, is
+ *   refused: ids never change (D-127).
  * - A `cursor` gets `userId` too: Prisma reads the cursor's row in a subquery.
  * - `User` has no `userId`: its reads and updates are limited to the row whose
  *   id is the user, and it is never created, upserted or deleted through the
@@ -127,6 +149,7 @@ export function scopeArgs(
     operation,
     operation === 'upsert' ? [input.create, input.update] : asList(input.data),
   );
+  refuseIdChange(model, operation, input);
   return model === 'User'
     ? scopeUserArgs(operation, input, userId)
     : scopeOwnedArgs(model, operation, input, userId);
