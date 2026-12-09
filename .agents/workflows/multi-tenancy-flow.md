@@ -17,12 +17,12 @@ Every row belongs to a user, and no request may read or change another user's da
 | `findUnique`, `findUniqueOrThrow`, `findFirst`, `findFirstOrThrow`, `findMany`, `count`, `aggregate`, `groupBy` | `userId` added | — |
 | `create` | — | `userId` set |
 | `createMany`, `createManyAndReturn` | — | `userId` set on every row |
-| `update`, `updateMany`, `updateManyAndReturn` | `userId` added | `userId` set |
+| `update`, `updateMany`, `updateManyAndReturn` | `userId` added | `userId` set; an `id` refused |
 | `delete`, `deleteMany` | `userId` added | — |
-| `upsert` | `userId` added | `userId` set in `create` and in `update` |
+| `upsert` | `userId` added | `userId` set in `create` and in `update`; an `id` in `update` refused |
 | any other operation | refused | refused |
 
-   The context always wins over a `userId` passed by the caller. `findUnique` with `userId` next to the id returns `null` for another user's id, and `update` or `delete` of another user's id fail with `P2025`, which the exception filter answers with `404`.
+   The context always wins over a `userId` passed by the caller. Ids never change (D-127): an update that writes an `id` is refused (`UnscopedOperationError`). `findUnique` with `userId` next to the id returns `null` for another user's id, and `update` or `delete` of another user's id fail with `P2025`, which the exception filter answers with `404`.
 
 ```typescript
 // The extension scopes this to the current user.
@@ -48,8 +48,8 @@ await this.cls.runWith({ userId }, () => this.prisma.category.count());
 
    The seed (#90) stays outside the extension: a script with its own Prisma Client that writes `userId` explicitly on every row, kept to that user by the composite foreign keys.
 
-6. **`User` (D-NEW-USER).** `User` has no `userId`. Through the extension, reads and updates reach only the row of the user in the context (an `AND` passed by the caller is kept, not replaced), an update may not write a relation, and `create`, `createMany`, `upsert`, `delete` and `deleteMany` are refused: the seed creates users, and deleting an account, which cascades to all of its rows, comes with authentication.
-7. **Raw SQL is the exception.** Extensions do not see `$queryRaw`, `$executeRaw` or their `Unsafe` forms. Every raw query reads the user from the context and filters explicitly ([database-delegation-flow.md](database-delegation-flow.md)).
+6. **`User` (D-NEW-USER).** `User` has no `userId`. Through the extension, reads and updates reach only the row of the user in the context (an `AND` passed by the caller is kept, not replaced), an update may not write a relation or the `id`, and `create`, `createMany`, `upsert`, `delete` and `deleteMany` are refused: the seed creates users, and deleting an account, which cascades to all of its rows, comes with authentication.
+7. **Raw SQL is the exception.** The model scope does not reach `$queryRaw` or `$executeRaw`. Every raw query reads the user from the context and filters explicitly ([database-delegation-flow.md](database-delegation-flow.md)). Write it as a template, which binds its values: `$queryRawUnsafe` and `$executeRawUnsafe` take a string that a value can end up concatenated into, and `PrismaService` refuses them (`UnscopedOperationError`, D-130).
 
 ```typescript
 const userId = this.cls.get('userId');
@@ -74,7 +74,9 @@ model Category {
 }
 ```
 
-   A reference to another user's row fails exactly like a reference to a row that does not exist (`P2003`, or `P2010` with `23503` from raw SQL), and so does deleting a row that is still referenced. The exception filter answers all of them with `409`, `error: DB_FOREIGN_KEY` and a generic message that names no constraint or field, so the answer reveals nothing about other users' rows (D-NEW-4XX). It is a safety net: a module checks the references of a write first, with a `findUnique` through the extension, and answers `404` or `422` naming the field. The check matters: a unique constraint scoped by a parent is checked before the foreign key, so `monthlyBudget.create` with another user's `categoryId` and a month that user has budgeted fails with `P2002` (`409 DB_CONFLICT`) instead of `P2003`, and tells that the budget exists.
+   A reference to another user's row fails exactly like a reference to a row that does not exist (`P2003`, or `P2010` with `23503` from raw SQL), and so does deleting a row that is still referenced. The exception filter answers all of them with `409`, `error: DB_FOREIGN_KEY` and a generic message that names no constraint or field, so the answer reveals nothing about other users' rows (D-NEW-4XX). It is a safety net: a module checks the references of a write first, with a `findUnique` through the extension, and answers `404` or `422` naming the field. The check matters: a unique constraint scoped by a parent is checked before the foreign key, so `monthlyBudget.create` with another user's `categoryId` and a month that user has budgeted fails with `P2002` (`409 DB_CONFLICT`) instead of `P2003`, and tells that the budget exists. It is a known limit until those constraints carry `userId` too (#A-ISSUE): the other constraints scoped by a parent are `Transaction [accountId, bankId]` and `[accountId, importHash]`, `SavingsGoal [activeAccountId]`, `ImportTemplateCategoryMapping [templateId, bankCategory]`, `RuleConditionReference [conditionId, payeeId]` and `[conditionId, accountId]`, `RuleAction [ruleId, type]` and `Category [groupId, nameKey]`.
+
+   An unexpected error is a `500` with a generic message, `Internal server error`: the original, which can name tables, constraints or SQL, goes only to the log (D-NEW-4XX).
 
 9. **Write references as scalars, and related rows on their own (D-130).** The composite key changes how a reference is written and cleared (spike of #89, D-127; spike of #108):
 
