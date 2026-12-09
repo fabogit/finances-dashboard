@@ -249,6 +249,10 @@ describe('AllExceptionsFilter', () => {
     ])(
       'should answer %s with a generic message and log the original',
       (_, exception, error) => {
+        const logError = vi
+          .spyOn(Logger.prototype, 'error')
+          .mockImplementation(() => undefined);
+
         filter.catch(exception, host);
 
         const { body, status } = replied();
@@ -258,7 +262,7 @@ describe('AllExceptionsFilter', () => {
           error,
         });
         expect(JSON.stringify(body)).not.toContain('Transaction');
-        expect(Logger.prototype.error).toHaveBeenCalledWith(
+        expect(logError).toHaveBeenCalledWith(
           expect.stringContaining(SECRET),
           expect.any(String),
         );
