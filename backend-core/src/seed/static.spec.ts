@@ -53,32 +53,52 @@ function importProblem(file: string, specifier: string): string | null {
   return `${relative(SRC, file)} imports ${relative(SRC, target)}`;
 }
 
-/** Lines of the generator's source that break a rule; empty when it keeps them all. */
+/** The source without its comments, keeping every line break so that line numbers stay true. */
+function withoutComments(source: string): string {
+  return source
+    .replace(/\/\*[\s\S]*?\*\//g, (comment) => comment.replace(/[^\n]/g, ''))
+    .replace(/\/\/.*$/gm, '');
+}
+
+/**
+ * What a source breaks, as one text per match with its line number; empty when
+ * it keeps every rule. The patterns run over the whole source, so a call split
+ * over several lines is seen too.
+ */
 function ruleProblems(source: string): string[] {
   const rules: [RegExp, string][] = [
     [
-      /\.(?:get|set)(?:Date|Day|Month|FullYear|Hours|Minutes|Seconds)\(/,
+      /\.(?:get|set)(?:Date|Day|Month|FullYear|Year|Hours|Minutes|Seconds|Milliseconds|TimezoneOffset)\(/g,
       'a local-time Date method (use the UTC ones, DM-1)',
     ],
     [
-      /new Date\([^()]*,/,
+      /new Date\([^()]*,/g,
       'the local Date constructor with several arguments (use Date.UTC, DM-1)',
     ],
     [
-      /Math\.random|randomUUID|randomBytes|Date\.now/,
+      /new Date\(\s*['"`][^'"`]*T\d{2}:\d{2}[^'"`Z+]*['"`]\s*\)|\bDate\.parse\(/g,
+      'a date read from text, which may be taken as local time (use Date.UTC, DM-1)',
+    ],
+    [
+      /\.(?:toLocale\w*|toDateString|toTimeString)\(/g,
+      'a conversion that depends on the machine locale or time zone',
+    ],
+    [
+      /Math\.random|randomUUID|randomBytes|Date\.now/g,
       'unseeded randomness or the clock (D-132)',
     ],
     [
-      /\b(?:connect|connectOrCreate|disconnect)\s*:/,
+      /\b(?:connect|connectOrCreate|disconnect)\s*:/g,
       'a nested connect, which takes userId from the connected row (D-111)',
     ],
-    [/\.toLowerCase\(/, 'a name key not computed with toNameKey (D-110)'],
+    [/\.toLowerCase\(/g, 'a name key not computed with toNameKey (D-110)'],
   ];
+  const code = withoutComments(source);
   return rules.flatMap(([pattern, why]) =>
-    source
-      .split('\n')
-      .filter((line) => pattern.test(line.replace(/\/\/.*$/, '')))
-      .map((line) => `${why}: ${line.trim()}`),
+    [...code.matchAll(pattern)].map((match) => {
+      const line = code.slice(0, match.index).split('\n').length;
+      return `${why}, line ${String(line)}: ${match[0].replace(/\s+/g, ' ')}`;
+    }),
   );
 }
 
@@ -169,6 +189,12 @@ describe('the rules of the generator', () => {
     'const t = Date.now();',
     'user: { connect: { id } }',
     'const key = name.toLowerCase();',
+    'const key = name.toLocaleLowerCase();',
+    'const t = new Date(\n  2026,\n  10,\n);',
+    "const t = new Date('2026-11-01T00:00');",
+    "const t = Date.parse('2026-11-01');",
+    'const s = d.toLocaleDateString();',
+    'const s = d.toDateString();',
   ])('flags %s', (line) => {
     expect(ruleProblems(line)).toHaveLength(1);
   });
@@ -179,6 +205,8 @@ describe('the rules of the generator', () => {
     'date.getUTCDate()',
     'await prisma.$disconnect();',
     '// d.getDate() in a comment',
+    '/* new Date(2026, 10, 1) in a\n block comment */',
+    "const t = new Date('2026-11-01T00:00:00Z');",
   ])('does not flag %s', (line) => {
     expect(ruleProblems(line)).toEqual([]);
   });
