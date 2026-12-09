@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { Prisma, PrismaClient } from '@prisma/client';
 import { ClsService } from 'nestjs-cls';
@@ -455,6 +456,49 @@ describe('User isolation through PrismaService (E2E, database)', () => {
         ).rejects.toBeInstanceOf(UnscopedOperationError);
       });
       await expect(db.categoryGroup.count()).resolves.toBe(0);
+    });
+  });
+
+  // A row not found and a foreign key violation are expected: the filter
+  // answers them with a 4xx and logs a warning. The base client used to log
+  // each of them as an empty "Prisma Error:" too.
+  describe('the log', () => {
+    it('writes no error for a rejection the filter answers with a 4xx', async () => {
+      const othersPayee = await createPayee(db, userB, 'Coop');
+      const othersAccount = await createAccount(db, userB, 'Checking');
+      const logError = vi
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation(() => undefined);
+
+      try {
+        await as(userA, async () => {
+          expect(
+            await prismaCode(
+              prisma.payee.update({
+                where: { id: othersPayee },
+                data: { name: 'Mine' },
+              }),
+            ),
+          ).toBe('P2025');
+          expect(
+            await prismaCode(
+              prisma.transaction.create({
+                data: {
+                  userId: userA,
+                  accountId: othersAccount,
+                  kind: 'REGULAR',
+                  date: new Date('2026-11-01'),
+                  amount: -4500,
+                },
+              }),
+            ),
+          ).toBe('P2003');
+        });
+
+        expect(logError).not.toHaveBeenCalled();
+      } finally {
+        logError.mockRestore();
+      }
     });
   });
 });

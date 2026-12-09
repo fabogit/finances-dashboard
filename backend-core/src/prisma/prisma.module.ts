@@ -25,19 +25,21 @@ const PRISMA_BASE = Symbol('PrismaBaseClient');
 const logger = new Logger(PrismaService.name);
 
 /**
- * The client every query goes through, with its log listeners: an extended
- * client has no `$on`, and the listeners of the base client also see the
- * queries of the extended one.
+ * The client every query goes through, with its query log: an extended client
+ * has no `$on`, and the listeners of the base client also see the queries of
+ * the extended one.
+ *
+ * No listener for the `error` level: every error it would see is thrown to the
+ * query's caller, the exception filter logs the unexpected ones with their
+ * stack, and the expected ones (a row not found, a foreign key violation)
+ * would be logged as errors with an empty message, since the event carries no
+ * code.
  */
 function createBaseClient(databaseUrl: string): PrismaClient {
-  const client = new PrismaClient<
-    Prisma.PrismaClientOptions,
-    'query' | 'error'
-  >({
+  const client = new PrismaClient<Prisma.PrismaClientOptions, 'query'>({
     adapter: new PrismaPg({ connectionString: databaseUrl }),
     log: [
       { emit: 'event', level: 'query' },
-      { emit: 'event', level: 'error' },
       { emit: 'stdout', level: 'info' },
       { emit: 'stdout', level: 'warn' },
     ],
@@ -46,9 +48,6 @@ function createBaseClient(databaseUrl: string): PrismaClient {
     logger.debug(`Query: ${e.query}`);
     logger.debug(`Params: ${e.params}`);
     logger.debug(`Duration: ${e.duration}ms`);
-  });
-  client.$on('error', (e: Prisma.LogEvent) => {
-    logger.error(`Prisma Error: ${e.message}`);
   });
   return client;
 }
