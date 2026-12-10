@@ -277,7 +277,9 @@ jobs:
 
     services:
       postgres:
-        image: postgres:17-alpine
+        # The same minor version in docker-compose.yaml, docker-compose.test.yml and
+        # the core-e2e-tests service of ci.yaml: raise the three together.
+        image: postgres:17.12-alpine
         env:
           POSTGRES_USER: test_user
           POSTGRES_PASSWORD: test_password

@@ -2,7 +2,9 @@ services:
   # --- 1. DATABASE (Postgres) ---
   db-postgres:
     container_name: fn-postgres
-    image: postgres:17-alpine
+    # The same minor version in docker-compose.yaml, docker-compose.test.yml and
+    # the core-e2e-tests service of ci.yaml: raise the three together.
+    image: postgres:17.12-alpine
     restart: unless-stopped
     env_file:
       - .env.compose
