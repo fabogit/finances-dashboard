@@ -219,6 +219,27 @@ describe('Data model (E2E, database)', () => {
       ).toEqual([]);
     });
 
+    // A unique constraint scoped by a parent is checked before the foreign key,
+    // so with another user's parent id it would answer P2002 instead of P2003
+    // and tell that a row exists: every one starts with userId (#158, D-130).
+    // The primary keys are not here: the extension refuses an id on a write,
+    // not the schema (D-138, user-isolation.e2e-spec.ts).
+    it('has userId first in every unique constraint (#158)', async () => {
+      const uniques = await prisma.$queryRaw<{ unique: string }[]>`
+        SELECT format('%s(%s)', t.relname,
+               (SELECT string_agg(a.attname, ', ' ORDER BY k.i)
+                FROM unnest(x.indkey) WITH ORDINALITY AS k(attnum, i)
+                JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = k.attnum)) AS "unique"
+        FROM pg_index x
+        JOIN pg_class t ON t.oid = x.indrelid
+        WHERE x.indisunique AND NOT x.indisprimary
+          AND t.relnamespace = 'public'::regnamespace`;
+
+      expect(
+        uniques.map((u) => u.unique).filter((u) => !u.includes('(userId, ')),
+      ).toEqual([]);
+    });
+
     // The unique constraints of data-model.md, model by model. A plain unique
     // over nullable columns already ignores rows with NULL, which gives the
     // "where not null" of the spec and the partial uniqueness of goals (D-110).
@@ -237,27 +258,27 @@ describe('Data model (E2E, database)', () => {
         [
           'Account(userId, id)',
           'Account(userId, nameKey)',
-          'Category(groupId, nameKey)',
+          'Category(userId, groupId, nameKey)',
           'Category(userId, id)',
           'Category(userId, systemKey)',
           'CategoryGroup(userId, id)',
           'CategoryGroup(userId, nameKey)',
           'ImportTemplate(userId, id)',
           'ImportTemplate(userId, nameKey)',
-          'ImportTemplateCategoryMapping(templateId, bankCategory)',
-          'MonthlyBudget(categoryId, month)',
+          'ImportTemplateCategoryMapping(userId, templateId, bankCategory)',
+          'MonthlyBudget(userId, categoryId, month)',
           'Payee(userId, id)',
           'Payee(userId, nameKey)',
           'Rule(userId, id)',
           'Rule(userId, position)',
-          'RuleAction(ruleId, type)',
+          'RuleAction(userId, ruleId, type)',
           'RuleCondition(userId, id)',
-          'RuleConditionReference(conditionId, accountId)',
-          'RuleConditionReference(conditionId, payeeId)',
-          'SavingsGoal(activeAccountId)',
+          'RuleConditionReference(userId, conditionId, accountId)',
+          'RuleConditionReference(userId, conditionId, payeeId)',
+          'SavingsGoal(userId, activeAccountId)',
           'SavingsGoal(userId, activeNameKey)',
-          'Transaction(accountId, bankId)',
-          'Transaction(accountId, importHash)',
+          'Transaction(userId, accountId, bankId)',
+          'Transaction(userId, accountId, importHash)',
           'Transaction(userId, id)',
           'Transaction(userId, transferId)',
         ].sort(),

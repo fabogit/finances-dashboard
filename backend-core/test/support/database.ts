@@ -115,3 +115,20 @@ export async function sqlStateOf(promise: Promise<unknown>): Promise<string> {
   }
   throw new Error('Expected the database to reject the write');
 }
+
+/** The constraint a rejected write violated, as the driver adapter reports it. */
+export const violatedConstraint = async (promise: Promise<unknown>) => {
+  const error: unknown = await promise.then(
+    () => undefined,
+    (e: unknown) => e,
+  );
+  if (!(error instanceof Prisma.PrismaClientKnownRequestError)) {
+    throw new Error(`Expected a Prisma error, got ${String(error)}`);
+  }
+  const cause = (
+    error.meta?.driverAdapterError as {
+      cause?: { constraint?: { index?: string } };
+    }
+  )?.cause;
+  return { code: error.code, constraint: cause?.constraint?.index };
+};

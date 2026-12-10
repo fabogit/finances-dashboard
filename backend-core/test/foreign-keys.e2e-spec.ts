@@ -1,5 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { Prisma, PrismaClient } from '@prisma/client';
+import { PrismaClient } from '@prisma/client';
 import { ClsService } from 'nestjs-cls';
 import { AppModule } from '../src/app.module.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
@@ -14,6 +14,7 @@ import {
   createUser,
   resetDatabase,
   sqlStateOf,
+  violatedConstraint,
 } from './support/database.js';
 import { REFERENCES } from './support/references.js';
 import { OwnedDelegate, ROWS } from './support/rows.js';
@@ -392,23 +393,6 @@ interface CreateDelegate {
 
 const delegateOf = (client: unknown, model: string) =>
   (client as Record<OwnedDelegate, CreateDelegate>)[delegateName(model)];
-
-/** The constraint a rejected write violated, as the driver adapter reports it. */
-const violatedConstraint = async (promise: Promise<unknown>) => {
-  const error: unknown = await promise.then(
-    () => undefined,
-    (e: unknown) => e,
-  );
-  if (!(error instanceof Prisma.PrismaClientKnownRequestError)) {
-    throw new Error(`Expected a Prisma error, got ${String(error)}`);
-  }
-  const cause = (
-    error.meta?.driverAdapterError as {
-      cause?: { constraint?: { index?: string } };
-    }
-  )?.cause;
-  return { code: error.code, constraint: cause?.constraint?.index };
-};
 
 // The extension scopes reads, not the ids a write carries: a row written by
 // user A with the id of user B's row in a reference is rejected by the

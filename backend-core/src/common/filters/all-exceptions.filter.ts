@@ -13,6 +13,9 @@ import { STATUS_CODES } from 'node:http';
 /** SQLSTATE of a foreign key violation in PostgreSQL. */
 const FOREIGN_KEY_VIOLATION = '23503';
 
+/** SQLSTATE of a unique violation in PostgreSQL. */
+const UNIQUE_VIOLATION = '23505';
+
 /**
  * The PostgreSQL error code (SQLSTATE) behind a Prisma error, as the driver
  * adapter of Prisma 7 reports it; undefined when the error did not come from
@@ -55,10 +58,31 @@ function uniqueFieldsOf(
     if (index === `${model}_pkey`) return 'id';
     const prefix = `${model}_`;
     if (index.startsWith(prefix) && index.endsWith('_key')) {
-      return index.slice(prefix.length, -'_key'.length).split('_').join(', ');
+      return index
+        .slice(prefix.length, -'_key'.length)
+        .split('_')
+        .map((name) => fieldNamed(model, name))
+        .join(', ');
     }
   }
   return index;
+}
+
+/**
+ * The field of `model` that a piece of an index name stands for. PostgreSQL
+ * allows 63 characters in a name and Prisma cuts a longer one inside its last
+ * field, so `ImportTemplateCategoryMapping_userId_templateId_bankCategor_key`
+ * ends with `bankCategor` for `bankCategory`: the field is the only one of the
+ * model that starts with the piece. A piece that is a whole field name, or that
+ * more than one field starts with, stays as it is.
+ */
+function fieldNamed(model: string, name: string): string {
+  const fields = Prisma.dmmf.datamodel.models
+    .find((m) => m.name === model)
+    ?.fields.map((f) => f.name);
+  if (!fields || fields.includes(name)) return name;
+  const candidates = fields.filter((f) => f.startsWith(name));
+  return candidates.length === 1 ? candidates[0] : name;
 }
 
 interface ErrorResponseObject {
@@ -123,6 +147,15 @@ export class AllExceptionsFilter implements ExceptionFilter {
         message = fields
           ? `Duplicate entry for field: ${fields}`
           : 'Duplicate entry';
+        errorCode = 'DB_CONFLICT';
+      }
+
+      // P2010 from raw SQL with SQLSTATE 23505: the same unique violation,
+      // answered the same, but with no fields, since a raw query names no
+      // model and the index name is not for the client
+      else if (code === 'P2010' && sqlStateOf(exception) === UNIQUE_VIOLATION) {
+        httpStatus = HttpStatus.CONFLICT;
+        message = 'Duplicate entry';
         errorCode = 'DB_CONFLICT';
       }
 

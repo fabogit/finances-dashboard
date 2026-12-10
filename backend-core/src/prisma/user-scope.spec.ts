@@ -160,6 +160,52 @@ describe('scopeArgs', () => {
     });
   });
 
+  // The primary key is the one unique index without userId: a write that sets
+  // the id of another user's row fails on it before any foreign key, and tells
+  // that the row exists. Ids come from the database, so a write may not set one
+  // (D-138); the check is in the extension, not in the schema, and raw SQL is
+  // not covered.
+  describe('ids on a write', () => {
+    it.each([
+      ['Payee', 'create', { data: { id: B, name: 'Coop' } }],
+      ['Payee', 'createMany', { data: [{ name: 'Coop' }, { id: B }] }],
+      ['Payee', 'createMany', { data: { id: B, name: 'Coop' } }],
+      ['Payee', 'createManyAndReturn', { data: [{ id: B, name: 'Coop' }] }],
+      [
+        'Payee',
+        'upsert',
+        { where: { id: B }, create: { id: B, name: 'Coop' }, update: {} },
+      ],
+      ['Payee', 'create', { data: { id: undefined, name: 'Coop' } }],
+    ])('%s.%s refuses an id in the data', (model, operation, args) => {
+      expect(() => scopeArgs(model, operation, args, A)).toThrow(
+        UnscopedOperationError,
+      );
+    });
+
+    it('refuses it with skipDuplicates too, which would hide the collision', () => {
+      expect(() =>
+        scopeArgs(
+          'Payee',
+          'createMany',
+          { data: [{ id: B, name: 'Coop' }], skipDuplicates: true },
+          A,
+        ),
+      ).toThrow(/id/);
+    });
+
+    it('still accepts an upsert that finds the row by id and creates without one', () => {
+      expect(
+        scopeArgs(
+          'Payee',
+          'upsert',
+          { where: { id: B }, create: { name: 'Coop' }, update: {} },
+          A,
+        ),
+      ).toMatchObject({ where: { id: B, userId: A } });
+    });
+  });
+
   // userId in the data stops nested writes on the side that holds the foreign
   // key, not on the other: `category.update({ data: { monthlyBudgets: {
   // connect } } })` would rewrite the userId of the connected rows. Every

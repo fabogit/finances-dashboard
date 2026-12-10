@@ -8,7 +8,7 @@ Every row belongs to a user, and no request may read or change another user's da
 
 ## How it works
 
-1. **Every model carries `userId`.** Unique constraints and indexes include it, or are scoped by a parent that belongs to one user (an account, a category, a template, a rule): a name, a hash or a key is never unique across users.
+1. **Every model carries `userId`.** Every unique constraint and index starts with it, a constraint scoped by a parent (an account, a category, a template, a rule) included, except the primary key `id` (rule 10): `@@unique([userId, accountId, bankId])`, not `@@unique([accountId, bankId])`. A name, a hash or a key is never unique across users, and a unique constraint is checked before a foreign key: without `userId`, a write with another user's parent id would answer `P2002` instead of `P2003` when that user has a matching row, and tell that it exists (#158, D-130). Prisma names the compound `userId_accountId_bankId` in a `where`.
 2. **Request context** (`src/request-context/`). A middleware of `nestjs-cls` stores the request's user in the context of every request. Until authentication exists it is `FIXED_USER_ID` from the environment ([setup](../../documents/development/setup.md#environment-files)); afterwards a JWT guard sets it (#62, #63), and nothing else changes. If that user is not in the database, the core starts with a warning and creates nothing (D-135).
 3. **Prisma extension** (`src/prisma/`). `PrismaService` is the extended client, and the only one the application has: the unscoped client stays inside `PrismaModule` (D-129), and lint refuses an import of `PrismaClient` anywhere but `src/prisma/`, the seed (`src/seed/`) and the tests (`no-restricted-imports` in `backend-core/.oxlintrc.json`; a type import is allowed). Every model query is scoped to the user of the context, by `scopeArgs` in `user-scope.ts`. Repositories therefore **do not** add the filter by hand.
 
@@ -22,7 +22,7 @@ Every row belongs to a user, and no request may read or change another user's da
 | `upsert` | `userId` added | `userId` set in `create` and in `update`; an `id` in `update` refused |
 | any other operation | refused | refused |
 
-   The context always wins over a `userId` passed by the caller. Ids never change (D-127): an update that writes an `id` is refused (`UnscopedOperationError`). `findUnique` with `userId` next to the id returns `null` for another user's id, and `update` or `delete` of another user's id fail with `P2025`, which the exception filter answers with `404`.
+   The context always wins over a `userId` passed by the caller. Ids come from the database and never change (D-127, D-138): a write that sets an `id` (`create`, `createMany`, `createManyAndReturn`, the create branch of an `upsert`, an update) is refused (`UnscopedOperationError`). `findUnique` with `userId` next to the id returns `null` for another user's id, and `update` or `delete` of another user's id fail with `P2025`, which the exception filter answers with `404`.
 
 ```typescript
 // The extension scopes this to the current user.
@@ -74,7 +74,7 @@ model Category {
 }
 ```
 
-   A reference to another user's row fails exactly like a reference to a row that does not exist (`P2003`, or `P2010` with `23503` from raw SQL), and so does deleting a row that is still referenced. The exception filter answers all of them with `409`, `error: DB_FOREIGN_KEY` and a generic message that names no constraint or field, so the answer reveals nothing about other users' rows (D-137). It is a safety net: a module checks the references of a write first, with a `findUnique` through the extension, and answers `404` or `422` naming the field. The check matters: a unique constraint scoped by a parent is checked before the foreign key, so `monthlyBudget.create` with another user's `categoryId` and a month that user has budgeted fails with `P2002` (`409 DB_CONFLICT`) instead of `P2003`, and tells that the budget exists. It is a known limit until those constraints carry `userId` too ([#158](https://github.com/fabogit/finances-dashboard/issues/158)): the other constraints scoped by a parent are `Transaction [accountId, bankId]` and `[accountId, importHash]`, `SavingsGoal [activeAccountId]`, `ImportTemplateCategoryMapping [templateId, bankCategory]`, `RuleConditionReference [conditionId, payeeId]` and `[conditionId, accountId]`, `RuleAction [ruleId, type]` and `Category [groupId, nameKey]`.
+   A reference to another user's row fails exactly like a reference to a row that does not exist (`P2003`, or `P2010` with `23503` from raw SQL), and so does deleting a row that is still referenced. The exception filter answers all of them with `409`, `error: DB_FOREIGN_KEY` and a generic message that names no constraint or field, so the answer reveals nothing about other users' rows (D-137). It is a safety net: a module checks the references of a write first, with a `findUnique` through the extension, and answers `404` or `422` naming the field. The database answers the same with or without that check, because every unique constraint starts with `userId` (rule 1): `monthlyBudget.create` with another user's `categoryId` fails on the foreign key whether or not that user has budgeted the month, and never with `P2002` (#158).
 
    An unexpected error is a `500` with a generic message, `Internal server error`: the original, which can name tables, constraints or SQL, goes only to the log (D-137).
 
@@ -95,7 +95,7 @@ await this.prisma.$transaction([
 ]);
 ```
 
-10. **No DTO takes an `id` in the body.** Ids are generated by the database. A create or an upsert with the id of another user's row fails on the primary key (`P2002`, `409`), which would reveal that the id exists; the extension does not remove the id, so the rule holds in the DTOs, and the review of every module checks it.
+10. **No DTO takes an `id` in the body.** Ids are generated by the database. The primary key is the one unique index without `userId` (rule 1): a create with the id of another user's row would fail on it (`P2002`, `409`), or be skipped by `createMany` with `skipDuplicates`, and tell that the id exists. The extension refuses an `id` in the data of every write (D-138), so such a request is a `500`, the same for an id that exists and for a free one: a module that sends one has a bug, and no DTO should take it. The extension is the only guard: the schema does not enforce it, and **raw SQL is not covered**, so a raw `INSERT` that sets an `id` can still collide; a raw query never sets one.
 
 Every `userId` is a foreign key to the `User` table ([data model](../../documents/domain/data-model.md#user), D-58).
 
@@ -105,6 +105,7 @@ The isolation tests (D-130):
 
 - **Every model** — `test/user-isolation.e2e-spec.ts`, against the test database. It takes the models from `Prisma.ModelName` and, with user A in the context, checks that reads (by id, first, many, `count`, `aggregate`, `groupBy`), updates, deletes, `create` and `createMany` neither see nor touch user B's rows. A model added to the schema needs only a builder in `test/support/rows.ts`: the map is checked with `satisfies` (`tsc` fails without it) and against `Prisma.ModelName`, so no model escapes the test.
 - **Every reference** — `test/foreign-keys.e2e-spec.ts`: for each composite foreign key of `test/support/references.ts`, a write through `PrismaService` with the id of another user's row is rejected (`P2003` on that constraint), and the same write with the user's own row is accepted.
+- **Every unique constraint scoped by a parent** — `test/unique-scope.e2e-spec.ts`: for each, a write of the fixed user that references another user's parent answers `409 DB_FOREIGN_KEY` both when that user has a row that would collide and when not (DM-7), and a duplicate of the same user answers `409 DB_CONFLICT` naming the fields. `test/data-model.e2e-spec.ts` checks that every unique index of the database starts with `userId`, so a new constraint without it fails there. The primary key is the exception, covered by the extension: `user-isolation.e2e-spec.ts` and `unique-scope.e2e-spec.ts` check that a write that sets an `id` is refused, the same for the id of another user's row and for a free one (D-138).
 - **Every raw query** — its own test: with two users in the database, the query returns or changes only the rows of the user in the context.
 - **Every route with an `:id`** — answers `404`, never `403`, to another user's id: one end-to-end test per route, written by each module from step 3.
 

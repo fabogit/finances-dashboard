@@ -164,6 +164,27 @@ describe('AllExceptionsFilter', () => {
       expect(body.message).not.toMatch(/fkey|constraint|payee|transaction/i);
     });
 
+    // A raw INSERT that collides is a unique violation like any other: it
+    // answers 409 DB_CONFLICT, not a 500, and names no constraint or field.
+    it('should answer P2010 with 23505, from raw SQL, a 409 without naming the constraint', () => {
+      filter.catch(
+        prismaError(
+          'P2010',
+          'Raw query failed. Code: `23505`. Message: `duplicate key value violates unique constraint "Payee_pkey"`',
+          { originalCode: '23505' },
+        ),
+        host,
+      );
+
+      const { body, status } = replied();
+      expect(status).toBe(409);
+      expect(body).toMatchObject({
+        statusCode: 409,
+        error: 'DB_CONFLICT',
+        message: 'Duplicate entry',
+      });
+    });
+
     it('should leave another raw SQL error a 500', () => {
       filter.catch(
         prismaError('P2010', 'Raw query failed. Code: `42P01`.', {
@@ -184,8 +205,8 @@ describe('AllExceptionsFilter', () => {
         'Unique constraint failed on the constraint: `Payee_userId_nameKey_key`',
         { code: 'P2002', clientVersion: Prisma.prismaVersion.client, meta },
       );
-    const adapterMeta = (index: string) => ({
-      modelName: 'Payee',
+    const adapterMeta = (index: string, modelName = 'Payee') => ({
+      modelName,
       driverAdapterError: {
         name: 'DriverAdapterError',
         cause: {
@@ -209,6 +230,22 @@ describe('AllExceptionsFilter', () => {
         'payee_custom_unique',
       ],
       ['a target', { target: ['userId', 'nameKey'] }, 'userId, nameKey'],
+      [
+        'an index whose name Prisma cut to 63 characters (#158)',
+        adapterMeta(
+          'ImportTemplateCategoryMapping_userId_templateId_bankCategor_key',
+          'ImportTemplateCategoryMapping',
+        ),
+        'userId, templateId, bankCategory',
+      ],
+      [
+        'an index of three fields with a whole name',
+        adapterMeta(
+          'RuleConditionReference_userId_conditionId_accountId_key',
+          'RuleConditionReference',
+        ),
+        'userId, conditionId, accountId',
+      ],
     ])('should name the fields from %s', (_, meta, fields) => {
       filter.catch(uniqueError(meta), host);
 
