@@ -184,8 +184,8 @@ describe('AllExceptionsFilter', () => {
         'Unique constraint failed on the constraint: `Payee_userId_nameKey_key`',
         { code: 'P2002', clientVersion: Prisma.prismaVersion.client, meta },
       );
-    const adapterMeta = (index: string) => ({
-      modelName: 'Payee',
+    const adapterMeta = (index: string, modelName = 'Payee') => ({
+      modelName,
       driverAdapterError: {
         name: 'DriverAdapterError',
         cause: {
@@ -209,6 +209,22 @@ describe('AllExceptionsFilter', () => {
         'payee_custom_unique',
       ],
       ['a target', { target: ['userId', 'nameKey'] }, 'userId, nameKey'],
+      [
+        'an index whose name Prisma cut to 63 characters (#158)',
+        adapterMeta(
+          'ImportTemplateCategoryMapping_userId_templateId_bankCategor_key',
+          'ImportTemplateCategoryMapping',
+        ),
+        'userId, templateId, bankCategory',
+      ],
+      [
+        'an index of three fields with a whole name',
+        adapterMeta(
+          'RuleConditionReference_userId_conditionId_accountId_key',
+          'RuleConditionReference',
+        ),
+        'userId, conditionId, accountId',
+      ],
     ])('should name the fields from %s', (_, meta, fields) => {
       filter.catch(uniqueError(meta), host);
 

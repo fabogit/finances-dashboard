@@ -429,6 +429,86 @@ describe('validateSeedData', () => {
     expect(problems.join('\n')).toMatch(message);
   });
 
+  // A unique constraint scoped by a parent carries userId too, so that a row
+  // of one user never collides with a row of another (#158, D-130): the
+  // validator repeats each constraint with its userId, as the database has it.
+  const parentScopedUniques: [string, (x: SeedData) => void][] = [
+    [
+      '(userId, accountId, bankId)',
+      (x) => {
+        const t = x.transactions.find((r) => r.bankId !== null)!;
+        x.transactions.push({ ...t, id: 'duplicate' });
+      },
+    ],
+    [
+      '(userId, accountId, importHash)',
+      (x) => {
+        const [t, u] = x.transactions;
+        t.importHash = u.importHash = 'same-hash';
+        u.accountId = t.accountId;
+      },
+    ],
+    [
+      '(userId, groupId, nameKey)',
+      (x) => {
+        x.categories.push({ ...x.categories[0], id: 'duplicate' });
+      },
+    ],
+    [
+      '(userId, templateId, bankCategory)',
+      (x) => {
+        x.importTemplateMappings.push({
+          ...x.importTemplateMappings[0],
+          id: 'duplicate',
+        });
+      },
+    ],
+    [
+      '(userId, conditionId, payeeId)',
+      (x) => {
+        const r = x.ruleConditionReferences.find((c) => c.payeeId !== null)!;
+        x.ruleConditionReferences.push({ ...r, id: 'duplicate' });
+      },
+    ],
+    [
+      '(userId, conditionId, accountId)',
+      (x) => {
+        const r = x.ruleConditionReferences.find((c) => c.accountId !== null)!;
+        x.ruleConditionReferences.push({ ...r, id: 'duplicate' });
+      },
+    ],
+    [
+      '(userId, ruleId, type)',
+      (x) => {
+        x.ruleActions.push({ ...x.ruleActions[0], id: 'duplicate' });
+      },
+    ],
+    [
+      '(userId, categoryId, month)',
+      (x) => {
+        x.monthlyBudgets.push({ ...x.monthlyBudgets[0], id: 'duplicate' });
+      },
+    ],
+    [
+      '(userId, activeAccountId)',
+      (x) => {
+        const g = x.savingsGoals.find((r) => r.activeAccountId !== null)!;
+        x.savingsGoals.push({ ...g, id: 'duplicate', nameKey: 'other' });
+      },
+    ],
+  ];
+
+  it.each(parentScopedUniques)(
+    'names the unique %s with userId first',
+    (label, mutate) => {
+      const data = clone();
+      mutate(data);
+      expect(validateSeedData(data).join('\n')).toContain(
+        `breaks the unique ${label}`,
+      );
+    },
+  );
+
   it('throws one error that lists every problem', () => {
     const data = clone();
     data.accounts[0].nameKey = 'X';

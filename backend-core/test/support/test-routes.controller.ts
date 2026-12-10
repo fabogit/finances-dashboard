@@ -1,6 +1,17 @@
-import { Body, Controller, Get, HttpStatus, Post } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpStatus,
+  Inject,
+  NotFoundException,
+  Param,
+  Post,
+} from '@nestjs/common';
 import { ApiResponse } from '@nestjs/swagger';
 import { ClsService } from 'nestjs-cls';
+import { PrismaService } from '../../src/prisma/prisma.service.js';
+import { ROWS } from './rows.js';
 
 /**
  * Routes that exist only in the test application. The core has no domain
@@ -10,7 +21,10 @@ import { ClsService } from 'nestjs-cls';
  */
 @Controller('test')
 export class TestRoutesController {
-  constructor(private readonly cls: ClsService) {}
+  constructor(
+    private readonly cls: ClsService,
+    @Inject(PrismaService) private readonly prisma: PrismaService,
+  ) {}
 
   /** Accepts any body: the body parser rejects a bad one before the handler. */
   @Post('echo')
@@ -28,5 +42,26 @@ export class TestRoutesController {
   @Get('whoami')
   whoami(): { userId: string | undefined } {
     return { userId: this.cls.get<string | undefined>('userId') };
+  }
+
+  /**
+   * Writes one row of a model with the body as its data, through the scoped
+   * client as the user of the request, and answers the row. Lets a test see
+   * what an HTTP client gets back when the database rejects the write
+   * (unique-scope, #158). Any error goes to the exception filter as it comes.
+   */
+  @Post('rows/:model')
+  createRow(
+    @Param('model') model: string,
+    @Body() data: unknown,
+  ): Promise<unknown> {
+    if (!Object.hasOwn(ROWS, model)) throw new NotFoundException();
+    const delegate = (
+      this.prisma as unknown as Record<
+        string,
+        { create(args: { data: unknown }): Promise<unknown> }
+      >
+    )[model];
+    return delegate.create({ data });
   }
 }
