@@ -10,7 +10,7 @@ Every row belongs to a user, and no request may read or change another user's da
 
 1. **Every model carries `userId`.** Unique constraints and indexes include it, or are scoped by a parent that belongs to one user (an account, a category, a template, a rule): a name, a hash or a key is never unique across users.
 2. **Request context** (`src/request-context/`). A middleware of `nestjs-cls` stores the request's user in the context of every request. Until authentication exists it is `FIXED_USER_ID` from the environment ([setup](../../documents/development/setup.md#environment-files)); afterwards a JWT guard sets it (#62, #63), and nothing else changes. If that user is not in the database, the core starts with a warning and creates nothing (D-135).
-3. **Prisma extension** (`src/prisma/`). `PrismaService` is the extended client, and the only one the application has: the unscoped client stays inside `PrismaModule` (D-129). Every model query is scoped to the user of the context, by `scopeArgs` in `user-scope.ts`. Repositories therefore **do not** add the filter by hand.
+3. **Prisma extension** (`src/prisma/`). `PrismaService` is the extended client, and the only one the application has: the unscoped client stays inside `PrismaModule` (D-129), and lint refuses an import of `PrismaClient` anywhere but `src/prisma/`, the seed (`src/seed/`) and the tests (`no-restricted-imports` in `backend-core/.oxlintrc.json`; a type import is allowed). Every model query is scoped to the user of the context, by `scopeArgs` in `user-scope.ts`. Repositories therefore **do not** add the filter by hand.
 
 | Operation | `where` | `data` |
 | --- | --- | --- |
