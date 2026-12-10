@@ -228,7 +228,8 @@ export function validateSeedData(data: SeedData): string[] {
     r.userId,
     r.nameKey,
   ]);
-  unique('Category', '(groupId, nameKey)', data.categories, (r) => [
+  unique('Category', '(userId, groupId, nameKey)', data.categories, (r) => [
+    r.userId,
     r.groupId,
     r.nameKey,
   ]);
@@ -250,9 +251,9 @@ export function validateSeedData(data: SeedData): string[] {
   ]);
   unique(
     'ImportTemplateCategoryMapping',
-    '(templateId, bankCategory)',
+    '(userId, templateId, bankCategory)',
     data.importTemplateMappings,
-    (r) => [r.templateId, r.bankCategory],
+    (r) => [r.userId, r.templateId, r.bankCategory],
   );
   unique('Rule', '(userId, position)', data.rules, (r) => [
     r.userId,
@@ -260,39 +261,47 @@ export function validateSeedData(data: SeedData): string[] {
   ]);
   unique(
     'RuleConditionReference',
-    '(conditionId, payeeId)',
+    '(userId, conditionId, payeeId)',
     data.ruleConditionReferences,
-    (r) => [r.conditionId, r.payeeId],
+    (r) => [r.userId, r.conditionId, r.payeeId],
   );
   unique(
     'RuleConditionReference',
-    '(conditionId, accountId)',
+    '(userId, conditionId, accountId)',
     data.ruleConditionReferences,
-    (r) => [r.conditionId, r.accountId],
+    (r) => [r.userId, r.conditionId, r.accountId],
   );
-  unique('RuleAction', '(ruleId, type)', data.ruleActions, (r) => [
+  unique('RuleAction', '(userId, ruleId, type)', data.ruleActions, (r) => [
+    r.userId,
     r.ruleId,
     r.type,
   ]);
-  unique('MonthlyBudget', '(categoryId, month)', data.monthlyBudgets, (r) => [
-    r.categoryId,
-    r.month.toISOString(),
-  ]);
-  unique('SavingsGoal', '(activeAccountId)', data.savingsGoals, (r) => [
+  unique(
+    'MonthlyBudget',
+    '(userId, categoryId, month)',
+    data.monthlyBudgets,
+    (r) => [r.userId, r.categoryId, r.month.toISOString()],
+  );
+  unique('SavingsGoal', '(userId, activeAccountId)', data.savingsGoals, (r) => [
+    r.userId,
     r.activeAccountId,
   ]);
   unique('SavingsGoal', '(userId, activeNameKey)', data.savingsGoals, (r) => [
     r.userId,
     r.activeNameKey,
   ]);
-  unique('Transaction', '(accountId, bankId)', data.transactions, (r) => [
-    r.accountId,
-    r.bankId,
-  ]);
-  unique('Transaction', '(accountId, importHash)', data.transactions, (r) => [
-    r.accountId,
-    r.importHash,
-  ]);
+  unique(
+    'Transaction',
+    '(userId, accountId, bankId)',
+    data.transactions,
+    (r) => [r.userId, r.accountId, r.bankId],
+  );
+  unique(
+    'Transaction',
+    '(userId, accountId, importHash)',
+    data.transactions,
+    (r) => [r.userId, r.accountId, r.importHash],
+  );
   unique('Transaction', '(userId, transferId)', data.transactions, (r) => [
     r.userId,
     r.transferId,
