@@ -1,5 +1,5 @@
 import { Server } from 'http';
-import { INestApplication } from '@nestjs/common';
+import { INestApplication, Logger } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { PrismaClient } from '@prisma/client';
 import { ClsService } from 'nestjs-cls';
@@ -140,6 +140,10 @@ describe('Unique constraints scoped by a parent (E2E, database)', () => {
     userB = await createUser(db);
   });
 
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   afterAll(async () => {
     await resetDatabase(db);
     await db.$disconnect();
@@ -152,6 +156,8 @@ describe('Unique constraints scoped by a parent (E2E, database)', () => {
   // module that sent an id, a bug: the answer is a generic 500.
   describe.each(Object.keys(ROWS) as OwnedDelegate[])('%s id', (model) => {
     it('answers the same for the id of another user row and for a free id', async () => {
+      // The filter logs each refusal as an error: expected here.
+      vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
       const othersRow = await delegateOf(db, model).create({
         data: await ROWS[model](db, userB),
       });
