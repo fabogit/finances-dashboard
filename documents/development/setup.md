@@ -48,7 +48,7 @@ pnpm prisma generate
 From `backend-core/`:
 
 ```bash
-pnpm run docker:up      # docker-compose --env-file ../.env.compose up --build
+pnpm run docker:up      # docker compose --env-file ../.env.compose up --build
 pnpm run docker:down
 ```
 

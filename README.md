@@ -24,7 +24,7 @@ cd backend-core
 pnpm run docker:up
 ```
 
-_Note: Make sure you have `pnpm` installed, or use `docker-compose --env-file .env.compose up --build` from the repository root_
+_Note: Make sure you have `pnpm` installed, or use `docker compose --env-file .env.compose up --build` from the repository root_
 
 ---
 
