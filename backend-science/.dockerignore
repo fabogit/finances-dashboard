@@ -1,6 +1,13 @@
-.venv
-.direnv
-.envrc
+# Allowlist: the image gets only what fn-science needs to install the locked
+# dependencies and start (package = false, so no README). Everything else stays
+# out: environment files, tests, tool configurations and local environments.
+# A new file the start needs is added below.
+*
+!pyproject.toml
+!uv.lock
+!.python-version
+!src/
+
+# Never an environment file or a bytecode cache, even inside an allowed folder
+**/.env*
 **/__pycache__
-.pytest_cache
-.ruff_cache
