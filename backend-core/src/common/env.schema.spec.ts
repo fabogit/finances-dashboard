@@ -12,7 +12,10 @@ import {
 const parse = (config: Record<string, unknown>): Env => envSchema.parse(config);
 
 describe('envSchema', () => {
-  const base = { DATABASE_URL: 'postgresql://user:pw@localhost:5432/db' };
+  const base = {
+    DATABASE_URL: 'postgresql://user:pw@localhost:5432/db',
+    FIXED_USER_ID: '6f1c2d3e-4b5a-4c7d-8e9f-0a1b2c3d4e5f',
+  };
 
   it('should apply the defaults of every optional variable', () => {
     expect(parse(base)).toEqual({
@@ -75,12 +78,25 @@ describe('envSchema', () => {
     ['SCIENCE_RETRY_COUNT', '-1'],
     ['SCIENCE_RETRY_COUNT', '1.5'],
     ['SCIENCE_RETRY_COUNT', '11'],
+    ['FIXED_USER_ID', 'demo_user'],
+    ['FIXED_USER_ID', '6f1c2d3e-4b5a-4c7d-8e9f'],
+    ['FIXED_USER_ID', ' '],
   ])('should reject %s=%s', (key, value) => {
     expect(() => parse({ ...base, [key]: value })).toThrow(key);
   });
 
   it('should reject a missing DATABASE_URL', () => {
-    expect(() => parse({})).toThrow('DATABASE_URL');
+    expect(() => parse({ FIXED_USER_ID: base.FIXED_USER_ID })).toThrow(
+      'DATABASE_URL',
+    );
+  });
+
+  // Requests run as this user until authentication exists (D-48); it has no
+  // default, so a core started without it stops instead of running as nobody.
+  it('should reject a missing FIXED_USER_ID', () => {
+    expect(() => parse({ DATABASE_URL: base.DATABASE_URL })).toThrow(
+      'FIXED_USER_ID',
+    );
   });
 
   describe('an empty value counts as unset (D-124)', () => {
@@ -101,7 +117,15 @@ describe('envSchema', () => {
     });
 
     it('should reject an empty DATABASE_URL as a missing one', () => {
-      expect(() => parse({ DATABASE_URL: '' })).toThrow('DATABASE_URL');
+      expect(() => parse({ ...base, DATABASE_URL: '' })).toThrow(
+        'DATABASE_URL',
+      );
+    });
+
+    it('should reject an empty FIXED_USER_ID as a missing one', () => {
+      expect(() => parse({ ...base, FIXED_USER_ID: '' })).toThrow(
+        'FIXED_USER_ID',
+      );
     });
   });
 
@@ -115,6 +139,7 @@ describe('envSchema', () => {
       const paths = result.error?.issues.map((issue) => issue.path.join('.'));
       expect(paths?.toSorted()).toEqual([
         'DATABASE_URL',
+        'FIXED_USER_ID',
         'PORT',
         'SCIENCE_RETRY_COUNT',
       ]);
@@ -124,6 +149,7 @@ describe('envSchema', () => {
 
 describe('envSchema in ConfigModule', () => {
   const databaseUrl = 'postgresql://user:pw@localhost:5432/db';
+  const fixedUserId = '6f1c2d3e-4b5a-4c7d-8e9f-0a1b2c3d4e5f';
 
   const load = async () => {
     const module = await Test.createTestingModule({
@@ -143,6 +169,7 @@ describe('envSchema in ConfigModule', () => {
 
   it('should give the default to an empty variable', async () => {
     vi.stubEnv('DATABASE_URL', databaseUrl);
+    vi.stubEnv('FIXED_USER_ID', fixedUserId);
     vi.stubEnv('PORT', '');
 
     const config = await load();
@@ -150,8 +177,18 @@ describe('envSchema in ConfigModule', () => {
     expect(config.get('PORT', { infer: true })).toBe(3000);
   });
 
+  it('should give FIXED_USER_ID as it is set', async () => {
+    vi.stubEnv('DATABASE_URL', databaseUrl);
+    vi.stubEnv('FIXED_USER_ID', fixedUserId);
+
+    const config = await load();
+
+    expect(config.get('FIXED_USER_ID', { infer: true })).toBe(fixedUserId);
+  });
+
   it('should give a number its type', async () => {
     vi.stubEnv('DATABASE_URL', databaseUrl);
+    vi.stubEnv('FIXED_USER_ID', fixedUserId);
     vi.stubEnv('SCIENCE_TIMEOUT_MS', '2500');
 
     const config = await load();
@@ -161,6 +198,7 @@ describe('envSchema in ConfigModule', () => {
 
   it('should fail at startup with one line per invalid variable', async () => {
     vi.stubEnv('DATABASE_URL', '');
+    vi.stubEnv('FIXED_USER_ID', 'demo_user');
     vi.stubEnv('PORT', '0');
     vi.stubEnv('SCIENCE_RETRY_COUNT', '11');
 
@@ -170,6 +208,7 @@ describe('envSchema in ConfigModule', () => {
     const lines = [first.replace('Config validation error: ', ''), ...rest];
     expect(lines.map((line) => line.split(':')[0]).toSorted()).toEqual([
       'DATABASE_URL',
+      'FIXED_USER_ID',
       'PORT',
       'SCIENCE_RETRY_COUNT',
     ]);

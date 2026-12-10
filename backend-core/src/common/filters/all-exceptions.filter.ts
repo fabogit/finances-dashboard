@@ -10,6 +10,57 @@ import { HttpAdapterHost } from '@nestjs/core';
 import { Prisma } from '@prisma/client';
 import { STATUS_CODES } from 'node:http';
 
+/** SQLSTATE of a foreign key violation in PostgreSQL. */
+const FOREIGN_KEY_VIOLATION = '23503';
+
+/**
+ * The PostgreSQL error code (SQLSTATE) behind a Prisma error, as the driver
+ * adapter of Prisma 7 reports it; undefined when the error did not come from
+ * the database.
+ */
+function sqlStateOf(
+  exception: Prisma.PrismaClientKnownRequestError,
+): string | undefined {
+  const adapterError = exception.meta?.driverAdapterError as
+    | { cause?: { originalCode?: unknown } }
+    | undefined;
+  const code = adapterError?.cause?.originalCode;
+  return typeof code === 'string' ? code : undefined;
+}
+
+/**
+ * The fields of the unique constraint behind a P2002. Prisma 7 with the
+ * PostgreSQL driver adapter puts no `target` in the meta, only the name of
+ * the index; Prisma names it `{Model}_{field}_{field}_key`, or `{Model}_pkey`
+ * for the primary key, and field names have no underscore. An index named
+ * otherwise is given as it is.
+ */
+function uniqueFieldsOf(
+  exception: Prisma.PrismaClientKnownRequestError,
+): string | undefined {
+  const target = exception.meta?.target;
+  if (Array.isArray(target)) return target.join(', ');
+  if (typeof target === 'string') return target;
+
+  const adapterError = exception.meta?.driverAdapterError as
+    | { cause?: { constraint?: { index?: unknown; fields?: unknown } } }
+    | undefined;
+  const constraint = adapterError?.cause?.constraint;
+  if (Array.isArray(constraint?.fields)) return constraint.fields.join(', ');
+  const index = constraint?.index;
+  if (typeof index !== 'string') return undefined;
+
+  const model = exception.meta?.modelName;
+  if (typeof model === 'string') {
+    if (index === `${model}_pkey`) return 'id';
+    const prefix = `${model}_`;
+    if (index.startsWith(prefix) && index.endsWith('_key')) {
+      return index.slice(prefix.length, -'_key'.length).split('_').join(', ');
+    }
+  }
+  return index;
+}
+
 interface ErrorResponseObject {
   statusCode: number;
   message: string | string[];
@@ -29,6 +80,10 @@ export class AllExceptionsFilter implements ExceptionFilter {
     let httpStatus: number = HttpStatus.INTERNAL_SERVER_ERROR;
     let message = 'Internal server error';
     let errorCode = 'INTERNAL_ERROR';
+    // What the log says about an unexpected error. The body of a 500 keeps
+    // the generic message: the original can name tables, constraints, SQL or
+    // the internals of a module.
+    let detail: string | undefined;
 
     // --- 1. Standard HTTP Error Handling ---
     if (exception instanceof HttpException) {
@@ -64,13 +119,27 @@ export class AllExceptionsFilter implements ExceptionFilter {
       if (code === 'P2002') {
         httpStatus = HttpStatus.CONFLICT;
 
-        const target = exception.meta?.target;
-        const targetString = Array.isArray(target)
-          ? target.join(', ')
-          : JSON.stringify(target);
-
-        message = `Duplicate entry for field: ${targetString}`;
+        const fields = uniqueFieldsOf(exception);
+        message = fields
+          ? `Duplicate entry for field: ${fields}`
+          : 'Duplicate entry';
         errorCode = 'DB_CONFLICT';
+      }
+
+      // P2003, or P2010 from raw SQL: a foreign key rejected the write. A
+      // reference to another user's row fails exactly like a reference to a
+      // row that does not exist (D-111), and deleting a row still referenced
+      // fails the same way; the message names neither the constraint nor the
+      // field, so it reveals nothing about other users' rows. The modules
+      // check references before writing: this is the safety net (D-48).
+      else if (
+        code === 'P2003' ||
+        (code === 'P2010' && sqlStateOf(exception) === FOREIGN_KEY_VIOLATION)
+      ) {
+        httpStatus = HttpStatus.CONFLICT;
+        message =
+          'The request references a record that does not exist, or the record is still referenced';
+        errorCode = 'DB_FOREIGN_KEY';
       }
 
       // P2025: Record not found
@@ -79,19 +148,22 @@ export class AllExceptionsFilter implements ExceptionFilter {
         message = 'Record not found';
         errorCode = 'DB_NOT_FOUND';
       } else {
-        message = `Database Error: ${exception.message}`;
+        detail = `Database Error: ${exception.message}`;
         errorCode = `DB_${code}`;
       }
     }
 
     // --- 3. Generic Error Handling ---
     else if (exception instanceof Error) {
-      message = exception.message;
+      detail = `${exception.name}: ${exception.message}`;
     }
 
     // Logging
     if (httpStatus >= 500) {
-      this.logger.error(`Exception: ${message}`, (exception as Error).stack);
+      this.logger.error(
+        `Exception: ${detail ?? message}`,
+        (exception as Error).stack,
+      );
     } else {
       this.logger.warn(`Exception: ${message}`);
     }

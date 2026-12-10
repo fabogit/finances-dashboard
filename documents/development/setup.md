@@ -25,7 +25,15 @@ cp backend-core/.env.local_example backend-core/.env.local
 cp backend-core/.env.test_example backend-core/.env.test
 ```
 
-The core validates its environment at startup. A variable left empty (`PORT=`) counts as unset and takes its default; `DATABASE_URL` has none, so leaving it empty or out stops the core. A wrong value (`PORT=0`) stops it too, with one line per variable (`PORT: Too small: expected number to be >=1`). The schema, with every default and range, is `backend-core/src/common/env.schema.ts` ([D-124](../decisions.md)).
+The core validates its environment at startup. A variable left empty (`PORT=`) counts as unset and takes its default; `DATABASE_URL` and `FIXED_USER_ID` have none, so leaving either empty or out stops the core. A wrong value (`PORT=0`) stops it too, with one line per variable (`PORT: Too small: expected number to be >=1`). The schema, with every default and range, is `backend-core/src/common/env.schema.ts` ([D-124](../decisions.md)).
+
+### The fixed user
+
+Until authentication exists (#62, #63), every request runs as one user, whose id is `FIXED_USER_ID` (D-48, D-135): the request context holds it, and the Prisma extension scopes every query to it ([architecture § Multi-tenancy](../architecture/overview.md#multi-tenancy)).
+
+- It is required in each of the three files, and must be a UUID (`FIXED_USER_ID: Invalid UUID` otherwise). The examples carry one; CI sets its own in the `core-e2e-tests` job.
+- The seed creates the user with that id, reading the same variable ([seed § The user](seed.md#the-user), D-133). The end-to-end tests create their own users.
+- If the user is not in the database, the core starts anyway and logs a warning, `FIXED_USER_ID <id> is not in the database: create it with the seed`; it creates nothing. Until the seed runs, every list is empty and every create fails with `409`. With Docker, a fresh database is in that state until the seed service runs.
 
 ## Install
 

@@ -246,6 +246,8 @@ jobs:
           HOST: 0.0.0.0
           SCIENCE_SERVICE_URL: "http://localhost:8000"
           CORS_ORIGIN: "*"
+          # The user requests run as until authentication exists (D-48); required.
+          FIXED_USER_ID: "3f2b8c1a-6d4e-4b7a-9c05-1e8f7a2d5b90"
 
   # --- JOB 6: CLIENT QUALITY (Lint, Format, Tests, Build) ---
   # Not a required check of the main ruleset.

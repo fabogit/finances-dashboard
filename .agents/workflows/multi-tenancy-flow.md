@@ -1,20 +1,28 @@
 ---
-description: Per-user data isolation (userId, request context, Prisma extension, raw SQL) — what holds today and what is being built.
+description: Per-user data isolation (userId, request context, Prisma extension, raw SQL, composite references) — how it works and the tests every model, raw query and route adds.
 ---
 
 # Multi-tenancy and data isolation
 
-Every row belongs to a user, and no request may read or change another user's data. The decisions: [ADR-0001](../../documents/adr/0001-userid-on-all-models.md) (`userId` on every model), D-18 (applied in Schema v2), D-48 (isolation enforced before authentication). Overview: [architecture § Multi-tenancy](../../documents/architecture/overview.md#multi-tenancy).
+Every row belongs to a user, and no request may read or change another user's data. The decisions: [ADR-0001](../../documents/adr/0001-userid-on-all-models.md) (`userId` on every model), D-18 (applied in Schema v2), D-48 (isolation enforced before authentication), D-111 (composite references), D-128 (no user, no query), D-129 (system actions), D-130 (isolation tests and nested writes), D-135 (the fixed user), D-136 (`User`), D-137 (error answers). Overview: [architecture § Multi-tenancy](../../documents/architecture/overview.md#multi-tenancy).
 
-## Today (v1)
+## How it works
 
-What v1 has is described in [architecture § Multi-tenancy](../../documents/architecture/overview.md#multi-tenancy) (the "v1 difference"). The consequence for code: there is no request context and no Prisma extension yet, so do not write code that assumes either exists.
+1. **Every model carries `userId`.** Unique constraints and indexes include it, or are scoped by a parent that belongs to one user (an account, a category, a template, a rule): a name, a hash or a key is never unique across users.
+2. **Request context** (`src/request-context/`). A middleware of `nestjs-cls` stores the request's user in the context of every request. Until authentication exists it is `FIXED_USER_ID` from the environment ([setup](../../documents/development/setup.md#environment-files)); afterwards a JWT guard sets it (#62, #63), and nothing else changes. If that user is not in the database, the core starts with a warning and creates nothing (D-135).
+3. **Prisma extension** (`src/prisma/`). `PrismaService` is the extended client, and the only one the application has: the unscoped client stays inside `PrismaModule` (D-129), and lint refuses an import of `PrismaClient` anywhere but `src/prisma/`, the seed (`src/seed/`) and the tests (`no-restricted-imports` in `backend-core/.oxlintrc.json`; a type import is allowed). Every model query is scoped to the user of the context, by `scopeArgs` in `user-scope.ts`. Repositories therefore **do not** add the filter by hand.
 
-## Being built (M2, D-48)
+| Operation | `where` | `data` |
+| --- | --- | --- |
+| `findUnique`, `findUniqueOrThrow`, `findFirst`, `findFirstOrThrow`, `findMany`, `count`, `aggregate`, `groupBy` | `userId` added | — |
+| `create` | — | `userId` set |
+| `createMany`, `createManyAndReturn` | — | `userId` set on every row |
+| `update`, `updateMany`, `updateManyAndReturn` | `userId` added | `userId` set; an `id` refused |
+| `delete`, `deleteMany` | `userId` added | — |
+| `upsert` | `userId` added | `userId` set in `create` and in `update`; an `id` in `update` refused |
+| any other operation | refused | refused |
 
-1. **Every model carries `userId`.** Unique constraints and indexes include it: a name, a hash or a key is unique per user (or per account), never globally.
-2. **Request context.** A middleware stores the request's user in `nestjs-cls`. Until authentication exists it is a fixed user from configuration; afterwards a JWT guard sets it (#62, #63), and nothing else changes.
-3. **Prisma extension.** It adds `where: { userId }` to every query and sets `userId` on every create. Repositories using the Prisma Client API therefore **do not** add the filter by hand.
+   The context always wins over a `userId` passed by the caller. Ids never change (D-127): an update that writes an `id` is refused (`UnscopedOperationError`). `findUnique` with `userId` next to the id returns `null` for another user's id, and `update` or `delete` of another user's id fail with `P2025`, which the exception filter answers with `404`.
 
 ```typescript
 // The extension scopes this to the current user.
@@ -25,16 +33,32 @@ const userId = this.cls.get('userId');
 const scoped = await this.prisma.account.findMany({ where: { userId } });
 ```
 
-4. **Raw SQL is the exception.** Extensions do not see `$queryRaw` or `$executeRaw`. Every raw query reads the user from the context and filters explicitly.
+4. **No user, no query (D-128).** A query with no user in the context throws `MissingUserContextError` before it reaches the database. Every HTTP request has the fixed user, so an empty context means code outside a request that forgot to open one.
+5. **System actions (D-129).** Inside the application, an action that runs outside a request, such as the bootstrap of a new user's categories, opens a context for the user it writes for and goes through the extension. **Await inside the callback:** a `PrismaPromise` starts at its `await`, so a promise returned unawaited runs after the context has closed, and throws.
 
 ```typescript
-const userId = this.cls.get<string>('userId');
+// Right: the query runs inside the context.
+await this.cls.runWith({ userId }, async () => await this.bootstrapCategories());
+
+// Wrong: the promise starts after runWith returns, with no user.
+await this.cls.runWith({ userId }, () => this.prisma.category.count());
+```
+
+   Never keep a query's promise to await it later, in another request or a job: it runs as the user of the context where it is awaited.
+
+   The seed (#90, D-131) stays outside the extension: a script with its own Prisma Client that writes `userId` explicitly on every row, kept to that user by the composite foreign keys.
+
+6. **`User` (D-136).** `User` has no `userId`. Through the extension, reads and updates reach only the row of the user in the context (an `AND` passed by the caller is kept, not replaced), an update may not write a relation or the `id`, and `create`, `createMany`, `upsert`, `delete` and `deleteMany` are refused: the seed creates users, and deleting an account, which cascades to all of its rows, comes with authentication.
+7. **Raw SQL is the exception.** The model scope does not reach `$queryRaw` or `$executeRaw`. Every raw query reads the user from the context and filters explicitly ([database-delegation-flow.md](database-delegation-flow.md)). Write it as a template, which binds its values: `$queryRawUnsafe` and `$executeRawUnsafe` take a string that a value can end up concatenated into, and `PrismaService` refuses them (`UnscopedOperationError`, D-130).
+
+```typescript
+const userId = this.cls.get('userId');
 const rows = await this.prisma.$queryRaw<Row[]>`
-  SELECT "id", "name" FROM "Account" WHERE "userId" = ${userId}
+  SELECT "id", "name" FROM "Account" WHERE "userId" = ${userId}::uuid
 `;
 ```
 
-5. **References carry the owner (D-111).** The extension filters reads, not foreign keys: without more, user A could save a transaction with user B's `categoryId`, and B could then no longer delete that category. Every foreign key between models is therefore composite, `(userId, xId) → X(userId, id)`, with `@@unique([userId, id])` on the referenced model ([data model § Conventions](../../documents/domain/data-model.md#conventions)). The database rejects a reference to another user's row from any path: the Prisma Client, raw SQL, the seed, bulk endpoints.
+8. **References carry the owner (D-111).** The extension scopes rows, not the ids a write carries: without more, user A could save a transaction with user B's `categoryId`, and B could then no longer delete that category. Every foreign key between models is therefore composite, `(userId, xId) → X(userId, id)`, with `@@unique([userId, id])` on the referenced model ([data model § Conventions](../../documents/domain/data-model.md#conventions)). The database rejects a reference to another user's row from any path: the Prisma Client, raw SQL, the seed, bulk endpoints.
 
 ```prisma
 model Transaction {
@@ -50,10 +74,15 @@ model Category {
 }
 ```
 
-   The composite key changes how a reference is written and cleared, and the Prisma Client does not warn (spike of #89, D-127):
+   A reference to another user's row fails exactly like a reference to a row that does not exist (`P2003`, or `P2010` with `23503` from raw SQL), and so does deleting a row that is still referenced. The exception filter answers all of them with `409`, `error: DB_FOREIGN_KEY` and a generic message that names no constraint or field, so the answer reveals nothing about other users' rows (D-137). It is a safety net: a module checks the references of a write first, with a `findUnique` through the extension, and answers `404` or `422` naming the field. The check matters: a unique constraint scoped by a parent is checked before the foreign key, so `monthlyBudget.create` with another user's `categoryId` and a month that user has budgeted fails with `P2002` (`409 DB_CONFLICT`) instead of `P2003`, and tells that the budget exists. It is a known limit until those constraints carry `userId` too ([#158](https://github.com/fabogit/finances-dashboard/issues/158)): the other constraints scoped by a parent are `Transaction [accountId, bankId]` and `[accountId, importHash]`, `SavingsGoal [activeAccountId]`, `ImportTemplateCategoryMapping [templateId, bankCategory]`, `RuleConditionReference [conditionId, payeeId]` and `[conditionId, accountId]`, `RuleAction [ruleId, type]` and `Category [groupId, nameKey]`.
 
-   - **Write the ids as scalars**, `{ userId, categoryId }`, never with a nested `connect`. A `connect` on a composite relation writes `userId` from the connected row: `user: { connect: { id: A } }` with `defaultImportTemplate: { connect: { id: <B's template> } }` creates an account owned by B, with no error.
-   - **Clear a reference with `xId: null`**, never with `disconnect: true`, which also sets `userId` to `null` and fails.
+   An unexpected error is a `500` with a generic message, `Internal server error`: the original, which can name tables, constraints or SQL, goes only to the log (D-137).
+
+9. **Write references as scalars, and related rows on their own (D-130).** The composite key changes how a reference is written and cleared (spike of #89, D-127; spike of #108):
+
+   - **Write the ids as scalars**, `{ categoryId }`, never with a nested `connect`, `create`, `connectOrCreate` or `upsert`. A nested `connect` on a composite relation writes `userId` from the connected row: through an update, `payee.update({ where: { id }, data: { defaultCategory: { connect: { id: <B's category> } } } })` would move A's payee to B with no error. **The composite foreign keys do not catch it** when the row has no other composite reference, and the other side of a relation is no safer: `category.update({ where: { id }, data: { monthlyBudgets: { connect: [{ id: <B's budget> }] } } })` rewrites the `userId` of B's budget. The extension refuses every relation field in the `data` of a create, an update or an upsert, on either side of the relation (`UnscopedOperationError`).
+   - **Write related rows on their own**, in one `$transaction`: a rule, then its conditions and actions with the rule's id; never nested in the parent's `data`.
+   - **Clear a reference with `xId: null`**, never with `disconnect: true`.
    - **No `onDelete: SetNull`** on a composite key: it sets `userId` to `null` too and the deletion fails. A reference cleared when its target is deleted restricts the deletion, and the flow clears it and deletes in one database transaction:
 
 ```typescript
@@ -66,17 +95,18 @@ await this.prisma.$transaction([
 ]);
 ```
 
-6. **One isolation test per foreign key (#108).** For every reference (category, payee, account, transfer counterpart, import template, goal account), an end-to-end test writes with the id of another user's row and expects a 4xx.
+10. **No DTO takes an `id` in the body.** Ids are generated by the database. A create or an upsert with the id of another user's row fails on the primary key (`P2002`, `409`), which would reveal that the id exists; the extension does not remove the id, so the rule holds in the DTOs, and the review of every module checks it.
 
-Every `userId` is a foreign key to the `User` table ([data model](../../documents/domain/data-model.md#user), D-58). The seed creates the fixed user, and can create a second one so that tests catch leaks.
+Every `userId` is a foreign key to the `User` table ([data model](../../documents/domain/data-model.md#user), D-58).
 
-## Not decided yet
+## Tests
 
-D-48 fixes the mechanism above, not these details. The issue that builds it (M2) settles them with the maintainer; until then, do not pick one silently.
+The isolation tests (D-130):
 
-- **An empty context** (no user): reject the request or query, or run without a user? The pre-v2 version of this workflow let system jobs run without raising.
-- **System actions** (seed, bootstrap of a new user's categories): run inside an explicit context for the user they write for (for example `this.cls.runWith({ userId }, …)`), or bypass the extension?
-- **Isolation tests beyond the foreign keys:** which tests every model and every raw query must have (for example: with user A in the context, user B's rows are invisible to reads and untouched by updates and deletes). The test per foreign key is decided (D-111, point 6 above).
+- **Every model** — `test/user-isolation.e2e-spec.ts`, against the test database. It takes the models from `Prisma.ModelName` and, with user A in the context, checks that reads (by id, first, many, `count`, `aggregate`, `groupBy`), updates, deletes, `create` and `createMany` neither see nor touch user B's rows. A model added to the schema needs only a builder in `test/support/rows.ts`: the map is checked with `satisfies` (`tsc` fails without it) and against `Prisma.ModelName`, so no model escapes the test.
+- **Every reference** — `test/foreign-keys.e2e-spec.ts`: for each composite foreign key of `test/support/references.ts`, a write through `PrismaService` with the id of another user's row is rejected (`P2003` on that constraint), and the same write with the user's own row is accepted.
+- **Every raw query** — its own test: with two users in the database, the query returns or changes only the rows of the user in the context.
+- **Every route with an `:id`** — answers `404`, never `403`, to another user's id: one end-to-end test per route, written by each module from step 3.
 
 ## After the MVP
 

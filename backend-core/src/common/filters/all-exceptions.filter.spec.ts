@@ -6,7 +6,31 @@ import {
   PayloadTooLargeException,
 } from '@nestjs/common';
 import type { HttpAdapterHost } from '@nestjs/core';
+import { Prisma } from '@prisma/client';
 import { AllExceptionsFilter } from './all-exceptions.filter.js';
+
+/** A Prisma error as the PostgreSQL driver adapter of Prisma 7 reports it. */
+const prismaError = (
+  code: string,
+  message: string,
+  cause: Record<string, unknown>,
+) =>
+  new Prisma.PrismaClientKnownRequestError(message, {
+    code,
+    clientVersion: Prisma.prismaVersion.client,
+    meta: {
+      modelName: 'Transaction',
+      driverAdapterError: { name: 'DriverAdapterError', cause },
+    },
+  });
+
+const foreignKeyCause = {
+  originalCode: '23503',
+  originalMessage:
+    'insert or update on table "Transaction" violates foreign key constraint "Transaction_userId_payeeId_fkey"',
+  kind: 'ForeignKeyConstraintViolation',
+  constraint: { index: 'Transaction_userId_payeeId_fkey' },
+};
 
 describe('AllExceptionsFilter', () => {
   const PATH = '/api/v1/transactions';
@@ -108,5 +132,141 @@ describe('AllExceptionsFilter', () => {
         'amount must be a decimal number, date must be a valid ISO 8601 date string',
       error: 'Bad Request',
     });
+  });
+
+  // A reference to another user's row and to a row that does not exist fail
+  // the same way, so the answer reveals nothing about other users' rows. The
+  // modules check references before writing; this is the safety net (D-48).
+  describe('a foreign key violation', () => {
+    it.each([
+      [
+        'P2003, from the Prisma Client',
+        prismaError(
+          'P2003',
+          'Foreign key constraint violated on the constraint: `Transaction_userId_payeeId_fkey`',
+          foreignKeyCause,
+        ),
+      ],
+      [
+        'P2010 with 23503, from raw SQL',
+        prismaError(
+          'P2010',
+          'Raw query failed. Code: `23503`. Message: `insert or update on table "Transaction" violates foreign key constraint "Transaction_userId_payeeId_fkey"`',
+          foreignKeyCause,
+        ),
+      ],
+    ])('should answer %s with a 409 and a generic message', (_, exception) => {
+      filter.catch(exception, host);
+
+      const { body, status } = replied();
+      expect(status).toBe(409);
+      expect(body).toMatchObject({ statusCode: 409, error: 'DB_FOREIGN_KEY' });
+      expect(body.message).not.toMatch(/fkey|constraint|payee|transaction/i);
+    });
+
+    it('should leave another raw SQL error a 500', () => {
+      filter.catch(
+        prismaError('P2010', 'Raw query failed. Code: `42P01`.', {
+          originalCode: '42P01',
+        }),
+        host,
+      );
+
+      expect(replied().status).toBe(500);
+    });
+  });
+
+  // Prisma 7 with the PostgreSQL adapter puts no `target` in the meta of a
+  // P2002: the fields come from the name of the unique index instead.
+  describe('a unique constraint violation', () => {
+    const uniqueError = (meta: Record<string, unknown>) =>
+      new Prisma.PrismaClientKnownRequestError(
+        'Unique constraint failed on the constraint: `Payee_userId_nameKey_key`',
+        { code: 'P2002', clientVersion: Prisma.prismaVersion.client, meta },
+      );
+    const adapterMeta = (index: string) => ({
+      modelName: 'Payee',
+      driverAdapterError: {
+        name: 'DriverAdapterError',
+        cause: {
+          originalCode: '23505',
+          kind: 'UniqueConstraintViolation',
+          constraint: { index },
+        },
+      },
+    });
+
+    it.each([
+      [
+        'an index of the adapter',
+        adapterMeta('Payee_userId_nameKey_key'),
+        'userId, nameKey',
+      ],
+      ['the primary key', adapterMeta('Payee_pkey'), 'id'],
+      [
+        'an index with another name',
+        adapterMeta('payee_custom_unique'),
+        'payee_custom_unique',
+      ],
+      ['a target', { target: ['userId', 'nameKey'] }, 'userId, nameKey'],
+    ])('should name the fields from %s', (_, meta, fields) => {
+      filter.catch(uniqueError(meta), host);
+
+      const { body, status } = replied();
+      expect(status).toBe(409);
+      expect(body).toMatchObject({
+        message: `Duplicate entry for field: ${fields}`,
+        error: 'DB_CONFLICT',
+      });
+    });
+
+    it('should not write undefined when nothing names the fields', () => {
+      filter.catch(uniqueError({}), host);
+
+      expect(replied().body).toMatchObject({ message: 'Duplicate entry' });
+    });
+  });
+
+  // A 500 is a bug: its message can name tables, constraints, SQL or the
+  // internals of a module, so it goes to the log and the body stays generic.
+  describe('an unexpected error', () => {
+    const SECRET = 'relation "Transaction" violates check "Transaction_amount"';
+
+    it.each([
+      [
+        'a Prisma error with another code',
+        prismaError('P2010', `Raw query failed: ${SECRET}`, {
+          originalCode: '23514',
+        }),
+        'DB_P2010',
+      ],
+      ['an Error', new Error(SECRET), 'INTERNAL_ERROR'],
+      [
+        'an error of the user scope',
+        Object.assign(new Error(SECRET), { name: 'MissingUserContextError' }),
+        'INTERNAL_ERROR',
+      ],
+    ])(
+      'should answer %s with a generic message and log the original',
+      (_, exception, error) => {
+        const logError = vi
+          .spyOn(Logger.prototype, 'error')
+          .mockImplementation(() => undefined);
+
+        filter.catch(exception, host);
+
+        const { body, status } = replied();
+        expect(status).toBe(500);
+        expect(body).toMatchObject({
+          message: 'Internal server error',
+          error,
+        });
+        expect(JSON.stringify(body)).not.toContain('Transaction');
+        expect(logError).toHaveBeenCalledWith(
+          expect.stringContaining(SECRET),
+          expect.any(String),
+        );
+      },
+    );
   });
 });
