@@ -19,10 +19,10 @@ All commands run from `backend-core/`, from fish or a shell with fnm loaded. The
 2. **Regenerate the client:** `pnpm prisma generate`.
 3. **Apply** to the local database: `pnpm run prisma:push`. If the change cannot be applied over the existing data, reset with `pnpm run prisma:reset` (`prisma db push --force-reset`).
 
-   This erases the local database, and nothing refills it: there is no seed until the generator of #90 (the v1 seed was retired in #148). Imports must stay repeatable: the bank files are the source.
+   This erases the local database; fill it again with the seed generator (`pnpm run seed demo`, [seed.md](../../documents/development/seed.md)). Imports must stay repeatable: the bank files are the source.
 
    Prisma 7 refuses `--force-reset` and `--accept-data-loss` when an AI agent runs them, until the maintainer consents. An agent asks before resetting the local database. For the test database it recreates the container instead (`pnpm run db:test:down`, `db:test:up`, `db:test:push`): its data is in memory, so `db push` applies the schema to an empty database.
-4. **Update the seed generator** (from #90) in the same pull request, if the change touches data it creates: the seed always matches the current schema (D-31). Until #90 there is no seed to update.
+4. **Update the seed generator** (`backend-core/src/seed/`) in the same pull request, if the change touches data it creates: the seed always matches the current schema (D-31). Its end-to-end test (`test/seed.e2e-spec.ts`) writes every profile to the test database, so a model change that breaks it fails there.
 5. **Update the spec** (`documents/domain/data-model.md`) if the model changed.
 6. **Verify** with [test-backend.md](test-backend.md). The end-to-end script applies the schema to a fresh test database with `db push`, so it catches a schema that does not apply.
 

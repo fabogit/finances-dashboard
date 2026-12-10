@@ -87,7 +87,8 @@ API contracts and UX details are not specified up front: they are written at the
 
 ### Development
 
-- [development/setup.md](development/setup.md): prerequisites, environment files, running the stack, Python environment, seed.
+- [development/setup.md](development/setup.md): prerequisites, environment files, running the stack, Python environment, a pointer to the seed.
+- [development/seed.md](development/seed.md): the seed generator: profiles, parameters, determinism, the fixed user, running it with and without Docker.
 - [development/testing.md](development/testing.md): verification commands, end-to-end tests, CI.
 
 Agent procedures live in [`.agents/workflows/`](../.agents/workflows/README.md).
