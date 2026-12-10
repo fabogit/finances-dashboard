@@ -7,10 +7,8 @@
 !pnpm-lock.yaml
 !pnpm-workspace.yaml
 !nest-cli.json
-!tsconfig.json
 !tsconfig.build.json
 !prisma.config.ts
-!prisma/
 !src/
 
 # Never an environment file or a test, even inside an allowed folder
