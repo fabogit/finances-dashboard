@@ -11,12 +11,19 @@
 //   clears it first, in the same database transaction, because SetNull on a
 //   composite key would also set userId to null. Ids and owners never change,
 //   so no reference follows an update of the key it points to (D-127);
+// - every unique constraint starts with `userId`, a constraint scoped by a
+//   parent included: PostgreSQL checks a unique index before a foreign key, so
+//   without `userId` a write that references another user's parent would answer
+//   "duplicate" when that user has a row there, and "no such parent" when not,
+//   telling whether the row exists (D-130);
 // - money is an Int in cents (D-59); dates are DATE, times TIME (D-30);
 // - `updatedAt` also has a database default, so raw SQL inserts need not set it.
 //
-// Write references as scalar ids and clear them with `xId: null`: a nested
-// `connect` takes userId from the connected row, and `disconnect` nulls userId
-// (.agents/workflows/multi-tenancy-flow.md).
+// Write references as scalar ids and clear them with `xId: null`. The Prisma
+// extension (src/prisma/) refuses every relation field in the data of a write,
+// on either side of a relation, because a nested `connect` takes `userId` from
+// the connected row and `disconnect` nulls it; write related rows on their own,
+// in one `$transaction` (.agents/workflows/multi-tenancy-flow.md).
 
 generator client {
   provider = "prisma-client-js"
@@ -227,8 +234,8 @@ model Transaction {
   transfer   Transaction? @relation("TransferPair", fields: [userId, transferId], references: [userId, id], onDelete: Restrict, onUpdate: Restrict)
   transferOf Transaction? @relation("TransferPair")
 
-  @@unique([accountId, bankId])
-  @@unique([accountId, importHash])
+  @@unique([userId, accountId, bankId])
+  @@unique([userId, accountId, importHash])
   /// A transaction is the counterpart of at most one other. Prisma needs the
   /// unique on the fields of the one-to-one relation; with the composite key it
   /// is the same as unique transferId.
@@ -285,7 +292,7 @@ model Category {
   ruleActions            RuleAction[]
   monthlyBudgets         MonthlyBudget[]
 
-  @@unique([groupId, nameKey])
+  @@unique([userId, groupId, nameKey])
   @@unique([userId, systemKey])
   @@unique([userId, id])
 }
@@ -362,7 +369,7 @@ model ImportTemplateCategoryMapping {
   /// Cascade when there is no target; the category deletion moves it first otherwise (D-95).
   category Category       @relation(fields: [userId, categoryId], references: [userId, id], onDelete: Cascade, onUpdate: Restrict)
 
-  @@unique([templateId, bankCategory])
+  @@unique([userId, templateId, bankCategory])
 }
 
 /// An ordered rule with conditions and actions; for each field, the first rule
@@ -430,8 +437,8 @@ model RuleConditionReference {
   /// Deleted with the account (D-91).
   account   Account?      @relation(fields: [userId, accountId], references: [userId, id], onDelete: Cascade, onUpdate: Restrict)
 
-  @@unique([conditionId, payeeId])
-  @@unique([conditionId, accountId])
+  @@unique([userId, conditionId, payeeId])
+  @@unique([userId, conditionId, accountId])
 }
 
 /// One action of a rule (D-23). Exactly the column of its type is set.
@@ -460,7 +467,7 @@ model RuleAction {
   /// Deleted with the account (D-91).
   account  Account?  @relation(fields: [userId, accountId], references: [userId, id], onDelete: Cascade, onUpdate: Restrict)
 
-  @@unique([ruleId, type])
+  @@unique([userId, ruleId, type])
 }
 
 /// An amount planned for a category in a month: a fixed amount or a percentage
@@ -482,7 +489,7 @@ model MonthlyBudget {
   /// Deleted with its category (D-29).
   category Category @relation(fields: [userId, categoryId], references: [userId, id], onDelete: Cascade, onUpdate: Restrict)
 
-  @@unique([categoryId, month])
+  @@unique([userId, categoryId, month])
 }
 
 /// A target amount whose progress is the balance of a dedicated account,
@@ -509,11 +516,11 @@ model SavingsGoal {
   /// Restrict: an account with a goal cannot be deleted (D-106).
   account       Account  @relation("GoalAccount", fields: [userId, accountId], references: [userId, id], onDelete: Restrict, onUpdate: Restrict)
   /// Composite like every reference, so a goal cannot hold another user's
-  /// account in the unique below (D-111).
+  /// account (D-111).
   activeAccount Account? @relation("ActiveGoalAccount", fields: [userId, activeAccountId], references: [userId, id], onDelete: Restrict, onUpdate: Restrict)
 
   /// At most one goal that is not archived per account, and one name among
   /// them: archived goals have null in both, and NULLs never collide (D-110).
-  @@unique([activeAccountId])
+  @@unique([userId, activeAccountId])
   @@unique([userId, activeNameKey])
 }
