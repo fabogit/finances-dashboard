@@ -152,6 +152,7 @@ In `client-preview`, `tsconfig.app.json` and `tsconfig.spec.json` set `rootDir: 
 | Problem | Likely cause | Fix |
 | --- | --- | --- |
 | Port 3000 or 8000 already in use | Another core or uvicorn process | `lsof -i :3000` (or `:8000`), then stop that process |
+| `connection refused` on `localhost` while the stack is up | The ports are published on `127.0.0.1` only (#144), and a client that resolves `localhost` to `::1` without falling back to IPv4 does not reach them | Use `127.0.0.1` (`http://127.0.0.1:3000`) |
 | `fn-core` restarts in a loop | Database unreachable or invalid `.env.compose` | `docker logs fn-core`; check `.env.compose` against `.env.compose_example` |
 | `fn-science` does not start | Missing Python dependency | `docker logs fn-science`; check that the dependency is in `pyproject.toml` and `uv.lock`, then `docker compose --env-file .env.compose up --build` from the repository root |
 | `fn-postgres` never becomes healthy | Port 5432 taken or a corrupted volume | Free the port; `pnpm run docker:down`, then `docker volume rm` the `postgres_data` volume (erases local data) |
