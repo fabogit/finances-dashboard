@@ -32,7 +32,19 @@ interface OwnedRow {
  */
 interface ModelDelegate {
   create(args: { data: unknown }): Promise<OwnedRow>;
-  createMany(args: { data: unknown[] }): Promise<{ count: number }>;
+  createMany(args: {
+    data: unknown[];
+    skipDuplicates?: boolean;
+  }): Promise<{ count: number }>;
+  createManyAndReturn(args: {
+    data: unknown[];
+    skipDuplicates?: boolean;
+  }): Promise<OwnedRow[]>;
+  upsert(args: {
+    where: { id: string };
+    create: unknown;
+    update: unknown;
+  }): Promise<OwnedRow>;
   findUnique(args: { where: { id: string } }): Promise<OwnedRow | null>;
   findFirst(args: { where: { id: string } }): Promise<OwnedRow | null>;
   findMany(args?: {
@@ -239,6 +251,47 @@ describe('User isolation through PrismaService (E2E, database)', () => {
           count: 2,
         });
         await expect(scoped.count()).resolves.toBe(5);
+      });
+    });
+
+    // The primary key is the one unique index without userId, and a write that
+    // sets the id of another user's row fails on it before any foreign key:
+    // the extension refuses an id on every write, so the answer is the same
+    // whether or not that row exists (D-138).
+    it('refuses a write that sets an id, the same for the id of another user row and for a free one', async () => {
+      const scoped = delegateOf(prisma, model);
+      const attempts = async (id: string) => {
+        const data = { ...(await ROWS[model](db, userA)), id };
+        const calls = {
+          create: () => scoped.create({ data }),
+          createMany: () => scoped.createMany({ data: [data] }),
+          'createMany, skipDuplicates': () =>
+            scoped.createMany({ data: [data], skipDuplicates: true }),
+          createManyAndReturn: () =>
+            scoped.createManyAndReturn({ data: [data] }),
+          upsert: () =>
+            scoped.upsert({ where: { id }, create: data, update: {} }),
+        };
+        return as(userA, async () => {
+          const answers: Record<string, string> = {};
+          for (const [name, call] of Object.entries(calls)) {
+            const error: unknown = await call().then(
+              () => undefined,
+              (e: unknown) => e,
+            );
+            expect(error, name).toBeInstanceOf(UnscopedOperationError);
+            answers[name] = (error as Error).message;
+          }
+          return answers;
+        });
+      };
+
+      const taken = await attempts(othersIds[0]);
+      const free = await attempts('00000000-0000-4000-8000-0000000000ff');
+
+      expect(taken).toEqual(free);
+      await as(userA, async () => {
+        await expect(delegateOf(prisma, model).count()).resolves.toBe(2);
       });
     });
   });

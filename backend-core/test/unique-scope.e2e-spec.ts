@@ -85,7 +85,7 @@ const SCOPED_UNIQUES: ScopedUnique[] = [
 ];
 
 interface CreateDelegate {
-  create(args: { data: Data }): Promise<unknown>;
+  create(args: { data: Data }): Promise<{ id: string }>;
 }
 
 const delegateOf = (client: unknown, model: OwnedDelegate) =>
@@ -144,6 +144,30 @@ describe('Unique constraints scoped by a parent (E2E, database)', () => {
     await resetDatabase(db);
     await db.$disconnect();
     await app.close();
+  });
+
+  // The primary key is the one unique index without userId (D-138): a write
+  // that sets an id is refused before the database, so the answer is the same
+  // for the id of a row of another user and for a free one. A refusal is a
+  // module that sent an id, a bug: the answer is a generic 500.
+  describe.each(Object.keys(ROWS) as OwnedDelegate[])('%s id', (model) => {
+    it('answers the same for the id of another user row and for a free id', async () => {
+      const othersRow = await delegateOf(db, model).create({
+        data: await ROWS[model](db, userB),
+      });
+      const own = await ROWS[model](db, FIXED_USER_ID);
+
+      const taken = answer(await post(model, { ...own, id: othersRow.id }));
+      const free = answer(
+        await post(model, {
+          ...own,
+          id: '00000000-0000-4000-8000-0000000000ff',
+        }),
+      );
+
+      expect(taken.status).toBe(500);
+      expect(free).toEqual(taken);
+    });
   });
 
   describe.each(SCOPED_UNIQUES)('$model ($fields)', (c) => {

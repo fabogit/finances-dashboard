@@ -164,6 +164,27 @@ describe('AllExceptionsFilter', () => {
       expect(body.message).not.toMatch(/fkey|constraint|payee|transaction/i);
     });
 
+    // A raw INSERT that collides is a unique violation like any other: it
+    // answers 409 DB_CONFLICT, not a 500, and names no constraint or field.
+    it('should answer P2010 with 23505, from raw SQL, a 409 without naming the constraint', () => {
+      filter.catch(
+        prismaError(
+          'P2010',
+          'Raw query failed. Code: `23505`. Message: `duplicate key value violates unique constraint "Payee_pkey"`',
+          { originalCode: '23505' },
+        ),
+        host,
+      );
+
+      const { body, status } = replied();
+      expect(status).toBe(409);
+      expect(body).toMatchObject({
+        statusCode: 409,
+        error: 'DB_CONFLICT',
+        message: 'Duplicate entry',
+      });
+    });
+
     it('should leave another raw SQL error a 500', () => {
       filter.catch(
         prismaError('P2010', 'Raw query failed. Code: `42P01`.', {
