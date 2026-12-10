@@ -36,7 +36,8 @@ const ON_DELETE: Record<string, string> = {
 };
 
 // References between models carry the owner (D-111, data-model invariant 18).
-// The API side of DM-6, one isolation test per reference, comes with #108.
+// Each reference is also written through PrismaService with another user's id
+// (#108): the API side of DM-6.
 describe('Foreign keys (E2E, database)', () => {
   let prisma: PrismaClient;
 
