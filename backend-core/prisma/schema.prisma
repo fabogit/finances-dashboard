@@ -12,10 +12,11 @@
 //   composite key would also set userId to null. Ids and owners never change,
 //   so no reference follows an update of the key it points to (D-127);
 // - every unique constraint starts with `userId`, a constraint scoped by a
-//   parent included: PostgreSQL checks a unique index before a foreign key, so
+//   parent included. PostgreSQL checks a unique index before a foreign key, so
 //   without `userId` a write that references another user's parent would answer
 //   "duplicate" when that user has a row there, and "no such parent" when not,
-//   telling whether the row exists (D-130);
+//   telling whether the row exists (D-130). The one exception is the primary
+//   key `id`, which no write may set (multi-tenancy-flow.md, rule 10);
 // - money is an Int in cents (D-59); dates are DATE, times TIME (D-30);
 // - `updatedAt` also has a database default, so raw SQL inserts need not set it.
 //
