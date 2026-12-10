@@ -16,7 +16,9 @@
 //   without `userId` a write that references another user's parent would answer
 //   "duplicate" when that user has a row there, and "no such parent" when not,
 //   telling whether the row exists (D-130). The one exception is the primary
-//   key `id`, which no write may set (multi-tenancy-flow.md, rule 10);
+//   key `id`: this schema does not scope it, the Prisma extension refuses an
+//   `id` in the data of every write (D-138), and raw SQL is not covered
+//   (multi-tenancy-flow.md, rule 10);
 // - money is an Int in cents (D-59); dates are DATE, times TIME (D-30);
 // - `updatedAt` also has a database default, so raw SQL inserts need not set it.
 //

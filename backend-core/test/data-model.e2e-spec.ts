@@ -222,6 +222,8 @@ describe('Data model (E2E, database)', () => {
     // A unique constraint scoped by a parent is checked before the foreign key,
     // so with another user's parent id it would answer P2002 instead of P2003
     // and tell that a row exists: every one starts with userId (#158, D-130).
+    // The primary keys are not here: the extension refuses an id on a write,
+    // not the schema (D-138, user-isolation.e2e-spec.ts).
     it('has userId first in every unique constraint (#158)', async () => {
       const uniques = await prisma.$queryRaw<{ unique: string }[]>`
         SELECT format('%s(%s)', t.relname,
