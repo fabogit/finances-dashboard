@@ -20,10 +20,14 @@ The verification commands, how the end-to-end tests get their database, and what
 | Python format | `uv run ruff format --check` (`uv run ruff format` rewrites the files) | `backend-science/` |
 | Python types | `uv run pyright` | `backend-science/` |
 | Python tests | `uv run pytest` | `backend-science/` |
+| Docker build checks | `docker build --check backend-core` and `docker build --check backend-science` | repository root |
+| Core image | `docker build -t core-service:test backend-core`, then `docker run --rm core-service:test pnpm exec nest build` | repository root |
+| Science image | `docker build -t science-service:test backend-science` | repository root |
+| Compose files | `docker compose --env-file .env.compose -f docker-compose.yaml config --quiet` and the same with `docker-compose.test.yml` | repository root |
 
 The core runs on the toolchain of `nest new` (ESM, Vitest, `oxlint --type-aware`) with oxfmt for formatting ([setup.md § Toolchain](setup.md#toolchain)). `pnpm run lint` and `pnpm run format:check` only report; neither rewrites files.
 
-Run the Python commands when `backend-science/` or the contract with it changes, and the client commands when `client-preview/` changes.
+Run the Python commands when `backend-science/` or the contract with it changes, and the client commands when `client-preview/` changes. Run the Docker and Compose commands when a Dockerfile, a `.dockerignore`, a Compose file or `.env.compose_example` changes ([Docker and Compose checks](#docker-and-compose-checks)).
 
 Useful variants, from `backend-core/`:
 
@@ -58,9 +62,17 @@ The unit and end-to-end tests run in `America/New_York`, locally and in CI (DM-1
 
 The tests pass without the science service running, as they do in CI.
 
+## Docker and Compose checks
+
+Three checks, each with the command CI runs ([CI](#ci)), so a failure reproduces locally. The image and Compose commands need Docker; the Compose one needs `.env.compose` ([setup.md](setup.md#environment-files)), whose variables come from `.env.compose_example`.
+
+- **Build checks.** `docker build --check <folder>` runs Docker's [build checks](https://docs.docker.com/build/checks/) on the Dockerfile without building: a warning, such as an instruction whose case differs from the rest of the file, exits with 1. It runs on both Dockerfiles, before their builds.
+- **Core image.** The build of `backend-core` with the allowlist `.dockerignore` (D-126), then `pnpm exec nest build` inside the image. A file the image needs and the allowlist leaves out fails here only if the build or the compile reads it: the build catches a missing `prisma/` (`prisma generate` cannot load the schema), the compile a missing `tsconfig.json`. It does not cover `src/` (the compile of an empty folder passes), `nest-cli.json` and `tsconfig.build.json` (Nest falls back to its defaults), nor `prisma.config.ts`, whose absence breaks the `prisma db push` that `fn-core` runs when it starts. Full coverage needs a smoke test of the started stack, which is not part of CI yet.
+- **Compose files.** `docker compose config --quiet` parses and interpolates the file and prints nothing when it is valid. It exits 1 on invalid YAML, an unknown key or an interpolation error. The services read `env_file: .env.compose`, which is not versioned and which `config` requires, so CI copies the example first (`cp .env.compose_example .env.compose`) and passes it again with `--env-file`, because `env_file:` does not feed the `${VAR}` interpolation. A variable that the Compose file uses and the file lacks only prints `The "<VAR>" variable is not set` and exits 0; CI fails on that message, locally check that `docker compose --env-file .env.compose -f docker-compose.yaml config --quiet 2>&1 | grep "is not set"` prints nothing.
+
 ## CI
 
-`.github/workflows/ci.yaml` runs on every push and pull request to `main`, with no `paths` filter on the triggers, so the checks required by the `main` ruleset are always reported. A first job, `changes`, detects which side changed (`backend-core/`, `backend-science/`, `client-preview/`, or `ci.yaml` itself, which counts for all three; `backend-core/.nvmrc`, where `client-quality` reads its Node version, counts for the client too) and the other jobs run only for their side. A job skipped this way counts as passed, so a pull request that touches only the documents, or only the client (whose job is not required), can merge. The jobs:
+`.github/workflows/ci.yaml` runs on every push and pull request to `main`, with no `paths` filter on the triggers, so the checks required by the `main` ruleset are always reported. A first job, `changes`, detects which side changed (`backend-core/`, `backend-science/`, `client-preview/`, the Compose files with `.env.compose_example`, or `ci.yaml` itself, which counts for all four; `backend-core/.nvmrc`, where `client-quality` reads its Node version, counts for the client too) and the other jobs run only for their side. A change to `backend-core/.dockerignore` falls under `backend-core/`, so it runs the core jobs, `core-build` included. A job skipped this way counts as passed, so a pull request that touches only the documents, or only the client (whose job is not required), can merge. The jobs:
 
 | Job | Side | Steps |
 | --- | --- | --- |
@@ -68,10 +80,12 @@ The tests pass without the science service running, as they do in CI.
 | `core-unit-tests` | core | `pnpm test` |
 | `core-e2e-tests` | core | PostgreSQL 17 as a service, `prisma db push`, `pnpm run test:e2e` |
 | `science-quality` | science | uv and Python 3.15, `uv lock --check`, `uv sync --frozen`, `ruff check`, `ruff format --check`, `pyright`, `pytest` |
-| `science-build` | science | Docker build of `backend-science` (no push) |
+| `science-build` | science | `docker build --check`, Docker build of `backend-science` (no push) |
+| `core-build` | core | `docker build --check`, Docker build of `backend-core` (no push), `pnpm exec nest build` inside the image |
+| `compose-check` | compose | `docker compose config --quiet` on `docker-compose.yaml` and `docker-compose.test.yml`, failing on an unset variable |
 | `client-quality` | client | `pnpm install --frozen-lockfile`, `pnpm run lint`, `pnpm run format:check`, `pnpm test --watch=false`, `pnpm build`; not a required check |
 
-CI reads the Node version from `backend-core/.nvmrc` and the pnpm version from `packageManager` in `backend-core/package.json`, the same versions as local development and the core image; `client-quality` takes Node from the same file and pnpm from `client-preview/package.json`. `format:check` fails on unformatted code. The required checks of the `main` ruleset are `core-quality`, `core-unit-tests` and `core-e2e-tests`.
+CI reads the Node version from `backend-core/.nvmrc` and the pnpm version from `packageManager` in `backend-core/package.json`, the same versions as local development and the core image; `client-quality` takes Node from the same file and pnpm from `client-preview/package.json`. `format:check` fails on unformatted code. The required checks of the `main` ruleset are `core-quality`, `core-unit-tests` and `core-e2e-tests`; `core-build`, `science-build` and `compose-check` are not required.
 
 ## Database sync method and CI
 
