@@ -23,6 +23,7 @@ jobs:
       core: ${{ steps.filter.outputs.core }}
       science: ${{ steps.filter.outputs.science }}
       client: ${{ steps.filter.outputs.client }}
+      compose: ${{ steps.filter.outputs.compose }}
     steps:
       - uses: actions/checkout@v6
       - uses: dorny/paths-filter@v4
@@ -39,6 +40,12 @@ jobs:
               - 'client-preview/**'
               # client-quality reads its Node version from this file
               - 'backend-core/.nvmrc'
+              - '.github/workflows/ci.yaml'
+            compose:
+              - 'docker-compose.yaml'
+              - 'docker-compose.test.yml'
+              # compose-check reads its variables from this file
+              - '.env.compose_example'
               - '.github/workflows/ci.yaml'
 
   # --- JOB 1: CORE QUALITY CHECK (Lint, Format, Types) ---
@@ -180,12 +187,84 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
 
+      # Docker's build checks (https://docs.docker.com/build/checks/): a
+      # warning fails the step, before the image is built.
+      - name: Check the Dockerfile
+        run: docker build --check .
+
       - name: Build and Push (Dry Run)
         uses: docker/build-push-action@v7
         with:
           context: ./backend-science
           push: false
           tags: science-service:test
+
+  # --- JOB 4b: CORE BUILD (Docker Verification) ---
+  # The core .dockerignore is an allowlist (D-126): a file the image needs and
+  # the allowlist leaves out must fail here, not when the Compose stack starts.
+  # The build alone sees only prisma/ (`prisma generate`); compiling inside the
+  # image adds tsconfig.json. Limits: testing.md § CI.
+  core-build:
+    needs: [changes, core-quality]
+    if: needs.changes.outputs.core == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ./backend-core
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Check the Dockerfile
+        run: docker build --check .
+
+      # load: the image is run in the next step
+      - name: Build (no push)
+        uses: docker/build-push-action@v7
+        with:
+          context: ./backend-core
+          push: false
+          load: true
+          tags: core-service:test
+
+      - name: Compile inside the image
+        run: docker run --rm core-service:test pnpm exec nest build
+
+  # --- JOB 4c: COMPOSE CHECK (syntax and interpolation) ---
+  compose-check:
+    needs: changes
+    if: needs.changes.outputs.compose == 'true'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      # The services read `env_file: .env.compose`, which is not versioned
+      - name: Use the example environment
+        run: cp .env.compose_example .env.compose
+
+      # `config --quiet` exits non-zero on a syntax or interpolation error. A
+      # variable the file uses and the example lacks only warns "is not set"
+      # and exits 0, so that warning fails the step too.
+      - name: Validate the Compose files
+        run: |
+          status=0
+          for file in docker-compose.yaml docker-compose.test.yml; do
+            echo "::group::$file"
+            docker compose --env-file .env.compose -f "$file" config --quiet 2> "$RUNNER_TEMP/compose.err" || status=1
+            cat "$RUNNER_TEMP/compose.err"
+            if grep -q "is not set" "$RUNNER_TEMP/compose.err"; then
+              echo "::error file=$file::a variable is not set in .env.compose_example"
+              status=1
+            fi
+            echo "::endgroup::"
+          done
+          exit $status
 
   # --- JOB 5: CORE E2E TESTS (With Postgres Service) ---
   core-e2e-tests:
