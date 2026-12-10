@@ -111,6 +111,35 @@ function refuseIdChange(
 }
 
 /**
+ * Throws if a create, `createMany`, `createManyAndReturn` or the create branch
+ * of an upsert sets an `id`. The primary key is the one unique index without
+ * `userId`: a write that sets the id of another user's row fails on it before
+ * any foreign key, and `createMany` with `skipDuplicates` skips it silently, so
+ * either way the answer tells whether that row exists. Ids come from the
+ * database, so a write never sets one (D-138). Only the extension covers this:
+ * the schema does not, and raw SQL does not go through it.
+ */
+function refuseIdOnCreate(
+  model: string,
+  operation: string,
+  input: QueryArgs,
+): void {
+  const rows =
+    operation === 'upsert'
+      ? [input.create]
+      : operation === 'create' || CREATE_MANY.has(operation)
+        ? asList(input.data)
+        : [];
+  if (rows.some((row) => 'id' in asArgs(row))) {
+    throw new UnscopedOperationError(
+      model,
+      operation,
+      'ids come from the database, a write never sets one',
+    );
+  }
+}
+
+/**
  * The arguments of a model query, scoped to `userId`, the user of the request
  * context (D-48). The extension of `PrismaService` applies it to every model
  * query, so repositories never filter by user by hand.
@@ -125,7 +154,10 @@ function refuseIdChange(
  *   a row to another user, which the composite foreign keys do not catch
  *   (D-130).
  * - An `id` in the data of an update, or of the update branch of an upsert, is
- *   refused: ids never change (D-127).
+ *   refused: ids never change (D-127). So is an `id` in the data of a create,
+ *   of `createMany`, `createManyAndReturn` or of the create branch of an
+ *   upsert: a collision with another user's id would answer differently from a
+ *   free one (D-138).
  * - A `cursor` gets `userId` too: Prisma reads the cursor's row in a subquery.
  * - `User` has no `userId`: its reads and updates are limited to the row whose
  *   id is the user, and it is never created, upserted or deleted through the
@@ -150,6 +182,7 @@ export function scopeArgs(
     operation === 'upsert' ? [input.create, input.update] : asList(input.data),
   );
   refuseIdChange(model, operation, input);
+  refuseIdOnCreate(model, operation, input);
   return model === 'User'
     ? scopeUserArgs(operation, input, userId)
     : scopeOwnedArgs(model, operation, input, userId);

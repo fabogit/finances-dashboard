@@ -13,6 +13,9 @@ import { STATUS_CODES } from 'node:http';
 /** SQLSTATE of a foreign key violation in PostgreSQL. */
 const FOREIGN_KEY_VIOLATION = '23503';
 
+/** SQLSTATE of a unique violation in PostgreSQL. */
+const UNIQUE_VIOLATION = '23505';
+
 /**
  * The PostgreSQL error code (SQLSTATE) behind a Prisma error, as the driver
  * adapter of Prisma 7 reports it; undefined when the error did not come from
@@ -144,6 +147,15 @@ export class AllExceptionsFilter implements ExceptionFilter {
         message = fields
           ? `Duplicate entry for field: ${fields}`
           : 'Duplicate entry';
+        errorCode = 'DB_CONFLICT';
+      }
+
+      // P2010 from raw SQL with SQLSTATE 23505: the same unique violation,
+      // answered the same, but with no fields, since a raw query names no
+      // model and the index name is not for the client
+      else if (code === 'P2010' && sqlStateOf(exception) === UNIQUE_VIOLATION) {
+        httpStatus = HttpStatus.CONFLICT;
+        message = 'Duplicate entry';
         errorCode = 'DB_CONFLICT';
       }
 
