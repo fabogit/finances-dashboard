@@ -88,9 +88,37 @@
     "typescript/triple-slash-reference": "error",
     "typescript/unbound-method": "error",
     "use-isnan": "error",
-    "valid-typeof": "error"
+    "valid-typeof": "error",
+    "no-restricted-imports": [
+      "error",
+      {
+        "paths": [
+          {
+            "name": "@prisma/client",
+            "importNames": [
+              "PrismaClient"
+            ],
+            "allowTypeImports": true,
+            "message": "Inject PrismaService, the user-scoped client: an unscoped PrismaClient lives only in src/prisma/ and the seed (D-129)."
+          }
+        ]
+      }
+    ]
   },
   "env": {
     "node": true
-  }
+  },
+  "overrides": [
+    {
+      "files": [
+        "src/prisma/**",
+        "src/seed/**",
+        "test/**",
+        "**/*.spec.ts"
+      ],
+      "rules": {
+        "no-restricted-imports": "off"
+      }
+    }
+  ]
 }
