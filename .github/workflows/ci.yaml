@@ -46,6 +46,7 @@ jobs:
               - 'docker-compose.test.yml'
               # compose-check reads its variables from this file
               - '.env.compose_example'
+              - 'scripts/compose-smoke.sh'
               - '.github/workflows/ci.yaml'
 
   # --- JOB 1: CORE QUALITY CHECK (Lint, Format, Types) ---
@@ -266,6 +267,43 @@ jobs:
           done
           exit $status
 
+  # --- JOB 4d: COMPOSE SMOKE (the whole stack starts and answers) ---
+  # Starts docker-compose.yaml with the example environment and checks what the
+  # development stack serves. It covers what `core-build` cannot: `src/`,
+  # `nest-cli.json`, `tsconfig.build.json` and `prisma.config.ts`, which fn-core
+  # needs to start. It does not wait for `core-build` or `compose-check`: a job
+  # skipped by its `if:` would skip this one too. Not a required check.
+  # Local command: testing.md § Docker and Compose checks.
+  compose-smoke:
+    needs: changes
+    if: >-
+      needs.changes.outputs.core == 'true' ||
+      needs.changes.outputs.science == 'true' ||
+      needs.changes.outputs.compose == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      # The services read `env_file: .env.compose`, which is not versioned
+      - name: Use the example environment
+        run: cp .env.compose_example .env.compose
+
+      # Builds, starts and checks the stack; on a failure it prints the state
+      # and the logs of the containers
+      - name: Compose smoke test
+        run: ./scripts/compose-smoke.sh
+
+      # A throwaway runner: `-v` is fine here, never locally
+      - name: Stop the stack
+        if: always()
+        run: docker compose --env-file .env.compose down -v
+
   # --- JOB 5: CORE E2E TESTS (With Postgres Service) ---
   core-e2e-tests:
     needs: [changes, core-quality]
@@ -277,7 +315,9 @@ jobs:
 
     services:
       postgres:
-        image: postgres:17-alpine
+        # The same minor version in docker-compose.yaml, docker-compose.test.yml and
+        # the core-e2e-tests service of ci.yaml: raise the three together.
+        image: postgres:17.12-alpine
         env:
           POSTGRES_USER: test_user
           POSTGRES_PASSWORD: test_password

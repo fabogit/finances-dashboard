@@ -1,11 +1,13 @@
+# syntax=docker/dockerfile:1
 # Lean Node.js image
 FROM node:26.14.0-alpine
 
 # Set work dir in the container
 WORKDIR /app
 
-# Install python3, make and g++ needed to compile the native module
-RUN apk add --no-cache python3 make g++
+# No C toolchain: every dependency that builds on install downloads a prebuilt
+# binary. A future dependency that needs node-gyp adds python3, make and g++
+# back (apk add), with the reason.
 
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 
@@ -14,7 +16,14 @@ COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
 RUN npm install -g corepack@0.36.0 && corepack enable && corepack install
 
-RUN pnpm install --frozen-lockfile
+# The pnpm store and its metadata cache are BuildKit cache mounts: a change to
+# the lockfile downloads only the packages that changed, and neither folder is
+# part of the image.
+# https://docs.docker.com/build/cache/optimize/#use-cache-mounts
+RUN --mount=type=cache,id=pnpm-store,target=/root/.local/share/pnpm/store \
+    --mount=type=cache,id=pnpm-metadata,target=/root/.cache/pnpm \
+    pnpm install --frozen-lockfile
+
 COPY . .
 
 RUN pnpm prisma generate

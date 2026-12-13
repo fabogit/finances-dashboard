@@ -2,7 +2,9 @@ services:
   # --- 1. DATABASE (Postgres) ---
   db-postgres:
     container_name: fn-postgres
-    image: postgres:17-alpine
+    # The same minor version in docker-compose.yaml, docker-compose.test.yml and
+    # the core-e2e-tests service of ci.yaml: raise the three together.
+    image: postgres:17.12-alpine
     restart: unless-stopped
     env_file:
       - .env.compose
@@ -36,13 +38,20 @@ services:
       - .env.compose
     ports:
       - "127.0.0.1:${SERVER_PORT}:3000"
+    # PID 1 would be pnpm, which does not pass SIGTERM on: without an init
+    # process `docker stop` waits for the 10 s timeout and kills the container.
+    # https://docs.docker.com/reference/compose-file/services/#init
+    init: true
     # Only the sources are mounted, for the watch. dist/ and node_modules
     # stay in the container: a mount nested in a bind mount of the whole
     # folder made Docker create its mount point on the host as root (D-126).
     # Any other file comes from the image: `up --build` after changing one.
+    # Read-only: nothing in the container writes there (the watch writes
+    # dist/, `prisma generate` node_modules/), so no root-owned file can reach
+    # the working tree.
     volumes:
-      - ./backend-core/src:/app/src
-      - ./backend-core/prisma:/app/prisma
+      - ./backend-core/src:/app/src:ro
+      - ./backend-core/prisma:/app/prisma:ro
     environment:
       - DATABASE_URL=postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@fn-postgres:5432/${POSTGRES_DB}?schema=public
       # - DATABASE_URL=${DATABASE_URL}
@@ -67,11 +76,13 @@ services:
     ports:
       - "127.0.0.1:${SCIENCE_PORT}:8000"
     environment:
-      # The container runs as root: bytecode written into the bind mount would
-      # leave root-owned __pycache__ directories in the working tree.
+      # No .pyc files: the mount below is read-only. The environment lives in
+      # /opt/venv, outside the mount, and uvicorn runs without `uv run`.
       - PYTHONDONTWRITEBYTECODE=1
+    # Read-only: nothing in the container writes there, so no root-owned file
+    # can reach the working tree. The reload only reads.
     volumes:
-      - ./backend-science:/app
+      - ./backend-science:/app:ro
     networks:
       - fn-network
 
@@ -87,10 +98,11 @@ services:
     profiles: ["seed"]
     env_file:
       - .env.compose
-    # Same mounts as fn-core: the sources and the schema come from the working tree
+    # Same mounts as fn-core: the sources and the schema come from the working
+    # tree, read-only (the build writes dist/, inside the container)
     volumes:
-      - ./backend-core/src:/app/src
-      - ./backend-core/prisma:/app/prisma
+      - ./backend-core/src:/app/src:ro
+      - ./backend-core/prisma:/app/prisma:ro
     environment:
       - DATABASE_URL=postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@fn-postgres:5432/${POSTGRES_DB}?schema=public
     networks:

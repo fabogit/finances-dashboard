@@ -48,7 +48,7 @@ pnpm prisma generate
 From `backend-core/`:
 
 ```bash
-pnpm run docker:up      # docker-compose --env-file ../.env.compose up --build
+pnpm run docker:up      # docker compose --env-file ../.env.compose up --build
 pnpm run docker:down
 ```
 
@@ -62,9 +62,15 @@ Every port is published on `127.0.0.1` only, so the stack is reachable from this
 
 On start `fn-core` runs `prisma generate`, `prisma db push --accept-data-loss` and `nest start --watch`, so the database always matches the schema; `fn-science` runs uvicorn with reload. Logs: `docker logs -f fn-core`.
 
-`fn-core` mounts only `backend-core/src` and `backend-core/prisma`: an edit there is picked up by the watch. `dist/` and `node_modules` live in the container, and every other file (`package.json`, the lockfile, `tsconfig*.json`, `nest-cli.json`, `prisma.config.ts`) comes from the image, so a change to one of them needs a rebuild, which `pnpm run docker:up` always does (`--build`). Nothing is mounted inside the bind mounts, so Docker creates no root-owned folder in the working tree ([D-126](../decisions.md)).
+`fn-core` mounts only `backend-core/src` and `backend-core/prisma`, and `fn-science` mounts `backend-science`: all three read-only (`:ro`). An edit there is picked up by the watch (`nest start --watch`, uvicorn's reload), which only reads; nothing in the containers writes into a mount, so no root-owned file can reach the working tree, and a write from inside fails with `Read-only file system`. `dist/` and `node_modules` live in the container, and every other file (`package.json`, the lockfile, `tsconfig*.json`, `nest-cli.json`, `prisma.config.ts`) comes from the image, so a change to one of them needs a rebuild, which `pnpm run docker:up` always does (`--build`). Nothing is mounted inside the bind mounts, so Docker creates no root-owned folder in the working tree ([D-126](../decisions.md)).
 
-The core image gets only what `backend-core/.dockerignore` lets in: it is an allowlist (the package files, the TypeScript and Nest configuration, `prisma/` and `src/`), and environment files and specs stay out even inside those folders. A new file that the start needs is added there.
+`fn-core` runs with `init: true` ([Compose `init`](https://docs.docker.com/reference/compose-file/services/#init)): the command stays `pnpm …` for D-19, and pnpm does not pass `SIGTERM` on to the watch, so without an init process `docker stop fn-core` waited for Docker's 10 s timeout and ended with exit code 137; with it, the stop takes under a second.
+
+The core image gets only what `backend-core/.dockerignore` lets in: it is an allowlist (the package files, the TypeScript and Nest configuration, `prisma/` and `src/`), and environment files and specs stay out even inside those folders. A new file that the start needs is added there. `backend-science/.dockerignore` is an allowlist too (`pyproject.toml`, `uv.lock`, `.python-version` and `src/`; `package = false`, so no README): `tests/`, environment files and bytecode caches stay out of the image.
+
+The core image has no C toolchain (no `python3`, `make` or `g++`): every dependency that builds on install downloads a prebuilt binary. A dependency that needs `node-gyp` adds `apk add python3 make g++` back to the `Dockerfile`, with the reason. The pnpm store and its metadata are BuildKit cache mounts, so a change to the lockfile does not download every package again.
+
+To check the stack as CI does, `./scripts/compose-smoke.sh` ([testing.md](testing.md#docker-and-compose-checks)).
 
 ## Run locally
 
@@ -157,6 +163,7 @@ In `client-preview`, `tsconfig.app.json` and `tsconfig.spec.json` set `rootDir: 
 | `fn-science` does not start | Missing Python dependency | `docker logs fn-science`; check that the dependency is in `pyproject.toml` and `uv.lock`, then `docker compose --env-file .env.compose up --build` from the repository root |
 | `fn-postgres` never becomes healthy | Port 5432 taken or a corrupted volume | Free the port; `pnpm run docker:down`, then `docker volume rm` the `postgres_data` volume (erases local data) |
 | `node` or `pnpm` not found, or the wrong version | Shell without fnm loaded | Run from fish, or `eval "$(fnm env --use-on-cd)"` |
+| `scripts/compose-smoke.sh` fails with `did not answer within 240s` | A container failed to start (the script prints `compose ps -a` and the last 200 log lines), or a port is taken by another stack | Read the logs it printed; `docker ps` and `ss -ltn` for the ports; the stack stays up, stop it with `pnpm run docker:down` |
 | `fn-core` ignores a change to `package.json`, `tsconfig*.json`, `nest-cli.json` or `prisma.config.ts` | Only `src/` and `prisma/` are mounted; the other files come from the image | `pnpm run docker:up`, which rebuilds the image |
 | An empty, root-owned `backend-core/dist`, or unused `backend_core_modules` and `backend_core_dist` volumes | Left by a stack started before #144 (D-126) | `rmdir backend-core/dist` (no `sudo`: the parent folder is yours); `docker volume ls`, then `docker volume rm` the two volumes |
 | direnv does not activate the environment | `.envrc` not approved, or no `.venv` yet | `uv sync`, then `direnv allow` in `backend-science/` |
