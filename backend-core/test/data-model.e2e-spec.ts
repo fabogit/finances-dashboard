@@ -339,7 +339,7 @@ describe('Data model (E2E, database)', () => {
 
       expect(
         await sqlStateOf(prisma.account.delete({ where: { id: holiday } })),
-      ).toBe('23503');
+      ).toBe('23001');
     });
 
     it('rejects deleting an account that an archived goal uses (D-106)', async () => {
@@ -357,7 +357,7 @@ describe('Data model (E2E, database)', () => {
 
       expect(
         await sqlStateOf(prisma.account.delete({ where: { id: holiday } })),
-      ).toBe('23503');
+      ).toBe('23001');
     });
   });
 });

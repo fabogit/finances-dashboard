@@ -277,7 +277,8 @@ describe('Foreign keys (E2E, database)', () => {
   // A reference that must be cleared when its target is deleted cannot use
   // SetNull on a composite key, which would also set userId to null: the
   // foreign key restricts, and the flow clears the reference and deletes in one
-  // database transaction (D-127).
+  // database transaction (D-127). From PostgreSQL 18 on a delete that a
+  // RESTRICT key refuses has SQLSTATE 23001 (restrict_violation), not 23503.
   describe('clearing a reference before deleting its target (D-127)', () => {
     it('an import template used as an account default', async () => {
       const userId = await createUser(prisma);
@@ -292,7 +293,7 @@ describe('Foreign keys (E2E, database)', () => {
         await sqlStateOf(
           prisma.importTemplate.delete({ where: { id: templateId } }),
         ),
-      ).toBe('23503');
+      ).toBe('23001');
 
       await prisma.$transaction([
         prisma.account.updateMany({
@@ -324,7 +325,7 @@ describe('Foreign keys (E2E, database)', () => {
 
       expect(
         await sqlStateOf(prisma.payee.delete({ where: { id: payeeId } })),
-      ).toBe('23503');
+      ).toBe('23001');
 
       await prisma.$transaction([
         prisma.transaction.updateMany({
@@ -373,7 +374,7 @@ describe('Foreign keys (E2E, database)', () => {
 
       expect(
         await sqlStateOf(prisma.transaction.delete({ where: { id: out } })),
-      ).toBe('23503');
+      ).toBe('23001');
 
       const { count } = await prisma.transaction.deleteMany({
         where: { id: { in: [out, into] } },
