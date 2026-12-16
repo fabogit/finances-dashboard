@@ -4,7 +4,7 @@ services:
     container_name: fn-postgres
     # The same minor version in docker-compose.yaml, docker-compose.test.yml and
     # the core-e2e-tests service of ci.yaml: raise the three together.
-    image: postgres:17.12-alpine
+    image: postgres:19.0-alpine
     restart: unless-stopped
     env_file:
       - .env.compose
@@ -17,8 +17,14 @@ services:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB}
+    # From 18 on the image keeps its data in a folder per major version under
+    # /var/lib/postgresql (PGDATA=/var/lib/postgresql/19/docker), and exits if
+    # the mount is at /var/lib/postgresql/data:
+    # https://github.com/docker-library/docs/blob/master/postgres/README.md
+    # A volume written by 17 makes it exit too: see setup.md, "Moving from
+    # PostgreSQL 17".
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      - postgres_data:/var/lib/postgresql
     networks:
       - fn-network
     healthcheck:
