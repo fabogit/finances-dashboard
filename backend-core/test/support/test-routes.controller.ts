@@ -97,11 +97,12 @@ export class TestRoutesController {
     @Param('model') model: string,
     @Param('id') id: string,
   ): Promise<{ count: number }> {
-    if (!Object.hasOwn(ROWS, model)) throw new NotFoundException();
-    const table =
-      Prisma.ModelName[
-        (model[0].toUpperCase() + model.slice(1)) as Prisma.ModelName
-      ];
+    const table = Object.values(Prisma.ModelName).find(
+      (name) => name[0].toLowerCase() + name.slice(1) === model,
+    );
+    if (!Object.hasOwn(ROWS, model) || table === undefined) {
+      throw new NotFoundException();
+    }
     const userId = this.cls.get<string>('userId');
     const raw = this.prisma as unknown as {
       $executeRaw(query: Prisma.Sql): Promise<number>;
