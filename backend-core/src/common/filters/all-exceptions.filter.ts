@@ -10,8 +10,20 @@ import { HttpAdapterHost } from '@nestjs/core';
 import { Prisma } from '@prisma/client';
 import { STATUS_CODES } from 'node:http';
 
-/** SQLSTATE of a foreign key violation in PostgreSQL. */
+/**
+ * SQLSTATE of a foreign key violation in PostgreSQL (foreign_key_violation): a
+ * write whose reference has no target, or, before PostgreSQL 18, a delete that
+ * a RESTRICT key refuses.
+ */
 const FOREIGN_KEY_VIOLATION = '23503';
+
+/**
+ * SQLSTATE of a RESTRICT violation in PostgreSQL 18 and later
+ * (restrict_violation): deleting, or changing the key of, a row that a RESTRICT
+ * foreign key still references. It was 23503 before 18; the database runs 19.
+ * https://www.postgresql.org/docs/18/release-18.html
+ */
+const RESTRICT_VIOLATION = '23001';
 
 /** SQLSTATE of a unique violation in PostgreSQL. */
 const UNIQUE_VIOLATION = '23505';
@@ -165,9 +177,14 @@ export class AllExceptionsFilter implements ExceptionFilter {
       // fails the same way; the message names neither the constraint nor the
       // field, so it reveals nothing about other users' rows. The modules
       // check references before writing: this is the safety net (D-48).
+      // The Prisma Client reports a refused delete as P2003 whatever its
+      // SQLSTATE; raw SQL gives 23001 for a RESTRICT key (D-137).
       else if (
         code === 'P2003' ||
-        (code === 'P2010' && sqlStateOf(exception) === FOREIGN_KEY_VIOLATION)
+        (code === 'P2010' &&
+          [FOREIGN_KEY_VIOLATION, RESTRICT_VIOLATION].includes(
+            sqlStateOf(exception) ?? '',
+          ))
       ) {
         httpStatus = HttpStatus.CONFLICT;
         message =
