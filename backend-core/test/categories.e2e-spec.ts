@@ -8,6 +8,11 @@ import {
   LedgerApp,
   resetWithFixedUser,
 } from './support/ledger.js';
+import {
+  openAccount,
+  writeBudgets,
+  writeTransactions,
+} from './support/categories.js';
 
 const GROUPS = '/api/v1/category-groups';
 const CATEGORIES = '/api/v1/categories';
@@ -59,6 +64,9 @@ describe('Categories (E2E)', () => {
   /** Creates a category through the API and answers its id. */
   const category = async (groupId: string, name: string): Promise<string> =>
     ((await createCategory(groupId, name).expect(201)).body as CategoryBody).id;
+
+  const patchCategory = (id: string, body: object) =>
+    request(ledger.server).patch(`${CATEGORIES}/${id}`).send(body);
 
   const tree = async (): Promise<GroupBody[]> =>
     (await request(ledger.server).get(GROUPS).expect(200)).body as GroupBody[];
@@ -225,9 +233,6 @@ describe('Categories (E2E)', () => {
   describe('renaming', () => {
     const renameGroup = (id: string, body: object) =>
       request(ledger.server).patch(`${GROUPS}/${id}`).send(body);
-    const patchCategory = (id: string, body: object) =>
-      request(ledger.server).patch(`${CATEGORIES}/${id}`).send(body);
-
     it('renames a group and answers it with its categories', async () => {
       const home = await group('Home');
       await category(home, 'Rent');
@@ -331,6 +336,98 @@ describe('Categories (E2E)', () => {
         systemKey: 'GROCERIES',
       });
       expect(await paths()).toEqual(['Food › Food shopping']);
+    });
+  });
+
+  describe('CAT-10 · Moving a category to another group', () => {
+    it('moves "Home › Internet" to "Bills" with its transactions and budget', async () => {
+      const home = await group('Home');
+      const bills = await group('Bills');
+      const internet = await category(home, 'Internet');
+      const checking = await openAccount(ledger);
+      const transactions = await writeTransactions(ledger, {
+        accountId: checking,
+        categoryId: internet,
+        count: 12,
+      });
+      const [november] = await writeBudgets(ledger, internet, ['2026-11-01']);
+
+      const res = await patchCategory(internet, { groupId: bills }).expect(200);
+
+      expect(res.body).toMatchObject({ id: internet, groupId: bills });
+      expect(await paths()).toEqual(['Bills › Internet', 'Home']);
+      const moved = await ledger.db.transaction.findMany({
+        where: { categoryId: internet },
+        select: { id: true },
+      });
+      expect(moved.map((t) => t.id).sort()).toEqual([...transactions].sort());
+      const budgets = await ledger.db.monthlyBudget.findMany({
+        where: { categoryId: internet },
+      });
+      expect(budgets.map((b) => [b.id, b.amount])).toEqual([[november, 30000]]);
+    });
+
+    it('stays where it is when moved to its own group', async () => {
+      const home = await group('Home');
+      const internet = await category(home, 'Internet');
+      await patchCategory(internet, { groupId: home }).expect(200);
+      expect(await paths()).toEqual(['Home › Internet']);
+    });
+
+    it('refuses a group that is not one of the user, a category included', async () => {
+      const home = await group('Home');
+      const internet = await category(home, 'Internet');
+      const rent = await category(home, 'Rent');
+      for (const groupId of [MISSING_ID, rent]) {
+        const res = await patchCategory(internet, { groupId }).expect(422);
+        expect((res.body as ErrorBody).error).toBe('GROUP_NOT_FOUND');
+      }
+      expect(await paths()).toEqual(['Home › Internet', 'Home › Rent']);
+    });
+
+    it('CAT-12: refuses a move into a group that has the name', async () => {
+      const home = await group('Home');
+      const car = await group('Car');
+      await category(home, 'Other');
+      const carOther = await category(car, 'Other');
+      const res = await patchCategory(carOther, { groupId: home }).expect(409);
+      expect((res.body as ErrorBody).error).toBe('CATEGORY_NAME_TAKEN');
+      expect(await paths()).toEqual(['Car › Other', 'Home › Other']);
+    });
+
+    it('moves and renames in one request', async () => {
+      const home = await group('Home');
+      const bills = await group('Bills');
+      const internet = await category(home, 'Internet');
+      await patchCategory(internet, { groupId: bills, name: 'Fibre' }).expect(
+        200,
+      );
+      expect(await paths()).toEqual(['Bills › Fibre', 'Home']);
+    });
+  });
+
+  describe('CAT-13 · Income and spending do not mix', () => {
+    it('refuses to move "Salary" to "Home", or "Rent" to "Income"', async () => {
+      const income = await group('Income', true);
+      const home = await group('Home');
+      const salary = await category(income, 'Salary');
+      const rent = await category(home, 'Rent');
+      const res = await patchCategory(salary, { groupId: home }).expect(422);
+      expect(res.body).toMatchObject({
+        error: 'INCOME_SPENDING_MISMATCH',
+        message:
+          'groupId: a category never moves between an income group and a spending group (D-74)',
+      });
+      await patchCategory(rent, { groupId: income }).expect(422);
+      expect(await paths()).toEqual(['Home › Rent', 'Income › Salary']);
+    });
+
+    it('moves an income category to another income group', async () => {
+      const income = await group('Income', true);
+      const work = await group('Work', true);
+      const salary = await category(income, 'Salary');
+      await patchCategory(salary, { groupId: work }).expect(200);
+      expect(await paths()).toEqual(['Income', 'Work › Salary']);
     });
   });
 });

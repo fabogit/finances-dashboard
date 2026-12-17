@@ -46,10 +46,15 @@ export class CategoriesController {
   @SerializeOptions({ schema: categoryResponseSchema })
   @ApiResponse({
     status: HttpStatus.OK,
-    description: 'The category as changed',
+    description: 'The category, renamed or moved',
     standardSchema: categoryResponseSchema,
   })
-  @ApiCategoryErrors('CATEGORY_NOT_FOUND', 'CATEGORY_NAME_TAKEN')
+  @ApiCategoryErrors(
+    'CATEGORY_NOT_FOUND',
+    'CATEGORY_NAME_TAKEN',
+    'GROUP_NOT_FOUND',
+    'INCOME_SPENDING_MISMATCH',
+  )
   update(
     @Param('id', { schema: idSchema }) id: string,
     @Body({ schema: updateCategorySchema }) dto: UpdateCategoryDto,

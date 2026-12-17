@@ -14,6 +14,7 @@ import {
   CategoryNameTakenError,
   expenseTypeOnIncome,
   groupNotFound,
+  incomeSpendingMismatch,
 } from './categories.errors.js';
 import { CategoriesRepository } from './categories.repository.js';
 import { CreateCategoryGroupDto } from './dto/create-category-group.dto.js';
@@ -98,7 +99,11 @@ export class CategoriesService {
     }
   }
 
-  /** Renames a category; a bootstrap category keeps its systemKey (CAT-8). */
+  /**
+   * Renames a category or moves it to another group of the same side
+   * (D-74); its transactions, budget amounts, payee defaults and rules follow
+   * it unchanged, and a bootstrap category keeps its systemKey (CAT-8).
+   */
   async updateCategory(
     id: string,
     dto: UpdateCategoryDto,
@@ -106,12 +111,25 @@ export class CategoriesService {
     const category = await this.categories.findCategory(id);
     if (!category) throw categoryNotFound();
     // An empty body changes nothing, not even updatedAt.
-    if (dto.name === undefined) return toCategoryResponse(category);
+    if (dto.name === undefined && dto.groupId === undefined) {
+      return toCategoryResponse(category);
+    }
+    if (dto.groupId !== undefined && dto.groupId !== category.groupId) {
+      const [from, to] = await Promise.all([
+        this.categories.findGroup(category.groupId),
+        this.categories.findGroup(dto.groupId),
+      ]);
+      if (!to) throw groupNotFound();
+      if (from?.isIncome !== to.isIncome) {
+        throw incomeSpendingMismatch('groupId');
+      }
+    }
     try {
       return toCategoryResponse(
         await this.categories.updateCategory(id, {
           name: dto.name,
-          nameKey: toNameKey(dto.name),
+          nameKey: dto.name === undefined ? undefined : toNameKey(dto.name),
+          groupId: dto.groupId,
         }),
       );
     } catch (error) {

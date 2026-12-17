@@ -32,6 +32,11 @@ export const CATEGORY_ERRORS = {
     description:
       'groupId is not a group of the user: it does not exist, belongs to another user, or is a category (D-27)',
   },
+  INCOME_SPENDING_MISMATCH: {
+    status: HttpStatus.UNPROCESSABLE_ENTITY,
+    description:
+      'The group of a move, or the target of a deletion, is on the other side of the income/spending line (D-74)',
+  },
   EXPENSE_TYPE_ON_INCOME: {
     status: HttpStatus.UNPROCESSABLE_ENTITY,
     description:

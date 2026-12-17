@@ -78,3 +78,21 @@ export function categoryGroupNotFound(): NotFoundException {
 export function categoryNotFound(): NotFoundException {
   return new NotFoundException('Category not found', 'CATEGORY_NOT_FOUND');
 }
+
+/**
+ * A category never crosses the income/spending line: past income would
+ * become spending (D-74, CAT-13). `field` names the value that would cross
+ * it: the group of a move, or the target of a deletion.
+ */
+export function incomeSpendingMismatch(
+  field: 'groupId' | 'targetCategoryId',
+): UnprocessableEntityException {
+  const what =
+    field === 'groupId'
+      ? 'a category never moves between an income group and a spending group'
+      : 'a deletion never moves the contents of a category across the income/spending line';
+  return new UnprocessableEntityException(
+    `${field}: ${what} (D-74)`,
+    'INCOME_SPENDING_MISMATCH',
+  );
+}
