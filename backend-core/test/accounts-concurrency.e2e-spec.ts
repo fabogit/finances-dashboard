@@ -1,5 +1,4 @@
 import { Logger } from '@nestjs/common';
-import { PrismaClient } from '@prisma/client';
 import request from 'supertest';
 import { toDbDate } from '../src/common/calendar-date.js';
 import {
@@ -10,52 +9,9 @@ import {
   resetWithFixedUser,
   writeTransaction,
 } from './support/ledger.js';
+import { holdRowLock, lockWaiters } from './support/locks.js';
 
 const ACCOUNTS = '/api/v1/accounts';
-
-/** How long a test waits for requests to queue on a lock before failing. */
-const LOCK_WAIT_TIMEOUT_MS = 3000;
-
-/**
- * Runs `during` inside a database transaction of the test that holds the
- * account lock, the row lock the module takes (`SELECT … FOR UPDATE`), and
- * releases it when `during` returns.
- */
-async function holdAccountLock(
-  db: PrismaClient,
-  accountId: string,
-  during: () => Promise<void>,
-): Promise<void> {
-  await db.$transaction(
-    async (tx) => {
-      await tx.$queryRaw`SELECT 1 FROM "Account" WHERE "id" = ${accountId}::uuid FOR UPDATE`;
-      await during();
-    },
-    { timeout: LOCK_WAIT_TIMEOUT_MS * 2 },
-  );
-}
-
-/**
- * How many sessions of the test database wait on a lock, once `expected` of
- * them do or after LOCK_WAIT_TIMEOUT_MS: the requests that reached the
- * account lock while the test holds it.
- */
-async function lockWaiters(
-  db: PrismaClient,
-  expected: number,
-): Promise<number> {
-  const deadline = Date.now() + LOCK_WAIT_TIMEOUT_MS;
-  let waiting = 0;
-  while (Date.now() < deadline) {
-    const [row] = await db.$queryRaw<{ n: number }[]>`
-      SELECT count(*)::int AS n FROM pg_stat_activity
-      WHERE datname = current_database() AND wait_event_type = 'Lock'`;
-    waiting = row.n;
-    if (waiting >= expected) return waiting;
-    await new Promise((resolve) => setTimeout(resolve, 20));
-  }
-  return waiting;
-}
 
 /** Sends a request now and answers its response when it comes. */
 const send = (test: request.Test): Promise<request.Response> =>
@@ -153,7 +109,7 @@ describe('Accounts under concurrent writes (E2E)', () => {
     const url = `${ACCOUNTS}/${checking}/balance-adjustments`;
     const pending: Promise<request.Response>[] = [];
 
-    await holdAccountLock(ledger.db, checking, async () => {
+    await holdRowLock(ledger.db, 'Account', checking, async () => {
       pending.push(send(request(ledger.server).post(url).send(body)));
       pending.push(send(request(ledger.server).post(url).send(body)));
       // Both wait, and neither has written. Without the account lock they
@@ -189,7 +145,7 @@ describe('Accounts under concurrent writes (E2E)', () => {
     const fineco = await openAccount(100000, '2026-03-01');
     const pending: Promise<request.Response>[] = [];
 
-    await holdAccountLock(ledger.db, fineco, async () => {
+    await holdRowLock(ledger.db, 'Account', fineco, async () => {
       pending.push(
         send(
           request(ledger.server)
@@ -246,7 +202,7 @@ describe('Accounts under concurrent writes (E2E)', () => {
       const pending: Promise<request.Response>[] = [];
 
       // Queued on the lock in this order: PostgreSQL grants it in turn.
-      await holdAccountLock(ledger.db, checking, async () => {
+      await holdRowLock(ledger.db, 'Account', checking, async () => {
         pending.push(order[0]());
         expect(await lockWaiters(ledger.db, 1)).toBe(1);
         pending.push(order[1]());
