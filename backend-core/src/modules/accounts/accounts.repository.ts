@@ -106,6 +106,27 @@ export class AccountsRepository {
     }
   }
 
+  /**
+   * Changes the descriptive fields of an account the user has. Throws
+   * `AccountNameTakenError` when the new name key is taken (D-110).
+   */
+  async update(
+    id: string,
+    data: {
+      name?: string;
+      nameKey?: string;
+      type?: AccountType;
+      institution?: string | null;
+    },
+  ): Promise<void> {
+    try {
+      await this.prisma.account.update({ where: { id }, data });
+    } catch (error) {
+      if (isNameKeyConflict(error)) throw new AccountNameTakenError();
+      throw error;
+    }
+  }
+
   /** The account with its starting balance, or null if the user has no such account. */
   async findById(id: string): Promise<AccountWithStart | null> {
     const account = await this.prisma.account.findUnique({ where: { id } });

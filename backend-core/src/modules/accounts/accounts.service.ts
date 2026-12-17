@@ -10,6 +10,7 @@ import {
   BalanceResponse,
 } from './dto/account-response.dto.js';
 import { CreateAccountDto } from './dto/create-account.dto.js';
+import { UpdateAccountDto } from './dto/update-account.dto.js';
 
 /**
  * The currency of every account: EUR is the only one in the MVP (D-07, D-59).
@@ -75,6 +76,25 @@ export class AccountsService {
   /** One account of the user with its current balance (D-66). */
   async get(id: string): Promise<AccountResponse> {
     return this.respond(await this.find(id));
+  }
+
+  /**
+   * Changes the name, the type or the institution. Allowed on a closed
+   * account too: none of them moves its balance (D-115).
+   */
+  async update(id: string, dto: UpdateAccountDto): Promise<AccountResponse> {
+    await this.find(id);
+    try {
+      await this.accounts.update(id, {
+        name: dto.name,
+        nameKey: dto.name === undefined ? undefined : toNameKey(dto.name),
+        type: dto.type,
+        institution: dto.institution,
+      });
+    } catch (error) {
+      throw translate(error);
+    }
+    return this.get(id);
   }
 
   /** The balance of an account at a date, today when none is given. */

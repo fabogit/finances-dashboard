@@ -338,6 +338,102 @@ describe('Accounts (E2E)', () => {
     });
   });
 
+  describe('Editing an account', () => {
+    const patch = (id: string, body: Record<string, unknown>) =>
+      request(ledger.server).patch(`${ACCOUNTS}/${id}`).send(body);
+
+    it('BAL-13: on-budget is fixed at creation', async () => {
+      const deposit = await open(opening({ name: 'Deposit', type: 'SAVINGS' }));
+
+      const res = await patch(deposit.id, { isOnBudget: false }).expect(400);
+
+      expect(res.body).toMatchObject({
+        statusCode: 400,
+        error: 'Bad Request',
+        message:
+          'isOnBudget: cannot be changed after the account is created (D-64)',
+      });
+      const stored = await ledger.db.account.findUniqueOrThrow({
+        where: { id: deposit.id },
+      });
+      expect(stored.isOnBudget).toBe(true);
+    });
+
+    it('changes the name, the type and the institution, and keeps the rest', async () => {
+      const fineco = await open(opening({ institution: 'Fineco Bank' }));
+
+      const res = await patch(fineco.id, {
+        name: ' Fineco savings ',
+        type: 'SAVINGS',
+        institution: null,
+      }).expect(200);
+
+      expect(res.body).toEqual({
+        ...fineco,
+        name: 'Fineco savings',
+        type: 'SAVINGS',
+        institution: null,
+        updatedAt: expect.any(String) as string,
+      });
+      const stored = await ledger.db.account.findUniqueOrThrow({
+        where: { id: fineco.id },
+      });
+      expect(stored.nameKey).toBe('fineco savings');
+    });
+
+    it('changes only the case of its own name', async () => {
+      const fineco = await open(opening({ name: 'fineco' }));
+
+      const res = await patch(fineco.id, { name: 'Fineco' }).expect(200);
+      expect((res.body as AccountBody).name).toBe('Fineco');
+    });
+
+    it('answers 409 ACCOUNT_NAME_TAKEN to the name of another account', async () => {
+      await open(opening({ name: 'Checking' }));
+      const fineco = await open(opening());
+
+      const res = await patch(fineco.id, { name: 'CHECKING' }).expect(409);
+      expect(res.body).toMatchObject({ error: 'ACCOUNT_NAME_TAKEN' });
+      const stored = await ledger.db.account.findUniqueOrThrow({
+        where: { id: fineco.id },
+      });
+      expect(stored.name).toBe('Fineco');
+    });
+
+    it('renames a closed account, which moves no balance (D-115)', async () => {
+      const old = await open(opening({ name: 'Old savings' }));
+      await ledger.db.account.update({
+        where: { id: old.id },
+        data: { closedAt: new Date('2026-11-01T00:00:00.000Z') },
+      });
+
+      const res = await patch(old.id, { name: 'Old savings (closed)' }).expect(
+        200,
+      );
+      expect(res.body).toMatchObject({
+        name: 'Old savings (closed)',
+        closedAt: '2026-11-01',
+      });
+    });
+
+    it('leaves the account as it is with an empty body', async () => {
+      const fineco = await open(opening());
+
+      const res = await patch(fineco.id, {}).expect(200);
+      expect(res.body).toEqual({
+        ...fineco,
+        updatedAt: expect.any(String) as string,
+      });
+    });
+
+    it('answers 404 ACCOUNT_NOT_FOUND to an account that does not exist', async () => {
+      const res = await patch('00000000-0000-4000-8000-000000000000', {
+        name: 'X',
+      }).expect(404);
+      expect(res.body).toMatchObject({ error: 'ACCOUNT_NOT_FOUND' });
+    });
+  });
+
   describe('Balance at a date', () => {
     it('BAL-1: a back-dated import changes the past balance', async () => {
       const fineco = await open(opening());

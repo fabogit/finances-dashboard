@@ -4,6 +4,7 @@ import {
   Get,
   HttpStatus,
   Param,
+  Patch,
   Post,
   Query,
   SerializeOptions,
@@ -24,6 +25,8 @@ import { balanceQuerySchema } from './dto/balance-query.dto.js';
 import type { BalanceQueryDto } from './dto/balance-query.dto.js';
 import { createAccountSchema } from './dto/create-account.dto.js';
 import type { CreateAccountDto } from './dto/create-account.dto.js';
+import { updateAccountSchema } from './dto/update-account.dto.js';
+import type { UpdateAccountDto } from './dto/update-account.dto.js';
 
 /** The accounts of the user and their balances (balances.md). */
 @ApiTags('Accounts')
@@ -70,6 +73,22 @@ export class AccountsController {
     @Param('id', { schema: accountIdSchema }) id: string,
   ): Promise<AccountResponse> {
     return this.accounts.get(id);
+  }
+
+  @Patch(':id')
+  @SerializeOptions({ schema: accountResponseSchema })
+  @ApiResponse({
+    status: HttpStatus.OK,
+    description:
+      'The account with its new name, type or institution; isOnBudget is refused (D-64)',
+    standardSchema: accountResponseSchema,
+  })
+  @ApiAccountErrors(HttpStatus.NOT_FOUND, HttpStatus.CONFLICT)
+  update(
+    @Param('id', { schema: accountIdSchema }) id: string,
+    @Body({ schema: updateAccountSchema }) dto: UpdateAccountDto,
+  ): Promise<AccountResponse> {
+    return this.accounts.update(id, dto);
   }
 
   @Get(':id/balance')
