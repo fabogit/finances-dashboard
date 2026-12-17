@@ -260,5 +260,36 @@ describe('Accounts isolation (E2E)', () => {
         ),
       ).toEqual([{ amount: 100000, date: '2026-03-01' }, 20000]);
     });
+
+    it("locking several accounts, one of another user's makes them all missing", async () => {
+      const mine = await request(ledger.server)
+        .post(ACCOUNTS)
+        .send({
+          name: 'Checking',
+          type: 'CHECKING',
+          isOnBudget: true,
+          startingBalance: { amount: 5000, date: '2026-03-01' },
+        })
+        .expect(201);
+      const myAccount = (mine.body as { id: string }).id;
+      const work = vi.fn(() => Promise.resolve('locked'));
+
+      await expect(
+        asUser(ledger, FIXED_USER_ID, () =>
+          repository.withLockedAccounts([myAccount, othersAccount], work),
+        ),
+      ).rejects.toBeInstanceOf(AccountMissingError);
+      expect(work).not.toHaveBeenCalled();
+
+      // Neither account is left locked: both owners lock theirs at once.
+      const started = Date.now();
+      await asUser(ledger, FIXED_USER_ID, () =>
+        repository.withLockedAccount(myAccount, () => Promise.resolve()),
+      );
+      await asUser(ledger, otherUser, () =>
+        repository.withLockedAccount(othersAccount, () => Promise.resolve()),
+      );
+      expect(Date.now() - started).toBeLessThan(NO_WAIT_MS);
+    });
   });
 });

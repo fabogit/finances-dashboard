@@ -626,6 +626,19 @@ describe('Accounts (E2E)', () => {
       // (D-25): the analytics side is #95's to test.
     });
 
+    it('an id in upper case names the same account under the lock', async () => {
+      // A UUID is case-insensitive, and the route accepts either case.
+      const checking = await checkingAt123450();
+
+      await confirm(checking.id.toUpperCase(), {
+        balance: 123000,
+        date: '2026-10-31',
+      }).expect(200);
+
+      expect(await adjustments(checking.id)).toHaveLength(1);
+      expect(await balanceAt(checking.id, '2026-10-31')).toBe(123000);
+    });
+
     it('BAL-3: reconciliation with a difference', async () => {
       const checking = await checkingAt123450();
       ledger.clock.set(new Date('2026-11-10T12:00:00.000Z'));

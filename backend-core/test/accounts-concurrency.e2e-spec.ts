@@ -9,6 +9,7 @@ import {
   resetWithFixedUser,
   writeTransaction,
 } from './support/ledger.js';
+import { AccountsRepository } from '../src/modules/accounts/accounts.repository.js';
 import { holdRowLock, lockWaiters } from './support/locks.js';
 
 const ACCOUNTS = '/api/v1/accounts';
@@ -33,11 +34,15 @@ describe('Accounts under concurrent writes (E2E)', () => {
     return (res.body as { balance: number }).balance;
   };
 
-  const openAccount = async (amount: number, date: string): Promise<string> => {
+  const openAccount = async (
+    amount: number,
+    date: string,
+    name = 'Fineco',
+  ): Promise<string> => {
     const res = await request(ledger.server)
       .post(ACCOUNTS)
       .send({
-        name: 'Fineco',
+        name,
         type: 'CHECKING',
         isOnBudget: true,
         startingBalance: { amount, date },
@@ -224,4 +229,40 @@ describe('Accounts under concurrent writes (E2E)', () => {
       ).toBe(adjustmentsLeft);
     },
   );
+
+  it('D-139: two writes that lock the same accounts in opposite orders do not deadlock', async () => {
+    const repository = ledger.app.get(AccountsRepository);
+    const fineco = await openAccount(100000, '2026-03-01');
+    const savings = await openAccount(50000, '2026-03-01', 'Savings');
+    // A write that changes both accounts, as a transfer of #74 will: each
+    // adds an adjustment to the two accounts it names, in its own order.
+    const write = (ids: string[]) =>
+      asUser(ledger, FIXED_USER_ID, () =>
+        repository.withLockedAccounts(ids, async (accounts) => {
+          for (const account of accounts) {
+            await account.addAdjustment(-100, '2026-03-02');
+          }
+          return accounts.map((account) => account.id);
+        }),
+      );
+    const pending: Promise<string[]>[] = [];
+
+    // Both queue while the test holds Fineco: the first asks for Fineco then
+    // Savings, the second for Savings then Fineco. Locking in the order given,
+    // the second would take Savings and the two would wait for each other.
+    await holdRowLock(ledger.db, 'Account', fineco, async () => {
+      pending.push(write([fineco, savings]));
+      expect(await lockWaiters(ledger.db, 1)).toBe(1);
+      pending.push(write([savings, fineco]));
+      expect(await lockWaiters(ledger.db, 2)).toBe(2);
+    });
+
+    // Both commit, and each answers its accounts in the order it gave.
+    expect(await Promise.all(pending)).toEqual([
+      [fineco, savings],
+      [savings, fineco],
+    ]);
+    expect(await balanceAt(fineco, '2026-03-31')).toBe(99800);
+    expect(await balanceAt(savings, '2026-03-31')).toBe(49800);
+  });
 });

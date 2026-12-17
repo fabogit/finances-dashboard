@@ -17,6 +17,11 @@ import {
   AccountNameTakenError,
 } from './accounts.errors.js';
 
+/** The scoped client inside an interactive `$transaction`. */
+type ScopedTransaction = Parameters<
+  Parameters<PrismaService['$transaction']>[0]
+>[0];
+
 /** An account with its starting balance. */
 export interface AccountWithStart {
   account: Account;
@@ -30,6 +35,7 @@ export interface AccountWithStart {
  * account waits until this one commits, then reads what it wrote.
  */
 export interface LockedAccount {
+  id: string;
   closedAt: CalendarDate | null;
   startingBalance: StartingBalance;
   /** The balance at a date, as `AccountsRepository.balanceAt`. */
@@ -181,71 +187,61 @@ export class AccountsRepository {
    * account (`SELECT … FOR UPDATE`): the account lock. Every write that reads
    * the balance or the dates of an account's transactions before writing one
    * takes it, so that two such writes on one account run one after the other
-   * (balances.md § Concurrent writes). The lock is raw SQL, which the
-   * extension does not see: it filters on the user of the context itself, so
-   * another user's account is never locked nor waited for, and is missing
-   * like one that does not exist (AccountMissingError).
+   * (balances.md § Concurrent writes). The single-account case of
+   * `withLockedAccounts`.
    */
   async withLockedAccount<T>(
     id: string,
     work: (account: LockedAccount) => Promise<T>,
   ): Promise<T> {
+    return this.withLockedAccounts([id], ([account]) => work(account));
+  }
+
+  /**
+   * Runs `work` in a database transaction that first locks the rows of every
+   * account in `ids`, in one query and in order of id (D-139): a write that
+   * changes several accounts, such as a transfer, takes them all at once, so
+   * two writes that name the same accounts in different orders queue on the
+   * first of them instead of deadlocking. `work` gets the accounts in the
+   * order of `ids`, a repeated id once per mention. The lock is raw SQL, which
+   * the extension does not see: it filters on the user of the context itself,
+   * so another user's account is never locked nor waited for, and is missing
+   * like one that does not exist (AccountMissingError, when any is missing).
+   */
+  async withLockedAccounts<T>(
+    ids: string[],
+    work: (accounts: LockedAccount[]) => Promise<T>,
+  ): Promise<T> {
     const userId = this.userId('lock');
+    // PostgreSQL answers a uuid in lower case, whatever case it was given in.
+    const wanted = ids.map((id) => id.toLowerCase());
+    const unique = [...new Set(wanted)];
     return this.prisma.$transaction(async (tx) => {
-      const rows = await tx.$queryRaw<{ closedAt: Date | null }[]>`
-        SELECT "closedAt" FROM "Account"
-        WHERE "id" = ${id}::uuid AND "userId" = ${userId}::uuid
+      // One query, in order of id: two writes that lock the same accounts
+      // queue on the first of them and cannot deadlock (D-139).
+      const rows = await tx.$queryRaw<{ id: string; closedAt: Date | null }[]>`
+        SELECT "id", "closedAt" FROM "Account"
+        WHERE "id" = ANY(${unique}::uuid[]) AND "userId" = ${userId}::uuid
+        ORDER BY "id"
         FOR UPDATE`;
-      if (rows.length === 0) throw new AccountMissingError();
-      const start = await tx.transaction.findFirstOrThrow({
-        where: { accountId: id, kind: 'STARTING_BALANCE' },
-        select: { id: true, amount: true, date: true },
+      if (rows.length !== unique.length) throw new AccountMissingError();
+      const closedAt = new Map(rows.map((row) => [row.id, row.closedAt]));
+      const starts = await tx.transaction.findMany({
+        where: { accountId: { in: unique }, kind: 'STARTING_BALANCE' },
+        select: { id: true, accountId: true, amount: true, date: true },
       });
-      return work({
-        closedAt: rows[0].closedAt ? fromDbDate(rows[0].closedAt) : null,
-        startingBalance: { amount: start.amount, date: fromDbDate(start.date) },
-        balanceAt: async (date) => {
-          const result = await tx.transaction.aggregate({
-            where: { accountId: id, date: { lte: toDbDate(date) } },
-            _sum: { amount: true },
-          });
-          return sumToCents(result._sum.amount);
-        },
-        earliestTransactionBefore: async (date) => {
-          const earliest = await tx.transaction.findFirst({
-            where: {
-              accountId: id,
-              kind: { not: 'STARTING_BALANCE' },
-              date: { lt: toDbDate(date) },
-            },
-            orderBy: { date: 'asc' },
-            select: { date: true },
-          });
-          return earliest ? fromDbDate(earliest.date) : null;
-        },
-        addAdjustment: async (amount, date) => {
-          const row = await tx.transaction.create({
-            data: {
-              userId,
-              accountId: id,
-              kind: 'ADJUSTMENT',
-              amount,
-              date: toDbDate(date),
-            },
-          });
-          return { id: row.id, amount: row.amount, date: fromDbDate(row.date) };
-        },
-        updateStartingBalance: async (change) => {
-          await tx.transaction.update({
-            where: { id: start.id },
-            data: {
-              amount: change.amount,
-              date:
-                change.date === undefined ? undefined : toDbDate(change.date),
-            },
-          });
-        },
-      });
+      const startOf = new Map(starts.map((start) => [start.accountId, start]));
+      const locked = new Map(
+        unique.map((id) => {
+          const start = startOf.get(id);
+          if (!start) throw new Error(`Account ${id} has no starting balance`);
+          return [
+            id,
+            lockedAccount(tx, userId, id, closedAt.get(id) ?? null, start),
+          ];
+        }),
+      );
+      return work(wanted.map((id) => locked.get(id) as LockedAccount));
     });
   }
 
@@ -358,4 +354,59 @@ function isRecordMissing(error: unknown): boolean {
     error instanceof Prisma.PrismaClientKnownRequestError &&
     error.code === 'P2025'
   );
+}
+
+/** The operations on one locked account, inside the transaction that holds its lock. */
+function lockedAccount(
+  tx: ScopedTransaction,
+  userId: string,
+  id: string,
+  closedAt: Date | null,
+  start: { id: string; amount: number; date: Date },
+): LockedAccount {
+  return {
+    id,
+    closedAt: closedAt ? fromDbDate(closedAt) : null,
+    startingBalance: { amount: start.amount, date: fromDbDate(start.date) },
+    balanceAt: async (date) => {
+      const result = await tx.transaction.aggregate({
+        where: { accountId: id, date: { lte: toDbDate(date) } },
+        _sum: { amount: true },
+      });
+      return sumToCents(result._sum.amount);
+    },
+    earliestTransactionBefore: async (date) => {
+      const earliest = await tx.transaction.findFirst({
+        where: {
+          accountId: id,
+          kind: { not: 'STARTING_BALANCE' },
+          date: { lt: toDbDate(date) },
+        },
+        orderBy: { date: 'asc' },
+        select: { date: true },
+      });
+      return earliest ? fromDbDate(earliest.date) : null;
+    },
+    addAdjustment: async (amount, date) => {
+      const row = await tx.transaction.create({
+        data: {
+          userId,
+          accountId: id,
+          kind: 'ADJUSTMENT',
+          amount,
+          date: toDbDate(date),
+        },
+      });
+      return { id: row.id, amount: row.amount, date: fromDbDate(row.date) };
+    },
+    updateStartingBalance: async (change) => {
+      await tx.transaction.update({
+        where: { id: start.id },
+        data: {
+          amount: change.amount,
+          date: change.date === undefined ? undefined : toDbDate(change.date),
+        },
+      });
+    },
+  };
 }

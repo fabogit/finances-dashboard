@@ -24,6 +24,7 @@ function fakeRepository(overrides: Partial<LockedAccount> = {}) {
   };
   const startingBalance = { amount: 100000, date: '2026-03-01' };
   const locked: LockedAccount = {
+    id: account.id,
     closedAt: null,
     startingBalance,
     balanceAt: () => Promise.resolve(100000),
