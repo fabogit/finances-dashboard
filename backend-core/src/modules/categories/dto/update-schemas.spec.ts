@@ -1,3 +1,6 @@
+import { createCategorySchema } from './create-category.dto.js';
+import { deletionRequestSchema } from './deletion-request.dto.js';
+import { idSchema } from './category-fields.js';
 import { updateCategoryGroupSchema } from './update-category-group.dto.js';
 import { updateCategorySchema } from './update-category.dto.js';
 
@@ -51,5 +54,20 @@ describe('update schemas of the categories module (ADR-0010)', () => {
     expect(updateCategorySchema.parse({ expenseType: 'WANTS' })).toEqual({
       expenseType: 'WANTS',
     });
+  });
+
+  it('read every id in lower case, in a path or in a body', () => {
+    const upper = '7D1C4A52-0B7E-4F3E-9A51-2A8C3F0E6B11';
+    const lower = upper.toLowerCase();
+    expect(idSchema.parse(upper)).toBe(lower);
+    expect(deletionRequestSchema.parse({ targetCategoryId: upper })).toEqual({
+      targetCategoryId: lower,
+    });
+    expect(updateCategorySchema.parse({ groupId: upper })).toEqual({
+      groupId: lower,
+    });
+    expect(
+      createCategorySchema.parse({ groupId: upper, name: 'Rent' }),
+    ).toMatchObject({ groupId: lower });
   });
 });

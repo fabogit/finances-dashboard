@@ -22,5 +22,10 @@ export const categoryNameSchema = z
 /** The 50/30/20 classification of a spending category (D-62). */
 export const expenseTypeSchema = z.enum(ExpenseType);
 
-/** The id of a group or of a category, in a path or in a body. */
-export const idSchema = z.uuid();
+/**
+ * The id of a group or of a category, in a path or in a body, in lower case:
+ * a UUID is the same in either case, and the database answers it in lower
+ * case. Normalised here, once, so that the service and the repository compare
+ * and order ids as strings (the keys of the counts, the order of the locks).
+ */
+export const idSchema = z.uuid().toLowerCase();

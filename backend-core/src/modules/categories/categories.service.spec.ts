@@ -128,8 +128,8 @@ describe('CategoriesService', () => {
 
     it.each([
       [
-        'the category itself, in another case',
-        RESTAURANTS.toUpperCase(),
+        'the category itself',
+        RESTAURANTS,
         restaurants,
         'DELETION_TARGET_IS_SELF',
       ],

@@ -111,7 +111,10 @@ export interface NewCategory {
 
 /**
  * Category groups and categories in the database. The only class of the
- * module that talks to Prisma: it holds no rule and throws no HTTP error.
+ * module that talks to Prisma: it checks no request and throws no HTTP
+ * error; of the rules it holds only how a deletion writes (its order, and
+ * what goes with no target, D-76, D-95). Ids come in lower case, as
+ * `idSchema` gives them: the locks are ordered and matched as strings.
  * Every model query goes through the scoped client, which adds the user of
  * the request context (D-48); a create names `userId` only because Prisma's
  * types ask for it, and the extension sets it anyway. Raw SQL, which the
@@ -229,13 +232,11 @@ export class CategoriesRepository {
    * category, CategoryBusyError when the lock wait runs out (D-139, D-140).
    */
   async withCategoryDeletion<T>(
-    categoryId: string,
-    targetId: string | null,
+    id: string,
+    target: string | null,
     work: (deletion: CategoryDeletion) => Promise<T>,
   ): Promise<T> {
     const userId = this.userId('withCategoryDeletion');
-    const id = categoryId.toLowerCase();
-    const target = targetId?.toLowerCase() ?? null;
     return this.locking(async (tx) => {
       const wanted: LockRequest[] = [{ ids: [id], mode: 'UPDATE' }];
       if (target !== null && target !== id) {
@@ -260,11 +261,10 @@ export class CategoriesRepository {
    */
   async withGroupDeletion<T>(
     groupId: string,
-    targetId: string | null,
+    target: string | null,
     work: (deletion: GroupDeletion) => Promise<T>,
   ): Promise<T> {
     const userId = this.userId('withGroupDeletion');
-    const target = targetId?.toLowerCase() ?? null;
     return this.locking(async (tx) => {
       const rows = await tx.$queryRaw<{ id: string }[]>`
         SELECT "id" FROM "CategoryGroup"
@@ -354,7 +354,7 @@ async function lockInOrder(
   requests: LockRequest[],
 ): Promise<Map<string, LockedCategory>> {
   const each = requests
-    .flatMap((r) => r.ids.map((id) => ({ ...r, id: id.toLowerCase() })))
+    .flatMap((r) => r.ids.map((id) => ({ ...r, id })))
     .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   const batches: {
     ids: string[];

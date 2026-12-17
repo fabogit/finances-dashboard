@@ -316,7 +316,7 @@ function checkCategoryTarget(
   target: CategorySide | null | undefined,
 ): void {
   if (targetId === null) return;
-  if (targetId.toLowerCase() === category.id) throw deletionTargetIsSelf();
+  if (targetId === category.id) throw deletionTargetIsSelf();
   if (!target) throw unknownDeletionTarget();
   if (target.isIncome !== category.isIncome) {
     throw incomeSpendingMismatch('targetCategoryId');

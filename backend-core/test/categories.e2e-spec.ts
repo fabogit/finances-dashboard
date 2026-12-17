@@ -630,6 +630,28 @@ describe('Categories (E2E)', () => {
       }
     });
 
+    it('counts the same for ids written in upper case, as the confirmation deletes them', async () => {
+      // A UUID is the same in either case; the preview must not hide what
+      // the confirmation drops (D-29).
+      const { restaurants, expenses } = await restaurantsSituation();
+      const res = await previewDeletion(
+        restaurants.toUpperCase(),
+        expenses.toUpperCase(),
+      ).expect(200);
+      expect(res.body).toEqual({
+        categoryId: restaurants,
+        targetCategoryId: expenses,
+        counts: {
+          transactions: 230,
+          monthlyBudgets: 12,
+          payees: 8,
+          ruleActions: 3,
+          templateMappings: 0,
+        },
+        warnings: ['MONTHLY_BUDGETS_DELETED'],
+      });
+    });
+
     it('answers 404 to a category that does not exist', async () => {
       const res = await previewDeletion(MISSING_ID, null).expect(404);
       expect((res.body as ErrorBody).error).toBe('CATEGORY_NOT_FOUND');
