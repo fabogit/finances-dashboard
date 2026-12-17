@@ -10,6 +10,8 @@ import {
   categoryNotFound,
   categoryGroupNameTaken,
   CategoryGroupNameTakenError,
+  categoryBusy,
+  CategoryBusyError,
   CategoryGroupMissingError,
   CategoryMissingError,
   categoryNameTaken,
@@ -393,6 +395,7 @@ function translate(error: unknown): unknown {
   }
   if (error instanceof CategoryNameTakenError) return categoryNameTaken();
   if (error instanceof CategoryMissingError) return categoryNotFound();
+  if (error instanceof CategoryBusyError) return categoryBusy();
   if (error instanceof CategoryGroupMissingError) {
     return categoryGroupNotFound();
   }

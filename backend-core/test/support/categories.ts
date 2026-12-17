@@ -1,8 +1,9 @@
-import { PrismaClient } from '@prisma/client';
+import { Prisma, PrismaClient } from '@prisma/client';
 import request from 'supertest';
 import { toDbDate } from '../../src/common/calendar-date.js';
 import { toNameKey } from '../../src/common/name-key.js';
 import { asUser, FIXED_USER_ID, LedgerApp } from './ledger.js';
+import { LOCK_WAIT_TIMEOUT_MS } from './locks.js';
 
 /*
  * The data the examples of the categories flow need and that only later
@@ -209,4 +210,25 @@ export async function referencesTo(
     ruleActions,
     templateMappings,
   };
+}
+
+/**
+ * Runs `write` in a database transaction of the test and keeps it open, not
+ * committed, while `during` runs; then commits it. The write that a request
+ * of #74 or of the rules could make at the same moment as a deletion: its
+ * foreign key holds a `FOR KEY SHARE` lock on the category it points to until
+ * it commits, which a deletion that locks the category waits for.
+ */
+export async function holdUncommittedWrite(
+  db: PrismaClient,
+  write: (tx: Prisma.TransactionClient) => Promise<unknown>,
+  during: () => Promise<void>,
+): Promise<void> {
+  await db.$transaction(
+    async (tx) => {
+      await write(tx);
+      await during();
+    },
+    { timeout: LOCK_WAIT_TIMEOUT_MS * 2 },
+  );
 }

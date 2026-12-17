@@ -110,6 +110,7 @@ export class CategoriesController {
     'DELETION_TARGET_NOT_FOUND',
     'DELETION_TARGET_IS_SELF',
     'INCOME_SPENDING_MISMATCH',
+    'CATEGORY_BUSY',
   )
   confirmDeletion(
     @Param('id', { schema: idSchema }) id: string,

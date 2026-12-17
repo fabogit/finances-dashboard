@@ -115,6 +115,7 @@ export class CategoryGroupsController {
     'DELETION_TARGET_NOT_FOUND',
     'DELETION_TARGET_IN_GROUP',
     'INCOME_SPENDING_MISMATCH',
+    'CATEGORY_BUSY',
   )
   confirmDeletion(
     @Param('id', { schema: idSchema }) id: string,

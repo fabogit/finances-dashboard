@@ -56,6 +56,11 @@ export const CATEGORY_ERRORS = {
     description:
       'A 50/30/20 classification on a category of an income group: it classifies spending only (D-62, D-74)',
   },
+  CATEGORY_BUSY: {
+    status: HttpStatus.SERVICE_UNAVAILABLE,
+    description:
+      'Another write held the rows of the deletion too long: nothing was written; send the same request again after Retry-After seconds (D-140)',
+  },
 } as const;
 
 export type CategoryErrorCode = keyof typeof CATEGORY_ERRORS;

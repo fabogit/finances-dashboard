@@ -2,20 +2,42 @@ import { Inject, Injectable } from '@nestjs/common';
 import { Category, CategoryGroup, ExpenseType, Prisma } from '@prisma/client';
 import { ClsService } from 'nestjs-cls';
 import { uniqueFieldsOf } from '../../common/prisma-errors.js';
+import {
+  isRowLockBusy,
+  ROW_LOCK_TRANSACTION_OPTIONS,
+  setLockTimeout,
+} from '../../common/row-lock.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { MissingUserContextError } from '../../prisma/user-scope.js';
 import { RequestContext } from '../../request-context/request-context.js';
 import {
+  CategoryBusyError,
   CategoryGroupMissingError,
   CategoryGroupNameTakenError,
   CategoryMissingError,
   CategoryNameTakenError,
 } from './categories.errors.js';
 
+/** The scoped client inside an interactive `$transaction`. */
+type ScopedTransaction = Parameters<
+  Parameters<PrismaService['$transaction']>[0]
+>[0];
+
 /** The scoped client, or the scoped client inside an interactive `$transaction`. */
-type ScopedClient =
-  | PrismaService
-  | Parameters<Parameters<PrismaService['$transaction']>[0]>[0];
+type ScopedClient = PrismaService | ScopedTransaction;
+
+/** Rows to lock in one mode: `FOR UPDATE`, or `FOR KEY SHARE` for a target. */
+interface LockRequest {
+  ids: string[];
+  mode: 'UPDATE' | 'KEY SHARE';
+  /** Only the rows still in this group, for the categories of a group. */
+  groupId?: string;
+}
+
+/** A category as its lock reads it. */
+interface LockedCategory extends CategorySide {
+  nameKey: string;
+}
 
 /** A category and the side of its group (D-74). */
 export interface CategorySide {
@@ -186,18 +208,8 @@ export class CategoriesRepository {
   }
 
   /** The category with the side of its group, or null if the user has none with this id. */
-  async findCategorySide(id: string): Promise<CategorySide | null> {
-    const category = await this.prisma.category.findUnique({ where: { id } });
-    if (!category) return null;
-    const group = await this.prisma.categoryGroup.findUniqueOrThrow({
-      where: { id: category.groupId },
-    });
-    return {
-      id: category.id,
-      groupId: category.groupId,
-      name: category.name,
-      isIncome: group.isIncome,
-    };
+  findCategorySide(id: string): Promise<CategorySide | null> {
+    return readSide(this.prisma, id);
   }
 
   /** What points to each of the categories (D-29, D-95), by category id. */
@@ -206,59 +218,105 @@ export class CategoriesRepository {
   }
 
   /**
-   * Runs `work` in one database transaction with the category to delete and
-   * the target read in it; throws CategoryMissingError when the user has no
-   * such category. Everything `work` writes commits together, or nothing.
+   * Runs `work` in one database transaction that first locks the category to
+   * delete (`FOR UPDATE`) and the target (`FOR KEY SHARE`), in order of id:
+   * the category lock (categories.md § Concurrent writes). A write that
+   * points to the category holds `FOR KEY SHARE` on it through its foreign
+   * key until it commits, so the deletion waits for it and then moves it; one
+   * that comes later waits for the deletion and fails on the foreign key. The
+   * target can still be written, not deleted; two crossed deletions queue on
+   * the lower id. Throws CategoryMissingError when the user has no such
+   * category, CategoryBusyError when the lock wait runs out (D-139, D-140).
    */
   async withCategoryDeletion<T>(
     categoryId: string,
     targetId: string | null,
     work: (deletion: CategoryDeletion) => Promise<T>,
   ): Promise<T> {
-    return this.prisma.$transaction(async (tx) => {
-      const category = await readSide(tx, categoryId);
+    const userId = this.userId('withCategoryDeletion');
+    const id = categoryId.toLowerCase();
+    const target = targetId?.toLowerCase() ?? null;
+    return this.locking(async (tx) => {
+      const wanted: LockRequest[] = [{ ids: [id], mode: 'UPDATE' }];
+      if (target !== null && target !== id) {
+        wanted.push({ ids: [target], mode: 'KEY SHARE' });
+      }
+      const locked = await lockInOrder(tx, userId, wanted);
+      const category = locked.get(id);
       if (!category) throw new CategoryMissingError();
-      const target =
-        targetId === null ? undefined : await readSide(tx, targetId);
-      return work(deletionIn(tx, [category], target));
+      const targetSide =
+        target === null ? undefined : (locked.get(target) ?? null);
+      return work(deletionIn(tx, [category], targetSide));
     });
   }
 
   /**
-   * Runs `work` in one database transaction with the group to delete, its
-   * categories and the target read in it; throws CategoryGroupMissingError
-   * when the user has no such group.
+   * Runs `work` in one database transaction that first locks the group
+   * (`FOR UPDATE`, so no category is created in it or moved into it
+   * meanwhile), then its categories (`FOR UPDATE`) and the target (`FOR KEY
+   * SHARE`) in order of id; a category moved out of the group in between is
+   * left out. Throws CategoryGroupMissingError when the user has no such
+   * group, CategoryBusyError when the lock wait runs out.
    */
   async withGroupDeletion<T>(
     groupId: string,
     targetId: string | null,
     work: (deletion: GroupDeletion) => Promise<T>,
   ): Promise<T> {
-    return this.prisma.$transaction(async (tx) => {
-      const group = await tx.categoryGroup.findUnique({
-        where: { id: groupId },
+    const userId = this.userId('withGroupDeletion');
+    const target = targetId?.toLowerCase() ?? null;
+    return this.locking(async (tx) => {
+      const rows = await tx.$queryRaw<{ id: string }[]>`
+        SELECT "id" FROM "CategoryGroup"
+        WHERE "id" = ${groupId}::uuid AND "userId" = ${userId}::uuid
+        FOR UPDATE`;
+      if (rows.length === 0) throw new CategoryGroupMissingError();
+      const group = await tx.categoryGroup.findUniqueOrThrow({
+        where: { id: rows[0].id },
       });
-      if (!group) throw new CategoryGroupMissingError();
-      const categories = await tx.category.findMany({
+      const inGroup = await tx.category.findMany({
         where: { groupId: group.id },
-        orderBy: { nameKey: 'asc' },
+        select: { id: true },
       });
-      const target =
-        targetId === null ? undefined : await readSide(tx, targetId);
-      const sides = categories.map((c) => ({
-        id: c.id,
-        groupId: c.groupId,
-        name: c.name,
-        isIncome: group.isIncome,
-      }));
+      const ids = inGroup.map((c) => c.id).filter((id) => id !== target);
+      const wanted: LockRequest[] = [
+        { ids, mode: 'UPDATE', groupId: group.id },
+      ];
+      if (target !== null) wanted.push({ ids: [target], mode: 'KEY SHARE' });
+      const locked = await lockInOrder(tx, userId, wanted);
+      const categories = [...locked.values()]
+        .filter((c) => c.id !== target)
+        .sort((a, b) => (a.nameKey < b.nameKey ? -1 : 1));
+      const targetSide =
+        target === null ? undefined : (locked.get(target) ?? null);
       return work({
-        ...deletionIn(tx, sides, target),
+        ...deletionIn(tx, categories, targetSide),
         group,
         deleteGroup: async () => {
           await tx.categoryGroup.delete({ where: { id: group.id } });
         },
       });
     });
+  }
+
+  /**
+   * Runs `work` in an interactive transaction whose lock waits are bounded by
+   * ROW_LOCK_TIMEOUT_MS (`SET LOCAL lock_timeout`); a wait that runs out, or
+   * a transaction that cannot start or finish in time, writes nothing and
+   * throws CategoryBusyError (src/common/row-lock.ts).
+   */
+  private async locking<T>(
+    work: (tx: ScopedTransaction) => Promise<T>,
+  ): Promise<T> {
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        await tx.$queryRaw(setLockTimeout());
+        return work(tx);
+      }, ROW_LOCK_TRANSACTION_OPTIONS);
+    } catch (error) {
+      if (isRowLockBusy(error)) throw new CategoryBusyError();
+      throw error;
+    }
   }
 
   /** The categories of a group, by name ignoring case. */
@@ -278,6 +336,60 @@ export class CategoriesRepository {
   findCategories(): Promise<Category[]> {
     return this.prisma.category.findMany({ orderBy: { nameKey: 'asc' } });
   }
+}
+
+/**
+ * Locks the categories of `requests` in order of id, each in the mode of its
+ * request, with as few statements as the order allows: consecutive ids of
+ * one mode go in one `SELECT … ORDER BY "id" FOR …`. Two writes that lock the
+ * same rows, even in different modes, then queue on the first of them and
+ * cannot deadlock (D-139). Raw SQL, which the extension does not scope: it
+ * filters on `userId`, so another user's category is never locked nor waited
+ * for, and is missing like one that does not exist (D-130). Answers the rows
+ * found, by id, with the side of their group.
+ */
+async function lockInOrder(
+  tx: ScopedTransaction,
+  userId: string,
+  requests: LockRequest[],
+): Promise<Map<string, LockedCategory>> {
+  const each = requests
+    .flatMap((r) => r.ids.map((id) => ({ ...r, id: id.toLowerCase() })))
+    .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const batches: {
+    ids: string[];
+    mode: LockRequest['mode'];
+    groupId?: string;
+  }[] = [];
+  for (const row of each) {
+    const last = batches.at(-1);
+    if (last && last.mode === row.mode && last.groupId === row.groupId) {
+      last.ids.push(row.id);
+    } else {
+      batches.push({ ids: [row.id], mode: row.mode, groupId: row.groupId });
+    }
+  }
+  const locked = new Map<string, LockedCategory>();
+  for (const batch of batches) {
+    const lock =
+      batch.mode === 'UPDATE'
+        ? Prisma.sql`FOR UPDATE OF c`
+        : Prisma.sql`FOR KEY SHARE OF c`;
+    const inGroup = batch.groupId
+      ? Prisma.sql`AND c."groupId" = ${batch.groupId}::uuid`
+      : Prisma.empty;
+    const rows = await tx.$queryRaw<LockedCategory[]>`
+      SELECT c."id", c."groupId", c."name", c."nameKey", g."isIncome"
+      FROM "Category" c
+      JOIN "CategoryGroup" g ON g."userId" = c."userId" AND g."id" = c."groupId"
+      WHERE c."userId" = ${userId}::uuid
+        AND c."id" = ANY(${batch.ids}::uuid[])
+        ${inGroup}
+      ORDER BY c."id"
+      ${lock}`;
+    for (const row of rows) locked.set(row.id, row);
+  }
+  return locked;
 }
 
 /** A category with the side of its group, read through `client`. */

@@ -1,0 +1,288 @@
+import { Logger } from '@nestjs/common';
+import request from 'supertest';
+import { toDbDate } from '../src/common/calendar-date.js';
+import {
+  BUSY_RETRY_AFTER_SECONDS,
+  ROW_LOCK_TIMEOUT_MS,
+} from '../src/common/row-lock.js';
+import {
+  holdUncommittedWrite,
+  openAccount,
+  referencesTo,
+  writeTransactions,
+} from './support/categories.js';
+import {
+  createLedgerApp,
+  FIXED_USER_ID,
+  LedgerApp,
+  resetWithFixedUser,
+} from './support/ledger.js';
+import { holdRowLock, lockWaiters } from './support/locks.js';
+
+const GROUPS = '/api/v1/category-groups';
+const CATEGORIES = '/api/v1/categories';
+
+/** How long a request may take to count as not waiting for a lock. */
+const NO_WAIT_MS = 1000;
+
+/** Sends a request now and answers its response when it comes. */
+const send = (test: request.Test): Promise<request.Response> =>
+  new Promise((resolve, reject) => {
+    test.then(resolve, reject);
+  });
+
+// A confirmed deletion locks the rows it deletes (FOR UPDATE) and its target
+// (FOR KEY SHARE), in order of id, before it moves anything: a write that
+// points to the category meanwhile is either moved by the deletion or fails
+// after it, never lost, and the wait is bounded (categories.md § Concurrent
+// writes, D-139's pattern).
+describe('Categories under concurrent writes (E2E)', () => {
+  let ledger: LedgerApp;
+
+  const group = async (name: string): Promise<string> =>
+    (
+      (
+        await request(ledger.server)
+          .post(GROUPS)
+          .send({ name, isIncome: false })
+          .expect(201)
+      ).body as { id: string }
+    ).id;
+
+  const category = async (groupId: string, name: string): Promise<string> =>
+    (
+      (
+        await request(ledger.server)
+          .post(CATEGORIES)
+          .send({ groupId, name })
+          .expect(201)
+      ).body as { id: string }
+    ).id;
+
+  const confirmDeletion = (id: string, targetCategoryId: string | null) =>
+    request(ledger.server)
+      .post(`${CATEGORIES}/${id}/deletion`)
+      .send({ targetCategoryId });
+
+  /** "Food › Restaurants" with one transaction, and "General › Expenses". */
+  const situation = async () => {
+    const food = await group('Food');
+    const general = await group('General');
+    const restaurants = await category(food, 'Restaurants');
+    const expenses = await category(general, 'Expenses');
+    const checking = await openAccount(ledger);
+    const [transaction] = await writeTransactions(ledger, {
+      accountId: checking,
+      categoryId: restaurants,
+      count: 1,
+    });
+    return { food, general, restaurants, expenses, checking, transaction };
+  };
+
+  beforeAll(async () => {
+    ledger = await createLedgerApp(new Date('2026-11-10T12:00:00.000Z'));
+  });
+
+  beforeEach(async () => {
+    await resetWithFixedUser(ledger.db);
+    vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  afterAll(async () => {
+    await ledger.app.close();
+    await ledger.db.$disconnect();
+  });
+
+  it('moves a transaction assigned to the category while it is deleted', async () => {
+    const { restaurants, expenses, checking } = await situation();
+    let res: Promise<request.Response> | undefined;
+
+    // A transaction on "Restaurants" is written and not yet committed when
+    // the deletion starts: the deletion waits for it, then moves it too.
+    await holdUncommittedWrite(
+      ledger.db,
+      (tx) =>
+        tx.transaction.create({
+          data: {
+            userId: FIXED_USER_ID,
+            accountId: checking,
+            kind: 'REGULAR',
+            date: toDbDate('2026-11-06'),
+            amount: -4000,
+            categoryId: restaurants,
+          },
+        }),
+      async () => {
+        res = send(confirmDeletion(restaurants, expenses));
+        expect(await lockWaiters(ledger.db, 1)).toBe(1);
+      },
+    );
+
+    const done = await res;
+    expect(done?.status).toBe(200);
+    expect(done?.body).toMatchObject({ counts: { transactions: 2 } });
+    expect((await referencesTo(ledger.db, restaurants)).transactions).toBe(0);
+    expect((await referencesTo(ledger.db, expenses)).transactions).toBe(2);
+  });
+
+  it('moves a rule action that sets the category while it is deleted, instead of losing it', async () => {
+    const { restaurants, expenses } = await situation();
+    let ruleId = '';
+    let res: Promise<request.Response> | undefined;
+
+    await holdUncommittedWrite(
+      ledger.db,
+      async (tx) => {
+        const rule = await tx.rule.create({
+          data: { userId: FIXED_USER_ID, position: 1, conditionsOp: 'ALL' },
+        });
+        ruleId = rule.id;
+        await tx.ruleAction.create({
+          data: {
+            userId: FIXED_USER_ID,
+            ruleId,
+            type: 'SET_CATEGORY',
+            categoryId: restaurants,
+          },
+        });
+      },
+      async () => {
+        res = send(confirmDeletion(restaurants, expenses));
+        expect(await lockWaiters(ledger.db, 1)).toBe(1);
+      },
+    );
+
+    const done = await res;
+    expect(done?.status).toBe(200);
+    expect(done?.body).toMatchObject({ counts: { ruleActions: 1 } });
+    expect(
+      await ledger.db.ruleAction.findMany({
+        where: { ruleId },
+        select: { type: true, categoryId: true },
+      }),
+    ).toEqual([{ type: 'SET_CATEGORY', categoryId: expenses }]);
+  });
+
+  it('runs two crossed deletions one after the other, without a deadlock', async () => {
+    const { food, checking } = await situation();
+    const a = await category(food, 'Bar');
+    const b = await category(food, 'Pizza');
+    for (const id of [a, b]) {
+      await writeTransactions(ledger, {
+        accountId: checking,
+        categoryId: id,
+        count: 2,
+      });
+    }
+    const [first] = [a, b].sort();
+    const pending: Promise<request.Response>[] = [];
+
+    // Both queue on the category with the lower id, which the test holds:
+    // A → B locks A then B, B → A locks A then B too, each in its own mode.
+    await holdRowLock(ledger.db, 'Category', first, async () => {
+      pending.push(send(confirmDeletion(a, b)));
+      expect(await lockWaiters(ledger.db, 1)).toBe(1);
+      pending.push(send(confirmDeletion(b, a)));
+      expect(await lockWaiters(ledger.db, 2)).toBe(2);
+    });
+
+    const statuses = (await Promise.all(pending))
+      .map((r) => r.status)
+      .sort((x, y) => x - y);
+    expect([
+      [200, 404],
+      [200, 422],
+    ]).toContainEqual(statuses);
+    // One category is left, with the four transactions.
+    const left = await ledger.db.category.findMany({
+      where: { id: { in: [a, b] } },
+      select: { id: true },
+    });
+    expect(left).toHaveLength(1);
+    expect((await referencesTo(ledger.db, left[0].id)).transactions).toBe(4);
+  });
+
+  it('leaves the target free for other writes while a deletion holds it', async () => {
+    const { restaurants, expenses, checking, transaction } = await situation();
+    let res: Promise<request.Response> | undefined;
+
+    // The test holds a transaction of "Restaurants": the deletion has taken
+    // its locks and waits for that row. Meanwhile a transaction can still be
+    // assigned to "Expenses" and its classification changed: the target is
+    // held FOR KEY SHARE, which blocks only its deletion and the change of a
+    // key column (its name or its group, in a unique index), not FOR UPDATE.
+    await holdRowLock(ledger.db, 'Transaction', transaction, async () => {
+      res = send(confirmDeletion(restaurants, expenses));
+      expect(await lockWaiters(ledger.db, 1)).toBe(1);
+      const started = Date.now();
+      await writeTransactions(ledger, {
+        accountId: checking,
+        categoryId: expenses,
+        count: 1,
+      });
+      const classify = await request(ledger.server)
+        .patch(`${CATEGORIES}/${expenses}`)
+        .send({ expenseType: 'WANTS' })
+        .timeout(NO_WAIT_MS);
+      expect(classify.status).toBe(200);
+      expect(Date.now() - started).toBeLessThan(NO_WAIT_MS);
+    });
+
+    expect((await res)?.status).toBe(200);
+    expect((await referencesTo(ledger.db, expenses)).transactions).toBe(2);
+    expect(
+      await ledger.db.category.findUnique({
+        where: { id: expenses },
+        select: { expenseType: true },
+      }),
+    ).toEqual({ expenseType: 'WANTS' });
+  });
+
+  it.each([
+    ['a category', 'Category' as const, 'restaurants', `${CATEGORIES}`],
+    ['a group', 'CategoryGroup' as const, 'food', `${GROUPS}`],
+  ])(
+    'waits for %s no longer than the lock timeout, then answers 503 CATEGORY_BUSY',
+    async (_, table, which, base) => {
+      const ids = await situation();
+      const id = which === 'food' ? ids.food : ids.restaurants;
+      let res: request.Response | undefined;
+      let waited = 0;
+
+      await holdRowLock(
+        ledger.db,
+        table,
+        id,
+        async () => {
+          const started = Date.now();
+          res = await send(
+            request(ledger.server)
+              .post(`${base}/${id}/deletion`)
+              .send({ targetCategoryId: null }),
+          );
+          waited = Date.now() - started;
+        },
+        ROW_LOCK_TIMEOUT_MS * 4,
+      );
+
+      expect(res?.status).toBe(503);
+      expect(res?.headers['retry-after']).toBe(
+        String(BUSY_RETRY_AFTER_SECONDS),
+      );
+      expect(res?.body).toMatchObject({
+        statusCode: 503,
+        error: 'CATEGORY_BUSY',
+      });
+      expect(waited).toBeGreaterThanOrEqual(ROW_LOCK_TIMEOUT_MS);
+      // Nothing was written.
+      expect(
+        (await referencesTo(ledger.db, ids.restaurants)).transactions,
+      ).toBe(1);
+    },
+    ROW_LOCK_TIMEOUT_MS * 6,
+  );
+});

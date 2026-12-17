@@ -3,6 +3,7 @@ import {
   NotFoundException,
   UnprocessableEntityException,
 } from '@nestjs/common';
+import { ResourceBusyException } from '../../common/resource-busy.js';
 
 /**
  * Errors of the categories module. The repository throws domain errors, which
@@ -33,6 +34,26 @@ export class CategoryGroupMissingError extends Error {
     super('Category group not found');
     this.name = 'CategoryGroupMissingError';
   }
+}
+
+/**
+ * A deletion could not lock its rows in time: another write held them past
+ * ROW_LOCK_TIMEOUT_MS, or the transaction could not start or finish in time
+ * (src/common/row-lock.ts). Nothing was written.
+ */
+export class CategoryBusyError extends Error {
+  constructor() {
+    super('The category is busy with another write');
+    this.name = 'CategoryBusyError';
+  }
+}
+
+/** 503 with `Retry-After`: the same request can be sent again (D-140). */
+export function categoryBusy(): ResourceBusyException {
+  return new ResourceBusyException(
+    'The category is busy with another write: retry',
+    'CATEGORY_BUSY',
+  );
 }
 
 /** A group name is unique per user, ignoring case and surrounding spaces (D-79). */
