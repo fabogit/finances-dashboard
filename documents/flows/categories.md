@@ -54,7 +54,7 @@ With no target, a rule action "set category" that pointed to the deleted categor
 
 ### Deleting a group
 
-As in Actual Budget (D-77): an empty group is deleted directly. A group with categories is deleted as one deletion of all its categories, following the steps above, with one target category (or none) for all of them and one preview that adds up their counts. The target is outside the group being deleted. The target of an empty group is checked by the same rules, though nothing would move: one path for every group. The answer gives the counts of each category and their sum; the confirmation's sum is what the deletion did, as for a category.
+As in Actual Budget (D-77): an empty group is deleted directly. A group with categories is deleted as one deletion of all its categories, following the steps above, with one target category (or none) for all of them and one preview that adds up their counts. The target is outside the group being deleted. The target of an empty group is checked by the same rules, though nothing would move: one path for every group. The answer gives the counts of each category and their sum. The confirmation gives each category's counts as read under the lock, and as total what the deletion did, as for a category: it can be lower than the sum, never higher, if another write took a row away from one of the categories meanwhile.
 
 ### Concurrent writes
 
@@ -67,7 +67,7 @@ Without the lock, a transaction written in between would make the whole deletion
 
 The target only in `FOR KEY SHARE`: a transaction written on the target, or a change of its 50/30/20 classification, does not wait for the deletion. Renaming or moving the target does wait, because its name and group are part of a unique key, and so does deleting it.
 
-The rows are locked in order of id, each in its own mode, so two deletions that take each other's category as target queue one behind the other instead of deadlocking: the second finds its target, or its category, gone and answers `422 UNKNOWN_DELETION_TARGET`, or `404`. A group is locked before its categories, so a category moved into it meanwhile cannot be left out. The wait is bounded as for the account lock: a deletion that cannot take its locks within three seconds writes nothing and answers `503 CATEGORY_BUSY` with `Retry-After`, and the same request can be sent again (D-139, D-140). The previews take no lock.
+The rows are locked in order of id, each in its own mode, so two deletions that take each other's category as target queue one behind the other instead of deadlocking: the second finds its target, or its category, gone and answers `422 UNKNOWN_DELETION_TARGET`, or `404`. A group is locked before its categories, so a category moved into it meanwhile cannot be left out. The wait is bounded as for the account lock: a deletion that waits more than three seconds for any one lock, one of its own or one its writes meet, writes nothing and answers `503 CATEGORY_BUSY` with `Retry-After`, and the same request can be sent again (D-139, D-140). The previews take no lock.
 
 ## Invariants
 

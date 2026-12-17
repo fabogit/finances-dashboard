@@ -237,7 +237,8 @@ describe('CategoriesService', () => {
       const read = new Map([
         [FUEL, counts({ transactions: 40, ruleActions: 1 })],
       ]);
-      const moved = counts({ transactions: 41, ruleActions: 1 });
+      // Another write took one transaction away from Fuel meanwhile.
+      const moved = counts({ transactions: 39, ruleActions: 1 });
       const deletion = fakeGroupDeletion(
         transport,
         fakeDeletion([fuel], groceries, moved, read),

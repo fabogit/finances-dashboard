@@ -127,9 +127,19 @@ export const groupDeletionPreviewSchema = z
 
 export type GroupDeletionPreview = z.infer<typeof groupDeletionPreviewSchema>;
 
-/** The confirmation of a group deletion: what it moved or removed when it ran. */
-export const groupDeletionResultSchema = groupDeletionPreviewSchema.meta({
-  id: 'CategoryGroupDeletionResult',
-});
+/**
+ * The confirmation of a group deletion: the counts of each category as read
+ * under the lock, and the total of what the writes moved or removed. The total
+ * can be lower than their sum, never higher: a write that points to a locked
+ * category waits, but one that takes a row away from it does not.
+ */
+export const groupDeletionResultSchema = groupDeletionPreviewSchema
+  .extend({
+    counts: deletionCountsSchema.meta({
+      description:
+        'What the deletion moved or removed; lower than the sum of its categories when another write took a row away from one of them meanwhile',
+    }),
+  })
+  .meta({ id: 'CategoryGroupDeletionResult' });
 
 export type GroupDeletionResult = z.infer<typeof groupDeletionResultSchema>;
