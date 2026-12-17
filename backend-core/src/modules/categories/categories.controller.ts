@@ -16,9 +16,13 @@ import type { CreateCategoryDto } from './dto/create-category.dto.js';
 import { idSchema } from './dto/category-fields.js';
 import {
   categoryDeletionPreviewSchema,
+  categoryDeletionResultSchema,
   categoryResponseSchema,
 } from './dto/category-response.dto.js';
-import type { CategoryDeletionPreview } from './dto/category-response.dto.js';
+import type {
+  CategoryDeletionPreview,
+  CategoryDeletionResult,
+} from './dto/category-response.dto.js';
 import { deletionRequestSchema } from './dto/deletion-request.dto.js';
 import type { DeletionRequestDto } from './dto/deletion-request.dto.js';
 import { updateCategorySchema } from './dto/update-category.dto.js';
@@ -90,5 +94,27 @@ export class CategoriesController {
     @Body({ schema: deletionRequestSchema }) dto: DeletionRequestDto,
   ): Promise<CategoryDeletionPreview> {
     return this.categories.previewCategoryDeletion(id, dto);
+  }
+
+  @Post(':id/deletion')
+  @HttpCode(HttpStatus.OK)
+  @SerializeOptions({ schema: categoryDeletionResultSchema })
+  @ApiResponse({
+    status: HttpStatus.OK,
+    description:
+      'The category is deleted; what pointed to it moved to the target, or with none was uncategorised or removed, in one database transaction; the counts are what the deletion did (D-29, D-76, D-95)',
+    standardSchema: categoryDeletionResultSchema,
+  })
+  @ApiCategoryErrors(
+    'CATEGORY_NOT_FOUND',
+    'DELETION_TARGET_NOT_FOUND',
+    'DELETION_TARGET_IS_SELF',
+    'INCOME_SPENDING_MISMATCH',
+  )
+  confirmDeletion(
+    @Param('id', { schema: idSchema }) id: string,
+    @Body({ schema: deletionRequestSchema }) dto: DeletionRequestDto,
+  ): Promise<CategoryDeletionResult> {
+    return this.categories.confirmCategoryDeletion(id, dto);
   }
 }

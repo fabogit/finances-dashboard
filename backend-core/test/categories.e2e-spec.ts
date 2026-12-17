@@ -91,6 +91,11 @@ describe('Categories (E2E)', () => {
       .post(`${CATEGORIES}/${id}/deletion/preview`)
       .send({ targetCategoryId });
 
+  const confirmDeletion = (id: string, targetCategoryId: string | null) =>
+    request(ledger.server)
+      .post(`${CATEGORIES}/${id}/deletion`)
+      .send({ targetCategoryId });
+
   /**
    * The situation of CAT-4: "Food › Restaurants" with 230 transactions,
    * monthly budgets for the 12 months of 2026, 8 payees whose default is
@@ -397,6 +402,12 @@ describe('Categories (E2E)', () => {
       });
       expect(await paths()).toEqual(['Food › Food shopping']);
     });
+
+    it('is deleted like any other category', async () => {
+      const groceries = await bootstrapGroceries();
+      await confirmDeletion(groceries, null).expect(200);
+      expect(await paths()).toEqual(['Food']);
+    });
   });
 
   describe('CAT-10 · Moving a category to another group', () => {
@@ -648,6 +659,196 @@ describe('Categories (E2E)', () => {
       expect((none.body as DeletionBody).warnings).toEqual([
         'TEMPLATE_MAPPINGS_REMOVED',
       ]);
+    });
+  });
+
+  describe('CAT-5 · Deletion with a target', () => {
+    it('moves everything to "Expenses", deletes the budgets of "Restaurants" and the category', async () => {
+      const { restaurants, expenses, expensesBudgets, rules } =
+        await restaurantsSituation();
+      const budgetsOfExpenses = await ledger.db.monthlyBudget.findMany({
+        where: { categoryId: expenses },
+        orderBy: { month: 'asc' },
+      });
+      const preview = await previewDeletion(restaurants, expenses).expect(200);
+
+      const res = await confirmDeletion(restaurants, expenses).expect(200);
+
+      expect(res.body).toEqual(preview.body);
+      expect(await referencesTo(ledger.db, restaurants)).toEqual({
+        transactions: 0,
+        monthlyBudgets: 0,
+        payees: 0,
+        ruleActions: 0,
+        templateMappings: 0,
+      });
+      expect(await referencesTo(ledger.db, expenses)).toEqual({
+        transactions: 230,
+        monthlyBudgets: 2,
+        payees: 8,
+        ruleActions: 3,
+        templateMappings: 0,
+      });
+      const actions = await ledger.db.ruleAction.findMany({
+        where: { ruleId: { in: rules }, type: 'SET_CATEGORY' },
+      });
+      expect(actions.map((a) => a.categoryId)).toEqual([
+        expenses,
+        expenses,
+        expenses,
+      ]);
+      // The budgets of "Expenses" are not changed (D-29).
+      expect(
+        await ledger.db.monthlyBudget.findMany({
+          where: { categoryId: expenses },
+          orderBy: { month: 'asc' },
+        }),
+      ).toEqual(budgetsOfExpenses);
+      expect(budgetsOfExpenses.map((b) => b.id).sort()).toEqual(
+        [...expensesBudgets].sort(),
+      );
+      expect(await paths()).toEqual(['Food', 'General › Expenses']);
+    });
+
+    it('answers 404 to a category that does not exist, and to one already deleted', async () => {
+      const { restaurants, expenses } = await restaurantsSituation();
+      await confirmDeletion(restaurants, expenses).expect(200);
+      const again = await confirmDeletion(restaurants, expenses).expect(404);
+      expect((again.body as ErrorBody).error).toBe('CATEGORY_NOT_FOUND');
+      await confirmDeletion(MISSING_ID, null).expect(404);
+    });
+
+    it('refuses a target that the preview refuses, and changes nothing', async () => {
+      const { restaurants, food } = await restaurantsSituation();
+      const before = await referencesTo(ledger.db, restaurants);
+      for (const [target, error] of [
+        [restaurants, 'DELETION_TARGET_IS_SELF'],
+        [MISSING_ID, 'DELETION_TARGET_NOT_FOUND'],
+        [food, 'DELETION_TARGET_NOT_FOUND'],
+      ]) {
+        const res = await confirmDeletion(restaurants, target).expect(422);
+        expect((res.body as ErrorBody).error).toBe(error);
+      }
+      expect(await referencesTo(ledger.db, restaurants)).toEqual(before);
+    });
+  });
+
+  describe('CAT-6 · Deletion without a target', () => {
+    it('uncategorises, removes the rule actions but keeps the rules, deletes the budgets', async () => {
+      const { restaurants, checking, rules } = await restaurantsSituation();
+
+      const res = await confirmDeletion(restaurants, null).expect(200);
+
+      expect(res.body).toEqual({
+        categoryId: restaurants,
+        targetCategoryId: null,
+        counts: {
+          transactions: 230,
+          monthlyBudgets: 12,
+          payees: 8,
+          ruleActions: 3,
+          templateMappings: 0,
+        },
+        warnings: ['MONTHLY_BUDGETS_DELETED', 'RULE_ACTIONS_REMOVED'],
+      });
+      expect(
+        await ledger.db.transaction.count({
+          where: { accountId: checking, kind: 'REGULAR', categoryId: null },
+        }),
+      ).toBe(230);
+      expect(
+        await ledger.db.payee.count({ where: { defaultCategoryId: null } }),
+      ).toBe(8);
+      // The rules stay; the one that had only "set category" has no action.
+      const kept = await ledger.db.rule.findMany({
+        where: { id: { in: rules } },
+        select: { id: true, actions: { select: { type: true } } },
+      });
+      expect(kept).toHaveLength(3);
+      const actionsOf = new Map(
+        kept.map((r) => [r.id, r.actions.map((a) => a.type)]),
+      );
+      expect(actionsOf.get(rules[0])).toEqual(['SET_NOTES']);
+      expect(actionsOf.get(rules[1])).toEqual([]);
+      expect(actionsOf.get(rules[2])).toEqual([]);
+      // No rule sets "uncategorised" (D-76).
+      expect(
+        await ledger.db.ruleAction.count({
+          where: { type: 'SET_CATEGORY', categoryId: null },
+        }),
+      ).toBe(0);
+      expect(await ledger.db.monthlyBudget.count()).toBe(2);
+      expect(await paths()).toEqual(['Food', 'General › Expenses']);
+    });
+  });
+
+  describe('CAT-13 · Income and spending do not mix, in a confirmed deletion', () => {
+    it('refuses to delete "Salary" with target "Home › Rent", and changes nothing', async () => {
+      const income = await group('Income', true);
+      const home = await group('Home');
+      const salary = await category(income, 'Salary');
+      const rent = await category(home, 'Rent');
+      const checking = await openAccount(ledger);
+      await writeTransactions(ledger, {
+        accountId: checking,
+        categoryId: salary,
+        count: 2,
+        amount: 200000,
+      });
+      const res = await confirmDeletion(salary, rent).expect(422);
+      expect((res.body as ErrorBody).error).toBe('INCOME_SPENDING_MISMATCH');
+      expect((await referencesTo(ledger.db, salary)).transactions).toBe(2);
+      expect(await paths()).toEqual(['Home › Rent', 'Income › Salary']);
+    });
+
+    it('deletes "Salary" with target another income category', async () => {
+      const income = await group('Income', true);
+      const work = await group('Work', true);
+      const salary = await category(income, 'Salary');
+      const wages = await category(work, 'Wages');
+      const checking = await openAccount(ledger);
+      await writeTransactions(ledger, {
+        accountId: checking,
+        categoryId: salary,
+        count: 2,
+        amount: 200000,
+      });
+      await confirmDeletion(salary, wages).expect(200);
+      expect((await referencesTo(ledger.db, wages)).transactions).toBe(2);
+    });
+  });
+
+  describe('CAT-15 · Template mappings follow a deletion, confirmed', () => {
+    it('moves the mappings to "Eating out", then removes them with no target', async () => {
+      const food = await group('Food');
+      const restaurants = await category(food, 'Restaurants');
+      const eatingOut = await category(food, 'Eating out');
+      const template = await writeTemplate(ledger, 'Fineco account', {
+        Ristoranti: restaurants,
+        Bar: restaurants,
+      });
+      const mappings = () =>
+        ledger.db.importTemplateCategoryMapping.findMany({
+          where: { templateId: template },
+          orderBy: { bankCategory: 'asc' },
+          select: { bankCategory: true, categoryId: true },
+        });
+
+      await confirmDeletion(restaurants, eatingOut).expect(200);
+      expect(await mappings()).toEqual([
+        { bankCategory: 'Bar', categoryId: eatingOut },
+        { bankCategory: 'Ristoranti', categoryId: eatingOut },
+      ]);
+
+      const res = await confirmDeletion(eatingOut, null).expect(200);
+      expect((res.body as DeletionBody).counts.templateMappings).toBe(2);
+      expect((res.body as DeletionBody).warnings).toEqual([
+        'TEMPLATE_MAPPINGS_REMOVED',
+      ]);
+      expect(await mappings()).toEqual([]);
+      expect(
+        await ledger.db.importTemplate.count({ where: { id: template } }),
+      ).toBe(1);
     });
   });
 });

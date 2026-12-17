@@ -10,6 +10,7 @@ import {
   categoryNotFound,
   categoryGroupNameTaken,
   CategoryGroupNameTakenError,
+  CategoryMissingError,
   categoryNameTaken,
   CategoryNameTakenError,
   expenseTypeOnIncome,
@@ -31,6 +32,7 @@ import { UpdateCategoryGroupDto } from './dto/update-category-group.dto.js';
 import { UpdateCategoryDto } from './dto/update-category.dto.js';
 import {
   CategoryDeletionPreview,
+  CategoryDeletionResult,
   CategoryGroupResponse,
   CategoryResponse,
   DeletionWarning,
@@ -172,6 +174,42 @@ export class CategoriesService {
     };
   }
 
+  /**
+   * Deletes a category (categories.md § Deleting a category): in one database
+   * transaction, moves what points to it to the target, or with no target
+   * uncategorises the transactions and payee defaults and removes the rule
+   * actions and template mappings; deletes its monthly budgets, then the
+   * category. Checks the target again, and answers what it actually moved,
+   * not what the preview counted (D-29, D-76, D-95).
+   */
+  async confirmCategoryDeletion(
+    id: string,
+    dto: DeletionRequestDto,
+  ): Promise<CategoryDeletionResult> {
+    try {
+      return await this.categories.withCategoryDeletion(
+        id,
+        dto.targetCategoryId,
+        async (deletion) => {
+          const [category] = deletion.categories;
+          checkCategoryTarget(category, dto.targetCategoryId, deletion.target);
+          const counts = await deletion.moveReferences(
+            deletion.target?.id ?? null,
+          );
+          await deletion.deleteCategories();
+          return {
+            categoryId: category.id,
+            targetCategoryId: deletion.target?.id ?? null,
+            counts,
+            warnings: warningsOf(counts, dto.targetCategoryId),
+          };
+        },
+      );
+    } catch (error) {
+      throw translate(error);
+    }
+  }
+
   /** The target of a deletion with its side; undefined when none is asked. */
   private async findTarget(
     targetId: string | null,
@@ -240,5 +278,6 @@ function translate(error: unknown): unknown {
     return categoryGroupNameTaken();
   }
   if (error instanceof CategoryNameTakenError) return categoryNameTaken();
+  if (error instanceof CategoryMissingError) return categoryNotFound();
   return error;
 }

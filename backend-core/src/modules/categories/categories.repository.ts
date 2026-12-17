@@ -7,6 +7,7 @@ import { MissingUserContextError } from '../../prisma/user-scope.js';
 import { RequestContext } from '../../request-context/request-context.js';
 import {
   CategoryGroupNameTakenError,
+  CategoryMissingError,
   CategoryNameTakenError,
 } from './categories.errors.js';
 
@@ -40,6 +41,28 @@ export const NO_REFERENCES: ReferenceCounts = {
   ruleActions: 0,
   templateMappings: 0,
 };
+
+/**
+ * A deletion inside its database transaction: the categories it deletes and
+ * its target, as read in that transaction, and its writes.
+ */
+export interface CategoryDeletion {
+  /** The categories the deletion deletes. */
+  categories: CategorySide[];
+  /** The target as read; null when missing, undefined when none was asked. */
+  target: CategorySide | null | undefined;
+  /** What points to each of the categories, by category id. */
+  countReferences(): Promise<Map<string, ReferenceCounts>>;
+  /**
+   * Moves what points to the categories to the target, or with no target
+   * clears the transactions and payee defaults and removes the rule actions
+   * and template mappings; deletes their monthly budgets (D-29, D-76, D-95).
+   * Answers the counts of what it moved or removed.
+   */
+  moveReferences(targetId: string | null): Promise<ReferenceCounts>;
+  /** Deletes the categories, once nothing points to them. */
+  deleteCategories(): Promise<void>;
+}
 
 /** What creating a group writes. */
 export interface NewCategoryGroup {
@@ -174,6 +197,25 @@ export class CategoriesRepository {
     return countReferences(this.prisma, ids);
   }
 
+  /**
+   * Runs `work` in one database transaction with the category to delete and
+   * the target read in it; throws CategoryMissingError when the user has no
+   * such category. Everything `work` writes commits together, or nothing.
+   */
+  async withCategoryDeletion<T>(
+    categoryId: string,
+    targetId: string | null,
+    work: (deletion: CategoryDeletion) => Promise<T>,
+  ): Promise<T> {
+    return this.prisma.$transaction(async (tx) => {
+      const category = await readSide(tx, categoryId);
+      if (!category) throw new CategoryMissingError();
+      const target =
+        targetId === null ? undefined : await readSide(tx, targetId);
+      return work(deletionIn(tx, [category], target));
+    });
+  }
+
   /** The categories of a group, by name ignoring case. */
   findCategoriesOf(groupId: string): Promise<Category[]> {
     return this.prisma.category.findMany({
@@ -191,6 +233,90 @@ export class CategoriesRepository {
   findCategories(): Promise<Category[]> {
     return this.prisma.category.findMany({ orderBy: { nameKey: 'asc' } });
   }
+}
+
+/** A category with the side of its group, read through `client`. */
+async function readSide(
+  client: ScopedClient,
+  id: string,
+): Promise<CategorySide | null> {
+  const category = await client.category.findUnique({ where: { id } });
+  if (!category) return null;
+  const group = await client.categoryGroup.findUniqueOrThrow({
+    where: { id: category.groupId },
+  });
+  return {
+    id: category.id,
+    groupId: category.groupId,
+    name: category.name,
+    isIncome: group.isIncome,
+  };
+}
+
+/**
+ * The writes of a deletion of `categories` in the transaction `tx`, in the
+ * order the foreign keys need (categories.md § Deleting a category):
+ * transactions and payee defaults first, which restrict the deletion of the
+ * category (D-127); then rule actions and template mappings, moved or
+ * removed, and monthly budgets, deleted, explicitly rather than by the
+ * cascade of the schema, so the counts come from the writes themselves;
+ * the categories last.
+ */
+function deletionIn(
+  tx: ScopedClient,
+  categories: CategorySide[],
+  target: CategorySide | null | undefined,
+): CategoryDeletion {
+  const ids = categories.map((c) => c.id);
+  const ofCategories = { categoryId: { in: ids } };
+  return {
+    categories,
+    target,
+    countReferences: () => countReferences(tx, ids),
+    moveReferences: async (targetId) => {
+      const transactions = await tx.transaction.updateMany({
+        where: ofCategories,
+        data: { categoryId: targetId },
+      });
+      const payees = await tx.payee.updateMany({
+        where: { defaultCategoryId: { in: ids } },
+        data: { defaultCategoryId: targetId },
+      });
+      // With no target a "set category" action is removed, never turned into
+      // "set uncategorised"; its rule stays (D-76). The same for a mapping,
+      // whose bank value then maps to nothing (D-95).
+      const ruleActions =
+        targetId === null
+          ? await tx.ruleAction.deleteMany({ where: ofCategories })
+          : await tx.ruleAction.updateMany({
+              where: ofCategories,
+              data: { categoryId: targetId },
+            });
+      const templateMappings =
+        targetId === null
+          ? await tx.importTemplateCategoryMapping.deleteMany({
+              where: ofCategories,
+            })
+          : await tx.importTemplateCategoryMapping.updateMany({
+              where: ofCategories,
+              data: { categoryId: targetId },
+            });
+      // Deleted, never added to the target's own budget (D-29).
+      const monthlyBudgets = await tx.monthlyBudget.deleteMany({
+        where: ofCategories,
+      });
+      return {
+        transactions: transactions.count,
+        monthlyBudgets: monthlyBudgets.count,
+        payees: payees.count,
+        ruleActions: ruleActions.count,
+        templateMappings: templateMappings.count,
+      };
+    },
+    deleteCategories: async () => {
+      await tx.category.deleteMany({ where: { id: { in: ids } } });
+    },
+  };
 }
 
 /**

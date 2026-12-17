@@ -88,3 +88,16 @@ export const categoryDeletionPreviewSchema = z
 export type CategoryDeletionPreview = z.infer<
   typeof categoryDeletionPreviewSchema
 >;
+
+/**
+ * The confirmation of a category deletion: the counts of what it moved or
+ * removed when it ran, which may differ from the preview if something changed
+ * in between (D-29).
+ */
+export const categoryDeletionResultSchema = categoryDeletionPreviewSchema.meta({
+  id: 'CategoryDeletionResult',
+});
+
+export type CategoryDeletionResult = z.infer<
+  typeof categoryDeletionResultSchema
+>;

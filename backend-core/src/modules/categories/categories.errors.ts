@@ -19,6 +19,14 @@ export class CategoryGroupNameTakenError extends Error {
   }
 }
 
+/** The repository found no category of the user with the id. */
+export class CategoryMissingError extends Error {
+  constructor() {
+    super('Category not found');
+    this.name = 'CategoryMissingError';
+  }
+}
+
 /** A group name is unique per user, ignoring case and surrounding spaces (D-79). */
 export function categoryGroupNameTaken(): ConflictException {
   return new ConflictException(
