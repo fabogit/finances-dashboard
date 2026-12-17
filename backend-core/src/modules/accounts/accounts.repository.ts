@@ -7,6 +7,7 @@ import {
   toDbDate,
 } from '../../common/calendar-date.js';
 import { sumToCents } from '../../common/money.schema.js';
+import { uniqueFieldsOf } from '../../common/prisma-errors.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { MissingUserContextError } from '../../prisma/user-scope.js';
 import { RequestContext } from '../../request-context/request-context.js';
@@ -192,22 +193,14 @@ export class AccountsRepository {
 }
 
 /**
- * Whether a write failed on the unique name key of `Account` (P2002). The
- * driver adapter names the index, not the fields: Prisma calls it
- * `Account_userId_nameKey_key`.
+ * Whether a write failed on the unique name key of `Account`,
+ * `(userId, nameKey)` (P2002), read as the exception filter reads it.
  */
 function isNameKeyConflict(error: unknown): boolean {
-  if (!(error instanceof Prisma.PrismaClientKnownRequestError)) return false;
-  if (error.code !== 'P2002' || error.meta?.modelName !== 'Account') {
-    return false;
-  }
-  const cause = (
-    error.meta.driverAdapterError as
-      | { cause?: { constraint?: { fields?: unknown; index?: unknown } } }
-      | undefined
-  )?.cause?.constraint;
   return (
-    (Array.isArray(cause?.fields) && cause.fields.includes('nameKey')) ||
-    cause?.index === 'Account_userId_nameKey_key'
+    error instanceof Prisma.PrismaClientKnownRequestError &&
+    error.code === 'P2002' &&
+    error.meta?.modelName === 'Account' &&
+    uniqueFieldsOf(error) === 'userId, nameKey'
   );
 }
