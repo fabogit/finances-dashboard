@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { CategoriesController } from './categories.controller.js';
 import { CategoriesRepository } from './categories.repository.js';
 import { CategoriesService } from './categories.service.js';
 import { CategoryGroupsController } from './category-groups.controller.js';
@@ -9,7 +10,7 @@ import { CategoryGroupsController } from './category-groups.controller.js';
  * modules (architecture § Backend core modules).
  */
 @Module({
-  controllers: [CategoryGroupsController],
+  controllers: [CategoryGroupsController, CategoriesController],
   providers: [CategoriesService, CategoriesRepository],
 })
 export class CategoriesModule {}

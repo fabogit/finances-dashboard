@@ -1,17 +1,28 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { Category, CategoryGroup, Prisma } from '@prisma/client';
+import { Category, CategoryGroup, ExpenseType, Prisma } from '@prisma/client';
 import { ClsService } from 'nestjs-cls';
 import { uniqueFieldsOf } from '../../common/prisma-errors.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { MissingUserContextError } from '../../prisma/user-scope.js';
 import { RequestContext } from '../../request-context/request-context.js';
-import { CategoryGroupNameTakenError } from './categories.errors.js';
+import {
+  CategoryGroupNameTakenError,
+  CategoryNameTakenError,
+} from './categories.errors.js';
 
 /** What creating a group writes. */
 export interface NewCategoryGroup {
   name: string;
   nameKey: string;
   isIncome: boolean;
+}
+
+/** What creating a category writes. */
+export interface NewCategory {
+  groupId: string;
+  name: string;
+  nameKey: string;
+  expenseType: ExpenseType | null;
 }
 
 /**
@@ -51,6 +62,26 @@ export class CategoriesRepository {
     }
   }
 
+  /** The group, or null if the user has no group with this id. */
+  findGroup(id: string): Promise<CategoryGroup | null> {
+    return this.prisma.categoryGroup.findUnique({ where: { id } });
+  }
+
+  /**
+   * Throws CategoryNameTakenError when the group already has the name key
+   * (D-75, D-110).
+   */
+  async createCategory(input: NewCategory): Promise<Category> {
+    try {
+      return await this.prisma.category.create({
+        data: { userId: this.userId('createCategory'), ...input },
+      });
+    } catch (error) {
+      if (isCategoryNameConflict(error)) throw new CategoryNameTakenError();
+      throw error;
+    }
+  }
+
   /** Every group of the user, by name ignoring case. */
   findGroups(): Promise<CategoryGroup[]> {
     return this.prisma.categoryGroup.findMany({ orderBy: { nameKey: 'asc' } });
@@ -60,6 +91,11 @@ export class CategoriesRepository {
   findCategories(): Promise<Category[]> {
     return this.prisma.category.findMany({ orderBy: { nameKey: 'asc' } });
   }
+}
+
+/** Whether a write failed on `(userId, groupId, nameKey)` of `Category`. */
+function isCategoryNameConflict(error: unknown): boolean {
+  return isUniqueConflict(error, 'Category', 'userId, groupId, nameKey');
 }
 
 /**

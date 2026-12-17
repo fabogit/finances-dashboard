@@ -1,4 +1,7 @@
-import { ConflictException } from '@nestjs/common';
+import {
+  ConflictException,
+  UnprocessableEntityException,
+} from '@nestjs/common';
 
 /**
  * Errors of the categories module. The repository throws domain errors, which
@@ -20,5 +23,41 @@ export function categoryGroupNameTaken(): ConflictException {
   return new ConflictException(
     'name: a category group with this name already exists',
     'CATEGORY_GROUP_NAME_TAKEN',
+  );
+}
+
+/** Another category of the group has the same name key (D-75, D-110). */
+export class CategoryNameTakenError extends Error {
+  constructor() {
+    super('The group already has a category with this name');
+    this.name = 'CategoryNameTakenError';
+  }
+}
+
+/** A category name is unique within its group, ignoring case (D-75). */
+export function categoryNameTaken(): ConflictException {
+  return new ConflictException(
+    'name: the group already has a category with this name',
+    'CATEGORY_NAME_TAKEN',
+  );
+}
+
+/**
+ * The `groupId` of the body is not a group of the user: it does not exist,
+ * belongs to another user, or is a category (CAT-2). The same answer in each
+ * case (D-48).
+ */
+export function groupNotFound(): UnprocessableEntityException {
+  return new UnprocessableEntityException(
+    'groupId: no category group of the user has this id',
+    'GROUP_NOT_FOUND',
+  );
+}
+
+/** The 50/30/20 split classifies spending, not income (D-62, D-74). */
+export function expenseTypeOnIncome(): UnprocessableEntityException {
+  return new UnprocessableEntityException(
+    'expenseType: only a category of a spending group has a 50/30/20 classification',
+    'EXPENSE_TYPE_ON_INCOME',
   );
 }

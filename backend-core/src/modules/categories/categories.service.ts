@@ -1,14 +1,25 @@
 import { Injectable } from '@nestjs/common';
 import { Category } from '@prisma/client';
 import { toNameKey } from '../../common/name-key.js';
-import { toCategoryGroupResponse } from './category.mapper.js';
+import {
+  toCategoryGroupResponse,
+  toCategoryResponse,
+} from './category.mapper.js';
 import {
   categoryGroupNameTaken,
   CategoryGroupNameTakenError,
+  categoryNameTaken,
+  CategoryNameTakenError,
+  expenseTypeOnIncome,
+  groupNotFound,
 } from './categories.errors.js';
 import { CategoriesRepository } from './categories.repository.js';
 import { CreateCategoryGroupDto } from './dto/create-category-group.dto.js';
-import { CategoryGroupResponse } from './dto/category-response.dto.js';
+import { CreateCategoryDto } from './dto/create-category.dto.js';
+import {
+  CategoryGroupResponse,
+  CategoryResponse,
+} from './dto/category-response.dto.js';
 
 /**
  * The rules of category groups and categories (categories.md): names unique
@@ -32,6 +43,27 @@ export class CategoriesService {
         isIncome: dto.isIncome,
       });
       return toCategoryGroupResponse(group, []);
+    } catch (error) {
+      throw translate(error);
+    }
+  }
+
+  /**
+   * Creates a category in a group of the user (D-27): a category id in
+   * `groupId` is not a group, so a third level cannot be written (CAT-2).
+   */
+  async createCategory(dto: CreateCategoryDto): Promise<CategoryResponse> {
+    const group = await this.categories.findGroup(dto.groupId);
+    if (!group) throw groupNotFound();
+    if (dto.expenseType && group.isIncome) throw expenseTypeOnIncome();
+    try {
+      const category = await this.categories.createCategory({
+        groupId: group.id,
+        name: dto.name,
+        nameKey: toNameKey(dto.name),
+        expenseType: dto.expenseType ?? null,
+      });
+      return toCategoryResponse(category);
     } catch (error) {
       throw translate(error);
     }
@@ -61,5 +93,6 @@ function translate(error: unknown): unknown {
   if (error instanceof CategoryGroupNameTakenError) {
     return categoryGroupNameTaken();
   }
+  if (error instanceof CategoryNameTakenError) return categoryNameTaken();
   return error;
 }

@@ -12,6 +12,21 @@ export const CATEGORY_ERRORS = {
     description:
       'Another group has this name, ignoring case and surrounding spaces (D-79)',
   },
+  CATEGORY_NAME_TAKEN: {
+    status: HttpStatus.CONFLICT,
+    description:
+      'The group already has a category with this name, ignoring case and surrounding spaces (D-75, D-79)',
+  },
+  GROUP_NOT_FOUND: {
+    status: HttpStatus.UNPROCESSABLE_ENTITY,
+    description:
+      'groupId is not a group of the user: it does not exist, belongs to another user, or is a category (D-27)',
+  },
+  EXPENSE_TYPE_ON_INCOME: {
+    status: HttpStatus.UNPROCESSABLE_ENTITY,
+    description:
+      'A 50/30/20 classification on a category of an income group: it classifies spending only (D-62, D-74)',
+  },
 } as const;
 
 export type CategoryErrorCode = keyof typeof CATEGORY_ERRORS;
