@@ -1,6 +1,14 @@
 import { z } from 'zod';
 
 /**
+ * The earliest calendar date the API takes. `z.iso.date()` accepts the year
+ * 0000, which PostgreSQL does not have (there is no year 0 between 1 BC and
+ * AD 1): the database would reject it and the request would be a 500. This
+ * bound is what the column can hold, not a rule of the domain.
+ */
+export const MIN_CALENDAR_DATE = '0001-01-01';
+
+/**
  * A calendar date as the API reads and writes it, `YYYY-MM-DD`, with no time
  * and no time zone (D-30). The code keeps calendar dates as these strings,
  * which compare in calendar order, and turns them into the `Date` of a `DATE`
@@ -8,6 +16,9 @@ import { z } from 'zod';
  */
 export const calendarDateSchema = z.iso
   .date()
+  .refine((date) => date >= MIN_CALENDAR_DATE, {
+    error: 'must be a date of year 1 or later',
+  })
   .meta({ description: 'A calendar date, YYYY-MM-DD', example: '2026-03-01' });
 
 /** A calendar date, `YYYY-MM-DD` (D-30). */

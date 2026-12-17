@@ -17,6 +17,15 @@ describe('calendarDateSchema (D-30)', () => {
     expect(calendarDateSchema.safeParse('2026-13-01').success).toBe(false);
   });
 
+  it('refuses the year 0, which PostgreSQL does not have, and keeps year 1', () => {
+    const result = calendarDateSchema.safeParse('0000-01-01');
+    expect(result.error?.issues[0].message).toBe(
+      'must be a date of year 1 or later',
+    );
+    expect(calendarDateSchema.parse('0001-01-01')).toBe('0001-01-01');
+    expect(calendarDateSchema.parse('9999-12-31')).toBe('9999-12-31');
+  });
+
   it('refuses other forms: a time, another order, an empty value', () => {
     expect(calendarDateSchema.safeParse('2026-03-01T00:00:00Z').success).toBe(
       false,

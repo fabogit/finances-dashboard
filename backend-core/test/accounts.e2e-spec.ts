@@ -206,6 +206,11 @@ describe('Accounts (E2E)', () => {
         /^startingBalance: /,
       ],
       [
+        'a date of year 0, which the database does not have',
+        { startingBalance: { amount: 0, date: '0000-01-01' } },
+        /^startingBalance\.date: must be a date of year 1 or later$/,
+      ],
+      [
         'an institution over 100 characters',
         { institution: 'x'.repeat(101) },
         /^institution: /,
@@ -868,6 +873,10 @@ describe('Accounts (E2E)', () => {
       expect((future.body as { message: string }).message).toBe(
         'to: must not be before from; without to, it is today, 2026-11-09',
       );
+      const year0 = await history(fineco.id, { from: '0000-01-01' }).expect(
+        400,
+      );
+      expect((year0.body as { message: string }).message).toMatch(/^from: /);
       const wrong = await history(fineco.id, { from: '2026-3-1' }).expect(400);
       expect((wrong.body as { message: string }).message).toMatch(/^from: /);
     });
