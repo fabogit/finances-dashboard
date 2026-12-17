@@ -115,6 +115,7 @@ export class AccountsController {
     'ACCOUNT_NOT_FOUND',
     'ACCOUNT_CLOSED',
     'STARTING_BALANCE_AFTER_TRANSACTION',
+    'ACCOUNT_BUSY',
   )
   updateStartingBalance(
     @Param('id', { schema: accountIdSchema }) id: string,
@@ -190,6 +191,7 @@ export class AccountsController {
     'ACCOUNT_CLOSED',
     'DATE_BEFORE_STARTING_BALANCE',
     'ADJUSTMENT_OUT_OF_RANGE',
+    'ACCOUNT_BUSY',
   )
   setBalance(
     @Param('id', { schema: accountIdSchema }) id: string,

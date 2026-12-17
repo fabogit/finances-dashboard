@@ -37,14 +37,27 @@ export const ACCOUNT_ERRORS = {
     description:
       'The difference does not fit in the amount of a transaction (D-59)',
   },
+  ACCOUNT_BUSY: {
+    status: HttpStatus.SERVICE_UNAVAILABLE,
+    description:
+      'Another write held the account lock too long: nothing was written; send the same request again after Retry-After seconds (D-139, D-140)',
+  },
 } as const;
 
 export type AccountErrorCode = keyof typeof ACCOUNT_ERRORS;
 
+/** The header of a 503 for a busy resource (D-140). */
+const RETRY_AFTER_HEADER = {
+  'Retry-After': {
+    description: 'Seconds to wait before sending the same request again',
+    schema: { type: 'integer' },
+  },
+};
+
 /**
  * Documents the `400` every route answers to a failed validation, whose
  * message starts with the path of the field, and the given error codes,
- * grouped by status.
+ * grouped by status; a 503 with its `Retry-After` header.
  */
 export function ApiAccountErrors(...codes: AccountErrorCode[]) {
   const byStatus = new Map<HttpStatus, string[]>();
@@ -62,7 +75,14 @@ export function ApiAccountErrors(...codes: AccountErrorCode[]) {
         'A field fails validation; the message starts with its path (`error: Bad Request`)',
     }),
     ...[...byStatus].map(([status, lines]) =>
-      ApiResponse({ status, description: lines.join('; ') }),
+      ApiResponse({
+        status,
+        description: lines.join('; '),
+        headers:
+          status === HttpStatus.SERVICE_UNAVAILABLE
+            ? RETRY_AFTER_HEADER
+            : undefined,
+      }),
     ),
   );
 }

@@ -8,11 +8,17 @@ import {
 } from '../../common/calendar-date.js';
 import { sumToCents } from '../../common/money.schema.js';
 import { uniqueFieldsOf } from '../../common/prisma-errors.js';
+import {
+  isRowLockBusy,
+  ROW_LOCK_TRANSACTION_OPTIONS,
+  setLockTimeout,
+} from '../../common/row-lock.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { MissingUserContextError } from '../../prisma/user-scope.js';
 import { RequestContext } from '../../request-context/request-context.js';
 import { StartingBalance } from './account.mapper.js';
 import {
+  AccountBusyError,
   AccountMissingError,
   AccountNameTakenError,
 } from './accounts.errors.js';
@@ -207,6 +213,9 @@ export class AccountsRepository {
    * the extension does not see: it filters on the user of the context itself,
    * so another user's account is never locked nor waited for, and is missing
    * like one that does not exist (AccountMissingError, when any is missing).
+   * A wait for the lock is bounded: past ROW_LOCK_TIMEOUT_MS, or when the
+   * transaction cannot start or finish in time, nothing is written and it
+   * throws AccountBusyError (src/common/row-lock.ts).
    */
   async withLockedAccounts<T>(
     ids: string[],
@@ -216,33 +225,46 @@ export class AccountsRepository {
     // PostgreSQL answers a uuid in lower case, whatever case it was given in.
     const wanted = ids.map((id) => id.toLowerCase());
     const unique = [...new Set(wanted)];
-    return this.prisma.$transaction(async (tx) => {
-      // One query, in order of id: two writes that lock the same accounts
-      // queue on the first of them and cannot deadlock (D-139).
-      const rows = await tx.$queryRaw<{ id: string; closedAt: Date | null }[]>`
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        // A wait for the lock past ROW_LOCK_TIMEOUT_MS fails, rather than
+        // holding a connection until the holder lets go (D-139).
+        await tx.$queryRaw(setLockTimeout());
+        // One query, in order of id: two writes that lock the same accounts
+        // queue on the first of them and cannot deadlock (D-139).
+        const rows = await tx.$queryRaw<
+          { id: string; closedAt: Date | null }[]
+        >`
         SELECT "id", "closedAt" FROM "Account"
         WHERE "id" = ANY(${unique}::uuid[]) AND "userId" = ${userId}::uuid
         ORDER BY "id"
         FOR UPDATE`;
-      if (rows.length !== unique.length) throw new AccountMissingError();
-      const closedAt = new Map(rows.map((row) => [row.id, row.closedAt]));
-      const starts = await tx.transaction.findMany({
-        where: { accountId: { in: unique }, kind: 'STARTING_BALANCE' },
-        select: { id: true, accountId: true, amount: true, date: true },
-      });
-      const startOf = new Map(starts.map((start) => [start.accountId, start]));
-      const locked = new Map(
-        unique.map((id) => {
-          const start = startOf.get(id);
-          if (!start) throw new Error(`Account ${id} has no starting balance`);
-          return [
-            id,
-            lockedAccount(tx, userId, id, closedAt.get(id) ?? null, start),
-          ];
-        }),
-      );
-      return work(wanted.map((id) => locked.get(id) as LockedAccount));
-    });
+        if (rows.length !== unique.length) throw new AccountMissingError();
+        const closedAt = new Map(rows.map((row) => [row.id, row.closedAt]));
+        const starts = await tx.transaction.findMany({
+          where: { accountId: { in: unique }, kind: 'STARTING_BALANCE' },
+          select: { id: true, accountId: true, amount: true, date: true },
+        });
+        const startOf = new Map(
+          starts.map((start) => [start.accountId, start]),
+        );
+        const locked = new Map(
+          unique.map((id) => {
+            const start = startOf.get(id);
+            if (!start)
+              throw new Error(`Account ${id} has no starting balance`);
+            return [
+              id,
+              lockedAccount(tx, userId, id, closedAt.get(id) ?? null, start),
+            ];
+          }),
+        );
+        return work(wanted.map((id) => locked.get(id) as LockedAccount));
+      }, ROW_LOCK_TRANSACTION_OPTIONS);
+    } catch (error) {
+      if (isRowLockBusy(error)) throw new AccountBusyError();
+      throw error;
+    }
   }
 
   /** Every account of the user, by name ignoring case, with its starting balance. */

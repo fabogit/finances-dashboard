@@ -3,6 +3,7 @@ import { ClsService } from 'nestjs-cls';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { RequestContext } from '../../request-context/request-context.js';
 import {
+  AccountBusyError,
   AccountMissingError,
   AccountNameTakenError,
 } from './accounts.errors.js';
@@ -49,5 +50,40 @@ describe('AccountsRepository.update', () => {
     await expect(failingUpdate(error).update('id', { name: 'A' })).rejects.toBe(
       error,
     );
+  });
+});
+
+describe('AccountsRepository.withLockedAccounts', () => {
+  /** A repository whose `$transaction` fails with `error`. */
+  const failingTransaction = (error: Error) =>
+    new AccountsRepository(
+      {
+        $transaction: () => Promise.reject(error),
+      } as unknown as PrismaService,
+      { get: () => 'user' } as unknown as ClsService<RequestContext>,
+    );
+  const lock = (repository: AccountsRepository) =>
+    repository.withLockedAccounts(['id'], () => Promise.resolve());
+
+  it('turns a transaction that could not start or finish in time (P2028) into AccountBusyError', async () => {
+    await expect(
+      lock(failingTransaction(prismaError('P2028'))),
+    ).rejects.toBeInstanceOf(AccountBusyError);
+  });
+
+  it('turns a lock wait that ran out (55P03) into AccountBusyError', async () => {
+    const error = prismaError('P2010', {
+      driverAdapterError: { cause: { originalCode: '55P03' } },
+    });
+    await expect(lock(failingTransaction(error))).rejects.toBeInstanceOf(
+      AccountBusyError,
+    );
+  });
+
+  it('lets any other error through', async () => {
+    const error = prismaError('P2010', {
+      driverAdapterError: { cause: { originalCode: '40P01' } },
+    });
+    await expect(lock(failingTransaction(error))).rejects.toBe(error);
   });
 });

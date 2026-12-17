@@ -14,6 +14,7 @@ import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import helmet from 'helmet';
 import { Env } from './common/env.schema.js';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter.js';
+import { RetryAfterInterceptor } from './common/resource-busy.js';
 
 export function configureApp(app: INestApplication): void {
   const configService = app.get<ConfigService<Env, true>>(ConfigService);
@@ -56,10 +57,12 @@ export function configureApp(app: INestApplication): void {
 
   // Responses: `@SerializeOptions({ schema })` drops the fields its schema
   // does not list and answers 500 to a value that breaks it (a server bug).
+  // A 503 for a busy resource gets its `Retry-After` header (D-140).
   const reflector = app.get(Reflector);
   app.useGlobalInterceptors(
     new ClassSerializerInterceptor(reflector),
     new StandardSchemaSerializerInterceptor(reflector),
+    new RetryAfterInterceptor(),
   );
 
   const httpAdapter = app.get(HttpAdapterHost);

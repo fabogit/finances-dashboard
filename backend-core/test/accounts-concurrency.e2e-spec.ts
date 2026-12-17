@@ -2,6 +2,10 @@ import { Logger } from '@nestjs/common';
 import request from 'supertest';
 import { toDbDate } from '../src/common/calendar-date.js';
 import {
+  BUSY_RETRY_AFTER_SECONDS,
+  ROW_LOCK_TIMEOUT_MS,
+} from '../src/common/row-lock.js';
+import {
   asUser,
   createLedgerApp,
   FIXED_USER_ID,
@@ -265,4 +269,60 @@ describe('Accounts under concurrent writes (E2E)', () => {
     expect(await balanceAt(fineco, '2026-03-31')).toBe(99800);
     expect(await balanceAt(savings, '2026-03-31')).toBe(49800);
   });
+
+  it.each([
+    [
+      'confirming a balance',
+      (id: string) =>
+        request(ledger.server)
+          .post(`${ACCOUNTS}/${id}/balance-adjustments`)
+          .send({ balance: 123000, date: '2026-10-31' }),
+    ],
+    [
+      'moving the starting balance',
+      (id: string) =>
+        request(ledger.server)
+          .patch(`${ACCOUNTS}/${id}/starting-balance`)
+          .send({ date: '2026-09-01' }),
+    ],
+  ])(
+    'D-139: %s waits for the account lock no longer than the lock timeout, then answers 503',
+    async (_, write) => {
+      const checking = await openAccount(123450, '2026-10-01');
+      let res: request.Response | undefined;
+      let waited = 0;
+
+      // The test holds the lock past the limit, and gets the answer while it
+      // still holds it.
+      await holdRowLock(
+        ledger.db,
+        'Account',
+        checking,
+        async () => {
+          const started = Date.now();
+          res = await send(write(checking));
+          waited = Date.now() - started;
+        },
+        ROW_LOCK_TIMEOUT_MS * 4,
+      );
+
+      expect(res?.status).toBe(503);
+      expect(res?.headers['retry-after']).toBe(
+        String(BUSY_RETRY_AFTER_SECONDS),
+      );
+      expect(res?.body).toMatchObject({
+        statusCode: 503,
+        error: 'ACCOUNT_BUSY',
+      });
+      expect(waited).toBeGreaterThanOrEqual(ROW_LOCK_TIMEOUT_MS);
+      // Nothing was written: no adjustment, the starting balance where it was.
+      expect(
+        await ledger.db.transaction.findMany({
+          where: { accountId: checking },
+          select: { kind: true, date: true },
+        }),
+      ).toEqual([{ kind: 'STARTING_BALANCE', date: toDbDate('2026-10-01') }]);
+    },
+    ROW_LOCK_TIMEOUT_MS * 6,
+  );
 });

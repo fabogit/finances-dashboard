@@ -3,6 +3,7 @@ import {
   NotFoundException,
   UnprocessableEntityException,
 } from '@nestjs/common';
+import { ResourceBusyException } from '../../common/resource-busy.js';
 
 /**
  * Errors of the accounts module. The repository throws domain errors, which
@@ -24,6 +25,17 @@ export class AccountMissingError extends Error {
   constructor() {
     super('Account not found');
     this.name = 'AccountMissingError';
+  }
+}
+
+/**
+ * The account lock could not be taken in time: another write held it past
+ * ROW_LOCK_TIMEOUT_MS, or the transaction could not start or finish (D-139).
+ */
+export class AccountBusyError extends Error {
+  constructor() {
+    super('The account is busy with another write');
+    this.name = 'AccountBusyError';
   }
 }
 
@@ -78,5 +90,16 @@ export function adjustmentOutOfRange(
   return new UnprocessableEntityException(
     `balance: the difference of ${difference} cents does not fit in the amount of a transaction (D-59)`,
     'ADJUSTMENT_OUT_OF_RANGE',
+  );
+}
+
+/**
+ * Another write holds the account lock: nothing was written, and the same
+ * request can be sent again (D-139, D-140).
+ */
+export function accountBusy(): ResourceBusyException {
+  return new ResourceBusyException(
+    'The account is busy with another write: retry (D-139)',
+    'ACCOUNT_BUSY',
   );
 }

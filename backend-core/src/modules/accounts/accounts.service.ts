@@ -10,6 +10,8 @@ import { toNameKey } from '../../common/name-key.js';
 import { toAccountResponse } from './account.mapper.js';
 import {
   accountClosed,
+  accountBusy,
+  AccountBusyError,
   AccountMissingError,
   AccountNameTakenError,
   accountNotFound,
@@ -277,6 +279,7 @@ function difference(
 /** The HTTP answer to a domain error of the repository; anything else as it is. */
 function translate(error: unknown): unknown {
   if (error instanceof AccountMissingError) return accountNotFound();
+  if (error instanceof AccountBusyError) return accountBusy();
   if (error instanceof AccountNameTakenError) {
     return new ConflictException(
       'name: an account with this name already exists',

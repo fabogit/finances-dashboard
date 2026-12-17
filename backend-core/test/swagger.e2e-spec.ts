@@ -16,7 +16,10 @@ interface OpenApiOperation {
   tags?: string[];
   parameters?: { name: string; in: string }[];
   requestBody?: { content: Record<string, { schema: unknown }> };
-  responses: Record<string, { description?: string; content?: unknown }>;
+  responses: Record<
+    string,
+    { description?: string; content?: unknown; headers?: unknown }
+  >;
 }
 
 interface OpenApiDocument {
@@ -97,7 +100,7 @@ describe('Swagger (E2E)', () => {
         '/api/v1/accounts/{id}/starting-balance',
         'patch',
         '200',
-        ['400', '404', '409', '422'],
+        ['400', '404', '409', '422', '503'],
       ],
       ['/api/v1/accounts/{id}/balance', 'get', '200', ['400', '404']],
       ['/api/v1/accounts/{id}/balance-history', 'get', '200', ['400', '404']],
@@ -111,7 +114,7 @@ describe('Swagger (E2E)', () => {
         '/api/v1/accounts/{id}/balance-adjustments',
         'post',
         '200',
-        ['400', '404', '409', '422'],
+        ['400', '404', '409', '422', '503'],
       ],
     ];
     for (const [path, method, success, errors] of expected) {
@@ -127,6 +130,11 @@ describe('Swagger (E2E)', () => {
       paths['/api/v1/accounts/{id}/starting-balance'].patch.responses['422']
         .description,
     ).toContain('STARTING_BALANCE_AFTER_TRANSACTION');
+    // A busy account answers 503 with Retry-After (D-139, D-140).
+    const busy =
+      paths['/api/v1/accounts/{id}/balance-adjustments'].post.responses['503'];
+    expect(busy.description).toContain('ACCOUNT_BUSY');
+    expect(busy.headers).toHaveProperty('Retry-After');
     // A query schema is expanded into its parameters.
     expect(
       paths['/api/v1/accounts/{id}/balance'].get.parameters?.map((p) => [
