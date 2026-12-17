@@ -1,0 +1,211 @@
+import { Logger } from '@nestjs/common';
+import { PrismaClient } from '@prisma/client';
+import request from 'supertest';
+import { toDbDate } from '../src/common/calendar-date.js';
+import {
+  asUser,
+  createLedgerApp,
+  FIXED_USER_ID,
+  LedgerApp,
+  resetWithFixedUser,
+  writeTransaction,
+} from './support/ledger.js';
+
+const ACCOUNTS = '/api/v1/accounts';
+
+/** How long a test waits for requests to queue on a lock before failing. */
+const LOCK_WAIT_TIMEOUT_MS = 3000;
+
+/**
+ * Runs `during` inside a database transaction of the test that holds the
+ * account lock, the row lock the module takes (`SELECT … FOR UPDATE`), and
+ * releases it when `during` returns.
+ */
+async function holdAccountLock(
+  db: PrismaClient,
+  accountId: string,
+  during: () => Promise<void>,
+): Promise<void> {
+  await db.$transaction(
+    async (tx) => {
+      await tx.$queryRaw`SELECT 1 FROM "Account" WHERE "id" = ${accountId}::uuid FOR UPDATE`;
+      await during();
+    },
+    { timeout: LOCK_WAIT_TIMEOUT_MS * 2 },
+  );
+}
+
+/**
+ * How many sessions of the test database wait on a lock, once `expected` of
+ * them do or after LOCK_WAIT_TIMEOUT_MS: the requests that reached the
+ * account lock while the test holds it.
+ */
+async function lockWaiters(
+  db: PrismaClient,
+  expected: number,
+): Promise<number> {
+  const deadline = Date.now() + LOCK_WAIT_TIMEOUT_MS;
+  let waiting = 0;
+  while (Date.now() < deadline) {
+    const [row] = await db.$queryRaw<{ n: number }[]>`
+      SELECT count(*)::int AS n FROM pg_stat_activity
+      WHERE datname = current_database() AND wait_event_type = 'Lock'`;
+    waiting = row.n;
+    if (waiting >= expected) return waiting;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  return waiting;
+}
+
+/** Sends a request now and answers its response when it comes. */
+const send = (test: request.Test): Promise<request.Response> =>
+  new Promise((resolve, reject) => {
+    test.then(resolve, reject);
+  });
+
+// No balance is stored, so concurrent changes cannot race on one (BAL-7,
+// ADR-0003); a write that reads the balance before writing takes the account
+// lock, so two of them run one after the other.
+describe('Accounts under concurrent writes (E2E)', () => {
+  let ledger: LedgerApp;
+
+  const balanceAt = async (id: string, date: string): Promise<number> => {
+    const res = await request(ledger.server)
+      .get(`${ACCOUNTS}/${id}/balance`)
+      .query({ date })
+      .expect(200);
+    return (res.body as { balance: number }).balance;
+  };
+
+  const openAccount = async (amount: number, date: string): Promise<string> => {
+    const res = await request(ledger.server)
+      .post(ACCOUNTS)
+      .send({
+        name: 'Fineco',
+        type: 'CHECKING',
+        isOnBudget: true,
+        startingBalance: { amount, date },
+      })
+      .expect(201);
+    return (res.body as { id: string }).id;
+  };
+
+  beforeAll(async () => {
+    ledger = await createLedgerApp(new Date('2026-11-10T12:00:00.000Z'));
+  });
+
+  beforeEach(async () => {
+    await resetWithFixedUser(ledger.db);
+    vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  afterAll(async () => {
+    await ledger.app.close();
+    await ledger.db.$disconnect();
+  });
+
+  it('BAL-7: edits and deletions need no recalculation', async () => {
+    // "Fineco" as at the end of BAL-1.
+    const fineco = await openAccount(100000, '2026-03-01');
+    const rent = await writeTransaction(ledger, {
+      accountId: fineco,
+      date: '2026-03-05',
+      amount: -80000,
+    });
+    const salary = await writeTransaction(ledger, {
+      accountId: fineco,
+      date: '2026-03-27',
+      amount: 200000,
+    });
+    expect(await balanceAt(fineco, '2026-03-31')).toBe(220000);
+
+    // At the same moment: the rent deleted, the salary changed, and balances
+    // read. The writes are #74's; here they go through the scoped client.
+    await Promise.all([
+      asUser(ledger, FIXED_USER_ID, (prisma) =>
+        prisma.transaction.delete({ where: { id: rent } }),
+      ),
+      asUser(ledger, FIXED_USER_ID, (prisma) =>
+        prisma.transaction.update({
+          where: { id: salary },
+          data: { amount: 210000 },
+        }),
+      ),
+      balanceAt(fineco, '2026-03-31'),
+      balanceAt(fineco, '2026-03-04'),
+    ]);
+
+    expect(await balanceAt(fineco, '2026-03-31')).toBe(310000);
+    expect(await balanceAt(fineco, '2026-03-04')).toBe(100000);
+  });
+
+  it('BAL-7: two confirmations of the same balance at the same time write one adjustment', async () => {
+    // BAL-3: a derived balance of 1,234.50 at 2026-10-31, set to 1,230.00.
+    const checking = await openAccount(123450, '2026-10-01');
+    const body = { balance: 123000, date: '2026-10-31' };
+    const url = `${ACCOUNTS}/${checking}/balance-adjustments`;
+    const pending: Promise<request.Response>[] = [];
+
+    await holdAccountLock(ledger.db, checking, async () => {
+      pending.push(send(request(ledger.server).post(url).send(body)));
+      pending.push(send(request(ledger.server).post(url).send(body)));
+      // Both wait, and neither has written. Without the account lock they
+      // would wait too, on the lock the foreign key of their INSERT takes on
+      // the account row, but only after both had read the same balance: then
+      // both would write -4.50, which the assertions below catch.
+      expect(await lockWaiters(ledger.db, 2)).toBe(2);
+      expect(
+        await ledger.db.transaction.count({ where: { kind: 'ADJUSTMENT' } }),
+      ).toBe(0);
+    });
+    const answers = await Promise.all(pending);
+
+    expect(answers.map((res) => res.status)).toEqual([200, 200]);
+    // The second reads the adjustment of the first: no difference left.
+    expect(
+      answers
+        .map((res) => (res.body as { difference: number }).difference)
+        .sort((a, b) => a - b),
+    ).toEqual([-450, 0]);
+    const adjustments = await ledger.db.transaction.findMany({
+      where: { accountId: checking, kind: 'ADJUSTMENT' },
+    });
+    expect(adjustments).toHaveLength(1);
+    expect(adjustments[0]).toMatchObject({
+      amount: -450,
+      date: toDbDate('2026-10-31'),
+    });
+    expect(await balanceAt(checking, '2026-10-31')).toBe(123000);
+  });
+
+  it('D-65: moving the starting balance waits for the account lock', async () => {
+    const fineco = await openAccount(100000, '2026-03-01');
+    const pending: Promise<request.Response>[] = [];
+
+    await holdAccountLock(ledger.db, fineco, async () => {
+      pending.push(
+        send(
+          request(ledger.server)
+            .patch(`${ACCOUNTS}/${fineco}/starting-balance`)
+            .send({ date: '2026-02-01' }),
+        ),
+      );
+      expect(await lockWaiters(ledger.db, 1)).toBe(1);
+      const start = await ledger.db.transaction.findFirstOrThrow({
+        where: { accountId: fineco, kind: 'STARTING_BALANCE' },
+      });
+      expect(start.date).toEqual(toDbDate('2026-03-01'));
+    });
+
+    const [moved] = await Promise.all(pending);
+    expect(moved.status).toBe(200);
+    const start = await ledger.db.transaction.findFirstOrThrow({
+      where: { accountId: fineco, kind: 'STARTING_BALANCE' },
+    });
+    expect(start.date).toEqual(toDbDate('2026-02-01'));
+  });
+});
