@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { ServeStaticModule } from '@nestjs/serve-static';
 import { join } from 'path';
 import { ConfigModule } from '@nestjs/config';
+import { ClockModule } from './common/clock.js';
 import { envSchema } from './common/env.schema.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { RequestContextModule } from './request-context/request-context.module.js';
@@ -19,6 +20,7 @@ import { ScienceModule } from './modules/science/science.module.js';
       rootPath: join(import.meta.dirname, 'public'),
       exclude: ['/api/{*path}'],
     }),
+    ClockModule,
     RequestContextModule,
     PrismaModule,
     ScienceModule,
