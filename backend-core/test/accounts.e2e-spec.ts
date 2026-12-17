@@ -434,6 +434,114 @@ describe('Accounts (E2E)', () => {
     });
   });
 
+  describe('Editing the starting balance', () => {
+    const patchStart = (id: string, body: Record<string, unknown>) =>
+      request(ledger.server)
+        .patch(`${ACCOUNTS}/${id}/starting-balance`)
+        .send(body);
+
+    it('D-65: refuses to move it after a transaction of the account', async () => {
+      const fineco = await open(opening());
+      await writeTransaction(ledger, {
+        accountId: fineco.id,
+        date: '2026-03-05',
+        amount: -80000,
+      });
+
+      const res = await patchStart(fineco.id, { date: '2026-03-06' }).expect(
+        422,
+      );
+
+      expect(res.body).toMatchObject({
+        statusCode: 422,
+        error: 'STARTING_BALANCE_AFTER_TRANSACTION',
+        message:
+          'date: the account has a transaction dated 2026-03-05, before 2026-03-06; no transaction may be dated before the starting balance (D-65)',
+      });
+      const start = await ledger.db.transaction.findFirstOrThrow({
+        where: { accountId: fineco.id, kind: 'STARTING_BALANCE' },
+      });
+      expect(start.date).toEqual(new Date('2026-03-01T00:00:00.000Z'));
+    });
+
+    it('D-65: moves it to the date of a transaction, or earlier', async () => {
+      const fineco = await open(opening());
+      await writeTransaction(ledger, {
+        accountId: fineco.id,
+        date: '2026-03-05',
+        amount: -80000,
+      });
+
+      const same = await patchStart(fineco.id, { date: '2026-03-05' }).expect(
+        200,
+      );
+      expect((same.body as AccountBody).startingBalance).toEqual({
+        amount: 100000,
+        date: '2026-03-05',
+      });
+
+      const earlier = await patchStart(fineco.id, {
+        date: '2026-02-01',
+        amount: 120000,
+      }).expect(200);
+      expect(earlier.body).toMatchObject({
+        startingBalance: { amount: 120000, date: '2026-02-01' },
+        balance: 40000,
+      });
+      expect(await balanceAt(fineco.id, '2026-02-01')).toBe(120000);
+      expect(
+        await ledger.db.transaction.count({
+          where: { accountId: fineco.id, kind: 'STARTING_BALANCE' },
+        }),
+      ).toBe(1);
+    });
+
+    it('changes only the amount, and the balance from its date onwards', async () => {
+      const fineco = await open(opening());
+
+      const res = await patchStart(fineco.id, { amount: 90000 }).expect(200);
+
+      expect((res.body as AccountBody).startingBalance).toEqual({
+        amount: 90000,
+        date: '2026-03-01',
+      });
+      expect(await balanceAt(fineco.id, '2026-02-28')).toBe(0);
+      expect(await balanceAt(fineco.id, '2026-03-01')).toBe(90000);
+    });
+
+    it('answers 409 ACCOUNT_CLOSED on a closed account (D-115)', async () => {
+      const old = await open(opening({ name: 'Old savings' }));
+      await ledger.db.account.update({
+        where: { id: old.id },
+        data: { closedAt: new Date('2026-11-01T00:00:00.000Z') },
+      });
+
+      const res = await patchStart(old.id, { amount: 0 }).expect(409);
+
+      expect(res.body).toMatchObject({
+        error: 'ACCOUNT_CLOSED',
+        message: 'The account is closed: reopen it first (D-115)',
+      });
+    });
+
+    it.each([
+      ['an amount in euros', { amount: 1.5 }, /^amount: /],
+      ['a day the calendar does not have', { date: '2026-02-30' }, /^date: /],
+    ])('answers 400 naming the field to %s', async (_, body, message) => {
+      const fineco = await open(opening());
+
+      const res = await patchStart(fineco.id, body).expect(400);
+      expect((res.body as { message: string }).message).toMatch(message);
+    });
+
+    it('answers 404 ACCOUNT_NOT_FOUND to an account that does not exist', async () => {
+      const res = await patchStart('00000000-0000-4000-8000-000000000000', {
+        amount: 0,
+      }).expect(404);
+      expect(res.body).toMatchObject({ error: 'ACCOUNT_NOT_FOUND' });
+    });
+  });
+
   describe('Balance at a date', () => {
     it('BAL-1: a back-dated import changes the past balance', async () => {
       const fineco = await open(opening());

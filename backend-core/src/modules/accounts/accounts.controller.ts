@@ -26,6 +26,8 @@ import type { BalanceQueryDto } from './dto/balance-query.dto.js';
 import { createAccountSchema } from './dto/create-account.dto.js';
 import type { CreateAccountDto } from './dto/create-account.dto.js';
 import { updateAccountSchema } from './dto/update-account.dto.js';
+import { updateStartingBalanceSchema } from './dto/update-starting-balance.dto.js';
+import type { UpdateStartingBalanceDto } from './dto/update-starting-balance.dto.js';
 import type { UpdateAccountDto } from './dto/update-account.dto.js';
 
 /** The accounts of the user and their balances (balances.md). */
@@ -41,7 +43,7 @@ export class AccountsController {
     description: 'The account, opened with its starting balance',
     standardSchema: accountResponseSchema,
   })
-  @ApiAccountErrors(HttpStatus.CONFLICT)
+  @ApiAccountErrors('ACCOUNT_NAME_TAKEN')
   open(
     @Body({ schema: createAccountSchema }) dto: CreateAccountDto,
   ): Promise<AccountResponse> {
@@ -68,7 +70,7 @@ export class AccountsController {
     description: 'The account with its current balance',
     standardSchema: accountResponseSchema,
   })
-  @ApiAccountErrors(HttpStatus.NOT_FOUND)
+  @ApiAccountErrors('ACCOUNT_NOT_FOUND')
   get(
     @Param('id', { schema: accountIdSchema }) id: string,
   ): Promise<AccountResponse> {
@@ -83,12 +85,32 @@ export class AccountsController {
       'The account with its new name, type or institution; isOnBudget is refused (D-64)',
     standardSchema: accountResponseSchema,
   })
-  @ApiAccountErrors(HttpStatus.NOT_FOUND, HttpStatus.CONFLICT)
+  @ApiAccountErrors('ACCOUNT_NOT_FOUND', 'ACCOUNT_NAME_TAKEN')
   update(
     @Param('id', { schema: accountIdSchema }) id: string,
     @Body({ schema: updateAccountSchema }) dto: UpdateAccountDto,
   ): Promise<AccountResponse> {
     return this.accounts.update(id, dto);
+  }
+
+  @Patch(':id/starting-balance')
+  @SerializeOptions({ schema: accountResponseSchema })
+  @ApiResponse({
+    status: HttpStatus.OK,
+    description: 'The account with its new starting balance (D-65)',
+    standardSchema: accountResponseSchema,
+  })
+  @ApiAccountErrors(
+    'ACCOUNT_NOT_FOUND',
+    'ACCOUNT_CLOSED',
+    'STARTING_BALANCE_AFTER_TRANSACTION',
+  )
+  updateStartingBalance(
+    @Param('id', { schema: accountIdSchema }) id: string,
+    @Body({ schema: updateStartingBalanceSchema })
+    dto: UpdateStartingBalanceDto,
+  ): Promise<AccountResponse> {
+    return this.accounts.updateStartingBalance(id, dto);
   }
 
   @Get(':id/balance')
@@ -98,7 +120,7 @@ export class AccountsController {
     description: 'The balance at the date, today when none is given',
     standardSchema: balanceResponseSchema,
   })
-  @ApiAccountErrors(HttpStatus.NOT_FOUND)
+  @ApiAccountErrors('ACCOUNT_NOT_FOUND')
   balance(
     @Param('id', { schema: accountIdSchema }) id: string,
     @Query({ schema: balanceQuerySchema }) query: BalanceQueryDto,

@@ -12,12 +12,34 @@ import { PrismaService } from '../../prisma/prisma.service.js';
 import { MissingUserContextError } from '../../prisma/user-scope.js';
 import { RequestContext } from '../../request-context/request-context.js';
 import { StartingBalance } from './account.mapper.js';
-import { AccountNameTakenError } from './accounts.errors.js';
+import {
+  AccountMissingError,
+  AccountNameTakenError,
+} from './accounts.errors.js';
 
 /** An account with its starting balance. */
 export interface AccountWithStart {
   account: Account;
   startingBalance: StartingBalance;
+}
+
+/**
+ * An account held under its lock, inside the database transaction that took
+ * it: what a write that depends on the balance or on the dates of the
+ * account's transactions reads and writes. Another such write on the same
+ * account waits until this one commits, then reads what it wrote.
+ */
+export interface LockedAccount {
+  closedAt: CalendarDate | null;
+  startingBalance: StartingBalance;
+  /** The balance at a date, as `AccountsRepository.balanceAt`. */
+  balanceAt(date: CalendarDate): Promise<number>;
+  /** The earliest date of a transaction other than the starting balance before `date`. */
+  earliestTransactionBefore(date: CalendarDate): Promise<CalendarDate | null>;
+  updateStartingBalance(change: {
+    amount?: number;
+    date?: CalendarDate;
+  }): Promise<void>;
 }
 
 /** What opening an account writes. */
@@ -140,6 +162,67 @@ export class AccountsRepository {
       account,
       startingBalance: { amount: start.amount, date: fromDbDate(start.date) },
     };
+  }
+
+  /**
+   * Runs `work` in a database transaction that first locks the row of the
+   * account (`SELECT … FOR UPDATE`): the account lock. Every write that reads
+   * the balance or the dates of an account's transactions before writing one
+   * takes it, so that two such writes on one account run one after the other
+   * (balances.md § Concurrent writes). The lock is raw SQL, which the
+   * extension does not see: it filters on the user of the context itself, so
+   * another user's account is never locked nor waited for, and is missing
+   * like one that does not exist (AccountMissingError).
+   */
+  async withLockedAccount<T>(
+    id: string,
+    work: (account: LockedAccount) => Promise<T>,
+  ): Promise<T> {
+    const userId = this.userId('lock');
+    return this.prisma.$transaction(async (tx) => {
+      const rows = await tx.$queryRaw<{ closedAt: Date | null }[]>`
+        SELECT "closedAt" FROM "Account"
+        WHERE "id" = ${id}::uuid AND "userId" = ${userId}::uuid
+        FOR UPDATE`;
+      if (rows.length === 0) throw new AccountMissingError();
+      const start = await tx.transaction.findFirstOrThrow({
+        where: { accountId: id, kind: 'STARTING_BALANCE' },
+        select: { id: true, amount: true, date: true },
+      });
+      return work({
+        closedAt: rows[0].closedAt ? fromDbDate(rows[0].closedAt) : null,
+        startingBalance: { amount: start.amount, date: fromDbDate(start.date) },
+        balanceAt: async (date) => {
+          const result = await tx.transaction.aggregate({
+            where: { accountId: id, date: { lte: toDbDate(date) } },
+            _sum: { amount: true },
+          });
+          return sumToCents(result._sum.amount);
+        },
+        earliestTransactionBefore: async (date) => {
+          const earliest = await tx.transaction.findFirst({
+            where: {
+              accountId: id,
+              kind: { not: 'STARTING_BALANCE' },
+              date: { lt: toDbDate(date) },
+            },
+            orderBy: { date: 'asc' },
+            select: { date: true },
+          });
+          return earliest ? fromDbDate(earliest.date) : null;
+        },
+        updateStartingBalance: async (change) => {
+          await tx.transaction.update({
+            where: { id: start.id },
+            data: {
+              amount: change.amount,
+              date:
+                change.date === undefined ? undefined : toDbDate(change.date),
+            },
+          });
+        },
+      });
+    });
   }
 
   /** Every account of the user, by name ignoring case, with its starting balance. */

@@ -1,4 +1,8 @@
-import { NotFoundException } from '@nestjs/common';
+import {
+  ConflictException,
+  NotFoundException,
+  UnprocessableEntityException,
+} from '@nestjs/common';
 
 /**
  * Errors of the accounts module. The repository throws domain errors, which
@@ -15,10 +19,43 @@ export class AccountNameTakenError extends Error {
   }
 }
 
+/** The repository found no account of the user with the id. */
+export class AccountMissingError extends Error {
+  constructor() {
+    super('Account not found');
+    this.name = 'AccountMissingError';
+  }
+}
+
 /**
  * The account does not exist, or belongs to another user: the same answer
  * for both, so it tells nothing about other users' rows (D-48, D-130).
  */
 export function accountNotFound(): NotFoundException {
   return new NotFoundException('Account not found', 'ACCOUNT_NOT_FOUND');
+}
+
+/**
+ * The account is closed: nothing that moves its balance is accepted until it
+ * is reopened (D-115).
+ */
+export function accountClosed(): ConflictException {
+  return new ConflictException(
+    'The account is closed: reopen it first (D-115)',
+    'ACCOUNT_CLOSED',
+  );
+}
+
+/**
+ * The new date of the starting balance falls after a transaction of the
+ * account, which would then be dated before it (D-65).
+ */
+export function startingBalanceAfterTransaction(
+  transactionDate: string,
+  date: string,
+): UnprocessableEntityException {
+  return new UnprocessableEntityException(
+    `date: the account has a transaction dated ${transactionDate}, before ${date}; no transaction may be dated before the starting balance (D-65)`,
+    'STARTING_BALANCE_AFTER_TRANSACTION',
+  );
 }

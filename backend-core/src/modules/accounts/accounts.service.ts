@@ -3,7 +3,13 @@ import { CalendarDate, todayInTimeZone } from '../../common/calendar-date.js';
 import { Clock } from '../../common/clock.js';
 import { toNameKey } from '../../common/name-key.js';
 import { toAccountResponse } from './account.mapper.js';
-import { AccountNameTakenError, accountNotFound } from './accounts.errors.js';
+import {
+  accountClosed,
+  AccountMissingError,
+  AccountNameTakenError,
+  accountNotFound,
+  startingBalanceAfterTransaction,
+} from './accounts.errors.js';
 import { AccountsRepository, AccountWithStart } from './accounts.repository.js';
 import {
   AccountResponse,
@@ -11,6 +17,7 @@ import {
 } from './dto/account-response.dto.js';
 import { CreateAccountDto } from './dto/create-account.dto.js';
 import { UpdateAccountDto } from './dto/update-account.dto.js';
+import { UpdateStartingBalanceDto } from './dto/update-starting-balance.dto.js';
 
 /**
  * The currency of every account: EUR is the only one in the MVP (D-07, D-59).
@@ -97,6 +104,33 @@ export class AccountsService {
     return this.get(id);
   }
 
+  /**
+   * Changes the amount or the date of the starting balance (D-65), under the
+   * account lock: a transaction written at the same time cannot slip before
+   * the new date. Refused on a closed account (D-115), and when the new date
+   * falls after a transaction of the account.
+   */
+  async updateStartingBalance(
+    id: string,
+    dto: UpdateStartingBalanceDto,
+  ): Promise<AccountResponse> {
+    try {
+      await this.accounts.withLockedAccount(id, async (account) => {
+        if (account.closedAt) throw accountClosed();
+        if (dto.date !== undefined) {
+          const earliest = await account.earliestTransactionBefore(dto.date);
+          if (earliest) {
+            throw startingBalanceAfterTransaction(earliest, dto.date);
+          }
+        }
+        await account.updateStartingBalance(dto);
+      });
+    } catch (error) {
+      throw translate(error);
+    }
+    return this.get(id);
+  }
+
   /** The balance of an account at a date, today when none is given. */
   async balance(id: string, date?: CalendarDate): Promise<BalanceResponse> {
     await this.find(id);
@@ -125,6 +159,7 @@ export class AccountsService {
 
 /** The HTTP answer to a domain error of the repository; anything else as it is. */
 function translate(error: unknown): unknown {
+  if (error instanceof AccountMissingError) return accountNotFound();
   if (error instanceof AccountNameTakenError) {
     return new ConflictException(
       'name: an account with this name already exists',
