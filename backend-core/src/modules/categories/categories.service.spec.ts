@@ -137,7 +137,7 @@ describe('CategoriesService', () => {
         'a target that is not found',
         GROCERIES,
         null,
-        'DELETION_TARGET_NOT_FOUND',
+        'UNKNOWN_DELETION_TARGET',
       ],
       [
         'a target on the other side (D-74)',
@@ -188,7 +188,7 @@ describe('CategoriesService', () => {
     const fuel = side(FUEL, TRANSPORT, 'Fuel');
 
     it.each([
-      ['a target that is not found', null, 'DELETION_TARGET_NOT_FOUND'],
+      ['a target that is not found', null, 'UNKNOWN_DELETION_TARGET'],
       [
         'a target in the group, on the same side',
         side(FUEL, TRANSPORT, 'Fuel'),
@@ -228,7 +228,7 @@ describe('CategoriesService', () => {
             { targetCategoryId: GROCERIES },
           ),
         ),
-      ).toEqual({ status: 422, error: 'DELETION_TARGET_NOT_FOUND' });
+      ).toEqual({ status: 422, error: 'UNKNOWN_DELETION_TARGET' });
       expect(deletion.deleteGroup).not.toHaveBeenCalled();
     });
 

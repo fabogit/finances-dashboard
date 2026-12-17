@@ -44,7 +44,7 @@ export class CategoriesController {
   })
   @ApiCategoryErrors(
     'CATEGORY_NAME_TAKEN',
-    'GROUP_NOT_FOUND',
+    'UNKNOWN_GROUP',
     'EXPENSE_TYPE_ON_INCOME',
   )
   create(
@@ -63,7 +63,7 @@ export class CategoriesController {
   @ApiCategoryErrors(
     'CATEGORY_NOT_FOUND',
     'CATEGORY_NAME_TAKEN',
-    'GROUP_NOT_FOUND',
+    'UNKNOWN_GROUP',
     'INCOME_SPENDING_MISMATCH',
     'EXPENSE_TYPE_ON_INCOME',
   )
@@ -85,7 +85,7 @@ export class CategoriesController {
   })
   @ApiCategoryErrors(
     'CATEGORY_NOT_FOUND',
-    'DELETION_TARGET_NOT_FOUND',
+    'UNKNOWN_DELETION_TARGET',
     'DELETION_TARGET_IS_SELF',
     'INCOME_SPENDING_MISMATCH',
   )
@@ -107,7 +107,7 @@ export class CategoriesController {
   })
   @ApiCategoryErrors(
     'CATEGORY_NOT_FOUND',
-    'DELETION_TARGET_NOT_FOUND',
+    'UNKNOWN_DELETION_TARGET',
     'DELETION_TARGET_IS_SELF',
     'INCOME_SPENDING_MISMATCH',
     'CATEGORY_BUSY',

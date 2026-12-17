@@ -255,13 +255,13 @@ describe('Categories (E2E)', () => {
       ]);
     });
 
-    it('answers 422 GROUP_NOT_FOUND for a group that does not exist', async () => {
+    it('answers 422 UNKNOWN_GROUP for a group that does not exist', async () => {
       const res = await createCategory(
         '00000000-0000-4000-8000-000000000000',
         'Utilities',
       ).expect(422);
       expect(res.body).toMatchObject({
-        error: 'GROUP_NOT_FOUND',
+        error: 'UNKNOWN_GROUP',
         message: 'groupId: no category group of the user has this id',
       });
     });
@@ -283,7 +283,7 @@ describe('Categories (E2E)', () => {
       const home = await group('Home');
       const utilities = await category(home, 'Utilities');
       const res = await createCategory(utilities, 'Electricity').expect(422);
-      expect((res.body as ErrorBody).error).toBe('GROUP_NOT_FOUND');
+      expect((res.body as ErrorBody).error).toBe('UNKNOWN_GROUP');
       expect(await paths()).toEqual(['Home › Utilities']);
     });
   });
@@ -459,7 +459,7 @@ describe('Categories (E2E)', () => {
       const rent = await category(home, 'Rent');
       for (const groupId of [MISSING_ID, rent]) {
         const res = await patchCategory(internet, { groupId }).expect(422);
-        expect((res.body as ErrorBody).error).toBe('GROUP_NOT_FOUND');
+        expect((res.body as ErrorBody).error).toBe('UNKNOWN_GROUP');
       }
       expect(await paths()).toEqual(['Home › Internet', 'Home › Rent']);
     });
@@ -624,7 +624,7 @@ describe('Categories (E2E)', () => {
       for (const target of [MISSING_ID, home]) {
         const res = await previewDeletion(spare, target).expect(422);
         expect(res.body).toMatchObject({
-          error: 'DELETION_TARGET_NOT_FOUND',
+          error: 'UNKNOWN_DELETION_TARGET',
           message: 'targetCategoryId: no category of the user has this id',
         });
       }
@@ -731,8 +731,8 @@ describe('Categories (E2E)', () => {
       const before = await referencesTo(ledger.db, restaurants);
       for (const [target, error] of [
         [restaurants, 'DELETION_TARGET_IS_SELF'],
-        [MISSING_ID, 'DELETION_TARGET_NOT_FOUND'],
-        [food, 'DELETION_TARGET_NOT_FOUND'],
+        [MISSING_ID, 'UNKNOWN_DELETION_TARGET'],
+        [food, 'UNKNOWN_DELETION_TARGET'],
       ]) {
         const res = await confirmDeletion(restaurants, target).expect(422);
         expect((res.body as ErrorBody).error).toBe(error);
@@ -1009,7 +1009,7 @@ describe('Categories (E2E)', () => {
     it('validates the target of an empty group too', async () => {
       const spare = await group('Spare');
       const res = await confirmGroupDeletion(spare, MISSING_ID).expect(422);
-      expect((res.body as ErrorBody).error).toBe('DELETION_TARGET_NOT_FOUND');
+      expect((res.body as ErrorBody).error).toBe('UNKNOWN_DELETION_TARGET');
       expect(await paths()).toEqual(['Spare']);
     });
 

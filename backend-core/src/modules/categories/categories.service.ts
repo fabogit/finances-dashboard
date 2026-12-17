@@ -17,11 +17,11 @@ import {
   categoryNameTaken,
   CategoryNameTakenError,
   expenseTypeOnIncome,
-  groupNotFound,
+  unknownGroup,
   incomeSpendingMismatch,
   deletionTargetInGroup,
   deletionTargetIsSelf,
-  deletionTargetNotFound,
+  unknownDeletionTarget,
 } from './categories.errors.js';
 import {
   CategoriesRepository,
@@ -102,7 +102,7 @@ export class CategoriesService {
    */
   async createCategory(dto: CreateCategoryDto): Promise<CategoryResponse> {
     const group = await this.categories.findGroup(dto.groupId);
-    if (!group) throw groupNotFound();
+    if (!group) throw unknownGroup();
     if (dto.expenseType && group.isIncome) throw expenseTypeOnIncome();
     try {
       const category = await this.categories.createCategory({
@@ -135,7 +135,7 @@ export class CategoriesService {
     let to = from;
     if (dto.groupId !== undefined && dto.groupId !== category.groupId) {
       to = await this.categories.findGroup(dto.groupId);
-      if (!to) throw groupNotFound();
+      if (!to) throw unknownGroup();
       if (from?.isIncome !== to.isIncome) {
         throw incomeSpendingMismatch('groupId');
       }
@@ -317,7 +317,7 @@ function checkCategoryTarget(
 ): void {
   if (targetId === null) return;
   if (targetId.toLowerCase() === category.id) throw deletionTargetIsSelf();
-  if (!target) throw deletionTargetNotFound();
+  if (!target) throw unknownDeletionTarget();
   if (target.isIncome !== category.isIncome) {
     throw incomeSpendingMismatch('targetCategoryId');
   }
@@ -334,7 +334,7 @@ function checkGroupTarget(
   target: CategorySide | null | undefined,
 ): void {
   if (targetId === null) return;
-  if (!target) throw deletionTargetNotFound();
+  if (!target) throw unknownDeletionTarget();
   if (target.groupId === group.id) throw deletionTargetInGroup();
   if (target.isIncome !== group.isIncome) {
     throw incomeSpendingMismatch('targetCategoryId');

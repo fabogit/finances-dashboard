@@ -27,7 +27,7 @@ export const CATEGORY_ERRORS = {
     description:
       'The group already has a category with this name, ignoring case and surrounding spaces (D-75, D-79)',
   },
-  GROUP_NOT_FOUND: {
+  UNKNOWN_GROUP: {
     status: HttpStatus.UNPROCESSABLE_ENTITY,
     description:
       'groupId is not a group of the user: it does not exist, belongs to another user, or is a category (D-27)',
@@ -37,7 +37,7 @@ export const CATEGORY_ERRORS = {
     description:
       'The group of a move, or the target of a deletion, is on the other side of the income/spending line (D-74)',
   },
-  DELETION_TARGET_NOT_FOUND: {
+  UNKNOWN_DELETION_TARGET: {
     status: HttpStatus.UNPROCESSABLE_ENTITY,
     description:
       'targetCategoryId is not a category of the user: it does not exist, belongs to another user, or is a group (D-27)',

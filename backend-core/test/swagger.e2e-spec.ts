@@ -233,7 +233,7 @@ describe('Swagger (E2E)', () => {
       paths['/api/v1/categories/{id}'].patch.responses['422'].description,
     ).toEqual(
       expect.stringMatching(
-        /GROUP_NOT_FOUND[\s\S]*INCOME_SPENDING_MISMATCH[\s\S]*EXPENSE_TYPE_ON_INCOME/,
+        /UNKNOWN_GROUP[\s\S]*INCOME_SPENDING_MISMATCH[\s\S]*EXPENSE_TYPE_ON_INCOME/,
       ),
     );
     expect(

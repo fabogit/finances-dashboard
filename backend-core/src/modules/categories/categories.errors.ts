@@ -85,10 +85,10 @@ export function categoryNameTaken(): ConflictException {
  * belongs to another user, or is a category (CAT-2). The same answer in each
  * case (D-48).
  */
-export function groupNotFound(): UnprocessableEntityException {
+export function unknownGroup(): UnprocessableEntityException {
   return new UnprocessableEntityException(
     'groupId: no category group of the user has this id',
-    'GROUP_NOT_FOUND',
+    'UNKNOWN_GROUP',
   );
 }
 
@@ -139,10 +139,10 @@ export function incomeSpendingMismatch(
  * belongs to another user, or is a group (D-27). The same answer in each case
  * (D-48).
  */
-export function deletionTargetNotFound(): UnprocessableEntityException {
+export function unknownDeletionTarget(): UnprocessableEntityException {
   return new UnprocessableEntityException(
     'targetCategoryId: no category of the user has this id',
-    'DELETION_TARGET_NOT_FOUND',
+    'UNKNOWN_DELETION_TARGET',
   );
 }
 

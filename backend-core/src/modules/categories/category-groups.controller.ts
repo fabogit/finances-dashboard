@@ -90,7 +90,7 @@ export class CategoryGroupsController {
   })
   @ApiCategoryErrors(
     'CATEGORY_GROUP_NOT_FOUND',
-    'DELETION_TARGET_NOT_FOUND',
+    'UNKNOWN_DELETION_TARGET',
     'DELETION_TARGET_IN_GROUP',
     'INCOME_SPENDING_MISMATCH',
   )
@@ -112,7 +112,7 @@ export class CategoryGroupsController {
   })
   @ApiCategoryErrors(
     'CATEGORY_GROUP_NOT_FOUND',
-    'DELETION_TARGET_NOT_FOUND',
+    'UNKNOWN_DELETION_TARGET',
     'DELETION_TARGET_IN_GROUP',
     'INCOME_SPENDING_MISMATCH',
     'CATEGORY_BUSY',

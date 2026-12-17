@@ -217,7 +217,7 @@ describe('Categories isolation (E2E)', () => {
       }
       for (const body of answers) {
         expect(body).toMatchObject({
-          error: 'GROUP_NOT_FOUND',
+          error: 'UNKNOWN_GROUP',
           message: 'groupId: no category group of the user has this id',
         });
       }
@@ -241,7 +241,7 @@ describe('Categories isolation (E2E)', () => {
             .send({ targetCategoryId: target })
             .expect(422);
           expect(res.body).toMatchObject({
-            error: 'DELETION_TARGET_NOT_FOUND',
+            error: 'UNKNOWN_DELETION_TARGET',
             message: 'targetCategoryId: no category of the user has this id',
           });
         }
