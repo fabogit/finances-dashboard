@@ -59,7 +59,7 @@ export const CATEGORY_ERRORS = {
   CATEGORY_BUSY: {
     status: HttpStatus.SERVICE_UNAVAILABLE,
     description:
-      'Another write held the rows of the deletion too long: nothing was written; send the same request again after Retry-After seconds (D-140)',
+      'Another write held the rows too long, or the database aborted this write to break a deadlock with another: nothing was written; send the same request again after Retry-After seconds (D-140, D-141)',
   },
 } as const;
 

@@ -196,7 +196,8 @@ export class CategoriesRepository {
   /**
    * Changes a category; throws CategoryNameTakenError when its group, the
    * new one if it moves, already has the name key (D-75, D-110), and
-   * CategoryMissingError when another write deleted it meanwhile.
+   * CategoryMissingError when another write deleted it meanwhile, and
+   * CategoryBusyError when the database aborted it to break a deadlock.
    */
   async updateCategory(
     id: string,
@@ -212,6 +213,10 @@ export class CategoriesRepository {
     } catch (error) {
       if (isCategoryNameConflict(error)) throw new CategoryNameTakenError();
       if (isRecordMissing(error)) throw new CategoryMissingError();
+      // A move locks the category, then its new group through the foreign
+      // key: against a group deletion that holds the group and wants the
+      // category as its target, the database may abort the move instead.
+      if (isRowLockBusy(error)) throw new CategoryBusyError();
       throw error;
     }
   }

@@ -66,6 +66,7 @@ export class CategoriesController {
     'UNKNOWN_GROUP',
     'INCOME_SPENDING_MISMATCH',
     'EXPENSE_TYPE_ON_INCOME',
+    'CATEGORY_BUSY',
   )
   update(
     @Param('id', { schema: idSchema }) id: string,

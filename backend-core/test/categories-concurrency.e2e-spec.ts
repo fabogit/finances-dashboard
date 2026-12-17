@@ -409,4 +409,61 @@ describe('Categories under concurrent writes (E2E)', () => {
       );
     });
   });
+
+  it('answers 503 CATEGORY_BUSY, never 500, to the side the database aborts in a deadlock', async () => {
+    // The deletion of "Food" with target "Expenses" and a PATCH that moves
+    // "Expenses" into "Food" take the same two rows in opposite order: the
+    // deletion "Food" then "Expenses", the PATCH "Expenses" (its row) then
+    // "Food" (its foreign key). The test holds "Food" so that both queue on
+    // it, the deletion first; when it lets go, the deletion takes "Food" and
+    // waits for "Expenses", which the PATCH holds while it waits for "Food".
+    const { food, restaurants, expenses } = await situation();
+    let deletion: Promise<request.Response> | undefined;
+    let move: Promise<request.Response> | undefined;
+
+    await holdRowLock(ledger.db, 'CategoryGroup', food, async () => {
+      deletion = send(
+        request(ledger.server)
+          .post(`${GROUPS}/${food}/deletion`)
+          .send({ targetCategoryId: expenses }),
+      );
+      expect(await lockWaiters(ledger.db, 1)).toBe(1);
+      move = send(
+        request(ledger.server)
+          .patch(`${CATEGORIES}/${expenses}`)
+          .send({ groupId: food }),
+      );
+      expect(await lockWaiters(ledger.db, 2)).toBe(2);
+    });
+
+    const [deleted, moved] = [await deletion, await move];
+    const busy = deleted?.status === 503 ? deleted : moved;
+    expect(
+      [deleted?.status, moved?.status].sort((x = 0, y = 0) => x - y),
+    ).toEqual([200, 503]);
+    expect(busy?.body).toMatchObject({
+      statusCode: 503,
+      error: 'CATEGORY_BUSY',
+    });
+    expect(busy?.headers['retry-after']).toBe(String(BUSY_RETRY_AFTER_SECONDS));
+
+    const expensesNow = await ledger.db.category.findUnique({
+      where: { id: expenses },
+      select: { groupId: true },
+    });
+    if (deleted?.status === 200) {
+      // The PATCH was rolled back: "Food" and "Restaurants" are gone, and
+      // the transaction moved to "Expenses", still in its own group.
+      expect(
+        await ledger.db.categoryGroup.findUnique({ where: { id: food } }),
+      ).toBeNull();
+      expect(expensesNow?.groupId).not.toBe(food);
+      expect((await referencesTo(ledger.db, expenses)).transactions).toBe(1);
+    } else {
+      // The deletion was rolled back: "Expenses" moved into "Food", and
+      // "Restaurants" kept its transaction.
+      expect(expensesNow?.groupId).toBe(food);
+      expect((await referencesTo(ledger.db, restaurants)).transactions).toBe(1);
+    }
+  });
 });

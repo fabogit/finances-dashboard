@@ -203,7 +203,7 @@ describe('Swagger (E2E)', () => {
         'patch',
         categories,
         '200',
-        ['400', '404', '409', '422'],
+        ['400', '404', '409', '422', '503'],
       ],
       [
         '/api/v1/categories/{id}/deletion/preview',
@@ -249,6 +249,10 @@ describe('Swagger (E2E)', () => {
       expect(busy.description).toContain('CATEGORY_BUSY');
       expect(busy.headers).toHaveProperty('Retry-After');
     }
+    // A move can be the side the database aborts in a deadlock (D-141).
+    expect(
+      paths['/api/v1/categories/{id}'].patch.responses['503'].headers,
+    ).toHaveProperty('Retry-After');
     expect(Object.keys(components.schemas)).toEqual(
       expect.arrayContaining([
         'CategoryGroup',
