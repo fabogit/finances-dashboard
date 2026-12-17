@@ -96,3 +96,23 @@ export function incomeSpendingMismatch(
     'INCOME_SPENDING_MISMATCH',
   );
 }
+
+/**
+ * The target of a deletion is not a category of the user: it does not exist,
+ * belongs to another user, or is a group (D-27). The same answer in each case
+ * (D-48).
+ */
+export function deletionTargetNotFound(): UnprocessableEntityException {
+  return new UnprocessableEntityException(
+    'targetCategoryId: no category of the user has this id',
+    'DELETION_TARGET_NOT_FOUND',
+  );
+}
+
+/** The target of a deletion is the category being deleted (D-29). */
+export function deletionTargetIsSelf(): UnprocessableEntityException {
+  return new UnprocessableEntityException(
+    'targetCategoryId: the target is the category being deleted',
+    'DELETION_TARGET_IS_SELF',
+  );
+}

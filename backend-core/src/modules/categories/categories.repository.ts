@@ -10,6 +10,37 @@ import {
   CategoryNameTakenError,
 } from './categories.errors.js';
 
+/** The scoped client, or the scoped client inside an interactive `$transaction`. */
+type ScopedClient =
+  | PrismaService
+  | Parameters<Parameters<PrismaService['$transaction']>[0]>[0];
+
+/** A category and the side of its group (D-74). */
+export interface CategorySide {
+  id: string;
+  groupId: string;
+  name: string;
+  isIncome: boolean;
+}
+
+/** What points to a category: the counts of a deletion (D-29, D-95). */
+export interface ReferenceCounts {
+  transactions: number;
+  monthlyBudgets: number;
+  payees: number;
+  ruleActions: number;
+  templateMappings: number;
+}
+
+/** A category nothing points to. */
+export const NO_REFERENCES: ReferenceCounts = {
+  transactions: 0,
+  monthlyBudgets: 0,
+  payees: 0,
+  ruleActions: 0,
+  templateMappings: 0,
+};
+
 /** What creating a group writes. */
 export interface NewCategoryGroup {
   name: string;
@@ -123,6 +154,26 @@ export class CategoriesRepository {
     }
   }
 
+  /** The category with the side of its group, or null if the user has none with this id. */
+  async findCategorySide(id: string): Promise<CategorySide | null> {
+    const category = await this.prisma.category.findUnique({ where: { id } });
+    if (!category) return null;
+    const group = await this.prisma.categoryGroup.findUniqueOrThrow({
+      where: { id: category.groupId },
+    });
+    return {
+      id: category.id,
+      groupId: category.groupId,
+      name: category.name,
+      isIncome: group.isIncome,
+    };
+  }
+
+  /** What points to each of the categories (D-29, D-95), by category id. */
+  countReferences(ids: string[]): Promise<Map<string, ReferenceCounts>> {
+    return countReferences(this.prisma, ids);
+  }
+
   /** The categories of a group, by name ignoring case. */
   findCategoriesOf(groupId: string): Promise<Category[]> {
     return this.prisma.category.findMany({
@@ -140,6 +191,64 @@ export class CategoriesRepository {
   findCategories(): Promise<Category[]> {
     return this.prisma.category.findMany({ orderBy: { nameKey: 'asc' } });
   }
+}
+
+/**
+ * What points to each of the categories, through the scoped client (one
+ * `groupBy` per model, D-48); a category nothing points to is missing.
+ */
+async function countReferences(
+  client: ScopedClient,
+  ids: string[],
+): Promise<Map<string, ReferenceCounts>> {
+  const [transactions, monthlyBudgets, payees, ruleActions, templateMappings] =
+    await Promise.all([
+      client.transaction.groupBy({
+        by: ['categoryId'],
+        where: { categoryId: { in: ids } },
+        _count: { _all: true },
+      }),
+      client.monthlyBudget.groupBy({
+        by: ['categoryId'],
+        where: { categoryId: { in: ids } },
+        _count: { _all: true },
+      }),
+      client.payee.groupBy({
+        by: ['defaultCategoryId'],
+        where: { defaultCategoryId: { in: ids } },
+        _count: { _all: true },
+      }),
+      client.ruleAction.groupBy({
+        by: ['categoryId'],
+        where: { categoryId: { in: ids } },
+        _count: { _all: true },
+      }),
+      client.importTemplateCategoryMapping.groupBy({
+        by: ['categoryId'],
+        where: { categoryId: { in: ids } },
+        _count: { _all: true },
+      }),
+    ]);
+  const counts = new Map<string, ReferenceCounts>();
+  const add = (
+    id: string | null,
+    key: keyof ReferenceCounts,
+    n: number,
+  ): void => {
+    if (id === null) return;
+    counts.set(id, { ...(counts.get(id) ?? NO_REFERENCES), [key]: n });
+  };
+  for (const r of transactions)
+    add(r.categoryId, 'transactions', r._count._all);
+  for (const r of monthlyBudgets) {
+    add(r.categoryId, 'monthlyBudgets', r._count._all);
+  }
+  for (const r of payees) add(r.defaultCategoryId, 'payees', r._count._all);
+  for (const r of ruleActions) add(r.categoryId, 'ruleActions', r._count._all);
+  for (const r of templateMappings) {
+    add(r.categoryId, 'templateMappings', r._count._all);
+  }
+  return counts;
 }
 
 /** Whether a write failed on `(userId, groupId, nameKey)` of `Category`. */

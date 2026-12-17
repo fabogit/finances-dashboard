@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  HttpCode,
   HttpStatus,
   Param,
   Patch,
@@ -13,7 +14,13 @@ import { CategoriesService } from './categories.service.js';
 import { createCategorySchema } from './dto/create-category.dto.js';
 import type { CreateCategoryDto } from './dto/create-category.dto.js';
 import { idSchema } from './dto/category-fields.js';
-import { categoryResponseSchema } from './dto/category-response.dto.js';
+import {
+  categoryDeletionPreviewSchema,
+  categoryResponseSchema,
+} from './dto/category-response.dto.js';
+import type { CategoryDeletionPreview } from './dto/category-response.dto.js';
+import { deletionRequestSchema } from './dto/deletion-request.dto.js';
+import type { DeletionRequestDto } from './dto/deletion-request.dto.js';
 import { updateCategorySchema } from './dto/update-category.dto.js';
 import type { UpdateCategoryDto } from './dto/update-category.dto.js';
 import type { CategoryResponse } from './dto/category-response.dto.js';
@@ -61,5 +68,27 @@ export class CategoriesController {
     @Body({ schema: updateCategorySchema }) dto: UpdateCategoryDto,
   ): Promise<CategoryResponse> {
     return this.categories.updateCategory(id, dto);
+  }
+
+  @Post(':id/deletion/preview')
+  @HttpCode(HttpStatus.OK)
+  @SerializeOptions({ schema: categoryDeletionPreviewSchema })
+  @ApiResponse({
+    status: HttpStatus.OK,
+    description:
+      'What points to the category, and what the confirmation would drop rather than move; nothing is written (D-29)',
+    standardSchema: categoryDeletionPreviewSchema,
+  })
+  @ApiCategoryErrors(
+    'CATEGORY_NOT_FOUND',
+    'DELETION_TARGET_NOT_FOUND',
+    'DELETION_TARGET_IS_SELF',
+    'INCOME_SPENDING_MISMATCH',
+  )
+  previewDeletion(
+    @Param('id', { schema: idSchema }) id: string,
+    @Body({ schema: deletionRequestSchema }) dto: DeletionRequestDto,
+  ): Promise<CategoryDeletionPreview> {
+    return this.categories.previewCategoryDeletion(id, dto);
   }
 }

@@ -36,3 +36,55 @@ export const categoryGroupResponseSchema = z
   .meta({ id: 'CategoryGroup' });
 
 export type CategoryGroupResponse = z.infer<typeof categoryGroupResponseSchema>;
+
+/**
+ * What points to a category, as a deletion moves or removes it (D-29, D-95):
+ * the same five counts in the preview and in the confirmation.
+ */
+export const deletionCountsSchema = z
+  .object({
+    transactions: z.int().min(0),
+    monthlyBudgets: z.int().min(0).meta({
+      description: 'Deleted, never moved to the target (D-29)',
+    }),
+    payees: z.int().min(0).meta({
+      description: 'Payees whose default category it is',
+    }),
+    ruleActions: z.int().min(0).meta({
+      description: '"Set category" rule actions, one per rule (D-76)',
+    }),
+    templateMappings: z.int().min(0).meta({
+      description: 'Import template mappings of a bank category to it (D-95)',
+    }),
+  })
+  .meta({ id: 'CategoryDeletionCounts' });
+
+export type DeletionCounts = z.infer<typeof deletionCountsSchema>;
+
+/**
+ * What a deletion drops rather than moves, for the client to warn about
+ * before the user confirms (CAT-4): the monthly budgets, always deleted
+ * (D-29), and, with no target, the rule actions (D-76) and the template
+ * mappings (D-95). A warning is listed only when its count is above zero.
+ */
+export const DELETION_WARNINGS = [
+  'MONTHLY_BUDGETS_DELETED',
+  'RULE_ACTIONS_REMOVED',
+  'TEMPLATE_MAPPINGS_REMOVED',
+] as const;
+
+export type DeletionWarning = (typeof DELETION_WARNINGS)[number];
+
+/** The preview of a category deletion: nothing is written (CAT-4). */
+export const categoryDeletionPreviewSchema = z
+  .object({
+    categoryId: z.uuid(),
+    targetCategoryId: z.uuid().nullable(),
+    counts: deletionCountsSchema,
+    warnings: z.array(z.enum(DELETION_WARNINGS)),
+  })
+  .meta({ id: 'CategoryDeletionPreview' });
+
+export type CategoryDeletionPreview = z.infer<
+  typeof categoryDeletionPreviewSchema
+>;

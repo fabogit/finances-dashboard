@@ -15,15 +15,25 @@ import {
   expenseTypeOnIncome,
   groupNotFound,
   incomeSpendingMismatch,
+  deletionTargetIsSelf,
+  deletionTargetNotFound,
 } from './categories.errors.js';
-import { CategoriesRepository } from './categories.repository.js';
+import {
+  CategoriesRepository,
+  CategorySide,
+  NO_REFERENCES,
+  ReferenceCounts,
+} from './categories.repository.js';
+import { DeletionRequestDto } from './dto/deletion-request.dto.js';
 import { CreateCategoryGroupDto } from './dto/create-category-group.dto.js';
 import { CreateCategoryDto } from './dto/create-category.dto.js';
 import { UpdateCategoryGroupDto } from './dto/update-category-group.dto.js';
 import { UpdateCategoryDto } from './dto/update-category.dto.js';
 import {
+  CategoryDeletionPreview,
   CategoryGroupResponse,
   CategoryResponse,
+  DeletionWarning,
 } from './dto/category-response.dto.js';
 
 /**
@@ -139,6 +149,37 @@ export class CategoriesService {
     }
   }
 
+  /**
+   * The preview of deleting a category: the counts of what points to it, and
+   * what the confirmation would drop rather than move. Writes nothing
+   * (D-29, CAT-4); refuses a target the confirmation would refuse.
+   */
+  async previewCategoryDeletion(
+    id: string,
+    dto: DeletionRequestDto,
+  ): Promise<CategoryDeletionPreview> {
+    const category = await this.categories.findCategorySide(id);
+    if (!category) throw categoryNotFound();
+    const target = await this.findTarget(dto.targetCategoryId);
+    checkCategoryTarget(category, dto.targetCategoryId, target);
+    const counts =
+      (await this.categories.countReferences([id])).get(id) ?? NO_REFERENCES;
+    return {
+      categoryId: id,
+      targetCategoryId: dto.targetCategoryId,
+      counts,
+      warnings: warningsOf(counts, dto.targetCategoryId),
+    };
+  }
+
+  /** The target of a deletion with its side; undefined when none is asked. */
+  private async findTarget(
+    targetId: string | null,
+  ): Promise<CategorySide | null | undefined> {
+    if (targetId === null) return undefined;
+    return this.categories.findCategorySide(targetId);
+  }
+
   /** The tree: every group with its categories, both by name ignoring case. */
   async tree(): Promise<CategoryGroupResponse[]> {
     const [groups, categories] = await Promise.all([
@@ -156,6 +197,41 @@ export class CategoriesService {
       toCategoryGroupResponse(group, byGroup.get(group.id) ?? []),
     );
   }
+}
+
+/**
+ * The rules of the target of a category deletion (categories.md § Deleting a
+ * category): a category of the user, not the one being deleted, on the same
+ * side of the income/spending line (D-74). `target` is the target as read,
+ * null when missing, undefined when none was asked.
+ */
+function checkCategoryTarget(
+  category: CategorySide,
+  targetId: string | null,
+  target: CategorySide | null | undefined,
+): void {
+  if (targetId === null) return;
+  if (targetId.toLowerCase() === category.id) throw deletionTargetIsSelf();
+  if (!target) throw deletionTargetNotFound();
+  if (target.isIncome !== category.isIncome) {
+    throw incomeSpendingMismatch('targetCategoryId');
+  }
+}
+
+/** What a deletion drops rather than moves, when it drops something (CAT-4). */
+function warningsOf(
+  counts: ReferenceCounts,
+  targetId: string | null,
+): DeletionWarning[] {
+  const warnings: DeletionWarning[] = [];
+  if (counts.monthlyBudgets > 0) warnings.push('MONTHLY_BUDGETS_DELETED');
+  if (targetId === null && counts.ruleActions > 0) {
+    warnings.push('RULE_ACTIONS_REMOVED');
+  }
+  if (targetId === null && counts.templateMappings > 0) {
+    warnings.push('TEMPLATE_MAPPINGS_REMOVED');
+  }
+  return warnings;
 }
 
 /** The HTTP answer to a domain error of the repository; anything else as it is. */

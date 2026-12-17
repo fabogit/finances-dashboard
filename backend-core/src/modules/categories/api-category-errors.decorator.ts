@@ -37,6 +37,15 @@ export const CATEGORY_ERRORS = {
     description:
       'The group of a move, or the target of a deletion, is on the other side of the income/spending line (D-74)',
   },
+  DELETION_TARGET_NOT_FOUND: {
+    status: HttpStatus.UNPROCESSABLE_ENTITY,
+    description:
+      'targetCategoryId is not a category of the user: it does not exist, belongs to another user, or is a group (D-27)',
+  },
+  DELETION_TARGET_IS_SELF: {
+    status: HttpStatus.UNPROCESSABLE_ENTITY,
+    description: 'targetCategoryId is the category being deleted',
+  },
   EXPENSE_TYPE_ON_INCOME: {
     status: HttpStatus.UNPROCESSABLE_ENTITY,
     description:

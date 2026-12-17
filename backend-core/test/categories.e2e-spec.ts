@@ -9,8 +9,13 @@ import {
   resetWithFixedUser,
 } from './support/ledger.js';
 import {
+  MONTHS_2026,
   openAccount,
+  referencesTo,
   writeBudgets,
+  writePayees,
+  writeRuleSettingCategory,
+  writeTemplate,
   writeTransactions,
 } from './support/categories.js';
 
@@ -31,6 +36,19 @@ interface GroupBody {
   name: string;
   isIncome: boolean;
   categories: CategoryBody[];
+}
+
+interface DeletionBody {
+  categoryId: string;
+  targetCategoryId: string | null;
+  counts: {
+    transactions: number;
+    monthlyBudgets: number;
+    payees: number;
+    ruleActions: number;
+    templateMappings: number;
+  };
+  warnings: string[];
 }
 
 interface ErrorBody {
@@ -67,6 +85,48 @@ describe('Categories (E2E)', () => {
 
   const patchCategory = (id: string, body: object) =>
     request(ledger.server).patch(`${CATEGORIES}/${id}`).send(body);
+
+  const previewDeletion = (id: string, targetCategoryId: string | null) =>
+    request(ledger.server)
+      .post(`${CATEGORIES}/${id}/deletion/preview`)
+      .send({ targetCategoryId });
+
+  /**
+   * The situation of CAT-4: "Food › Restaurants" with 230 transactions,
+   * monthly budgets for the 12 months of 2026, 8 payees whose default is
+   * "Restaurants" and 3 rules that set it (one of them with a second action),
+   * and "General › Expenses" with budgets of its own.
+   */
+  const restaurantsSituation = async () => {
+    const food = await group('Food');
+    const general = await group('General');
+    const restaurants = await category(food, 'Restaurants');
+    const expenses = await category(general, 'Expenses');
+    const checking = await openAccount(ledger);
+    await writeTransactions(ledger, {
+      accountId: checking,
+      categoryId: restaurants,
+      count: 230,
+    });
+    await writeBudgets(ledger, restaurants, MONTHS_2026);
+    const expensesBudgets = await writeBudgets(
+      ledger,
+      expenses,
+      ['2026-11-01', '2026-12-01'],
+      50000,
+    );
+    await writePayees(ledger, {
+      prefix: 'Trattoria',
+      count: 8,
+      defaultCategoryId: restaurants,
+    });
+    const rules = [
+      await writeRuleSettingCategory(ledger, restaurants, { withNotes: true }),
+      await writeRuleSettingCategory(ledger, restaurants),
+      await writeRuleSettingCategory(ledger, restaurants),
+    ];
+    return { food, restaurants, expenses, checking, expensesBudgets, rules };
+  };
 
   const tree = async (): Promise<GroupBody[]> =>
     (await request(ledger.server).get(GROUPS).expect(200)).body as GroupBody[];
@@ -467,6 +527,127 @@ describe('Categories (E2E)', () => {
       const res = await patchCategory(rent, { expenseType: 'LUXURY' });
       expect(res.status).toBe(400);
       expect((res.body as ErrorBody).message).toContain('expenseType');
+    });
+  });
+
+  describe('CAT-4 · Deletion preview', () => {
+    it('counts what points to "Restaurants", warns about the budgets, and changes nothing', async () => {
+      const { restaurants, expenses } = await restaurantsSituation();
+      const before = await referencesTo(ledger.db, restaurants);
+      const expensesBefore = await referencesTo(ledger.db, expenses);
+
+      const res = await previewDeletion(restaurants, expenses).expect(200);
+
+      expect(res.body).toEqual({
+        categoryId: restaurants,
+        targetCategoryId: expenses,
+        counts: {
+          transactions: 230,
+          monthlyBudgets: 12,
+          payees: 8,
+          ruleActions: 3,
+          templateMappings: 0,
+        },
+        warnings: ['MONTHLY_BUDGETS_DELETED'],
+      });
+      expect(await referencesTo(ledger.db, restaurants)).toEqual(before);
+      expect(await referencesTo(ledger.db, expenses)).toEqual(expensesBefore);
+      expect(await paths()).toEqual([
+        'Food › Restaurants',
+        'General › Expenses',
+      ]);
+    });
+
+    it('warns that the rule actions go when there is no target (D-76)', async () => {
+      const { restaurants } = await restaurantsSituation();
+      const res = await previewDeletion(restaurants, null).expect(200);
+      expect((res.body as DeletionBody).targetCategoryId).toBeNull();
+      expect((res.body as DeletionBody).warnings).toEqual([
+        'MONTHLY_BUDGETS_DELETED',
+        'RULE_ACTIONS_REMOVED',
+      ]);
+    });
+
+    it('shows every count at zero for a category nothing points to', async () => {
+      const home = await group('Home');
+      const spare = await category(home, 'Spare');
+      const res = await previewDeletion(spare, null).expect(200);
+      expect(res.body).toMatchObject({
+        counts: {
+          transactions: 0,
+          monthlyBudgets: 0,
+          payees: 0,
+          ruleActions: 0,
+          templateMappings: 0,
+        },
+        warnings: [],
+      });
+    });
+
+    it('requires the choice of a target, null for none', async () => {
+      const home = await group('Home');
+      const spare = await category(home, 'Spare');
+      const res = await request(ledger.server)
+        .post(`${CATEGORIES}/${spare}/deletion/preview`)
+        .send({})
+        .expect(400);
+      expect((res.body as ErrorBody).message).toContain('targetCategoryId');
+    });
+
+    it('refuses the category itself, a missing category, and a group as the target', async () => {
+      const home = await group('Home');
+      const spare = await category(home, 'Spare');
+      const self = await previewDeletion(spare, spare).expect(422);
+      expect(self.body).toMatchObject({
+        error: 'DELETION_TARGET_IS_SELF',
+        message: 'targetCategoryId: the target is the category being deleted',
+      });
+      for (const target of [MISSING_ID, home]) {
+        const res = await previewDeletion(spare, target).expect(422);
+        expect(res.body).toMatchObject({
+          error: 'DELETION_TARGET_NOT_FOUND',
+          message: 'targetCategoryId: no category of the user has this id',
+        });
+      }
+    });
+
+    it('answers 404 to a category that does not exist', async () => {
+      const res = await previewDeletion(MISSING_ID, null).expect(404);
+      expect((res.body as ErrorBody).error).toBe('CATEGORY_NOT_FOUND');
+    });
+  });
+
+  describe('CAT-13 · Income and spending do not mix, in a deletion', () => {
+    it('refuses to preview deleting "Salary" with target "Home › Rent"', async () => {
+      const income = await group('Income', true);
+      const home = await group('Home');
+      const salary = await category(income, 'Salary');
+      const rent = await category(home, 'Rent');
+      const res = await previewDeletion(salary, rent).expect(422);
+      expect(res.body).toMatchObject({
+        error: 'INCOME_SPENDING_MISMATCH',
+        message:
+          'targetCategoryId: a deletion never moves the contents of a category across the income/spending line (D-74)',
+      });
+    });
+  });
+
+  describe('CAT-15 · Template mappings follow a deletion', () => {
+    it('counts the 2 template mappings in the preview', async () => {
+      const food = await group('Food');
+      const restaurants = await category(food, 'Restaurants');
+      const eatingOut = await category(food, 'Eating out');
+      await writeTemplate(ledger, 'Fineco account', {
+        Ristoranti: restaurants,
+        Bar: restaurants,
+      });
+      const res = await previewDeletion(restaurants, eatingOut).expect(200);
+      expect((res.body as DeletionBody).counts.templateMappings).toBe(2);
+      expect((res.body as DeletionBody).warnings).toEqual([]);
+      const none = await previewDeletion(restaurants, null).expect(200);
+      expect((none.body as DeletionBody).warnings).toEqual([
+        'TEMPLATE_MAPPINGS_REMOVED',
+      ]);
     });
   });
 });
