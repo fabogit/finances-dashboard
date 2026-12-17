@@ -1,7 +1,11 @@
 import { PrismaClient } from '@prisma/client';
 import { ClsService } from 'nestjs-cls';
 import { RequestContext } from '../request-context/request-context.js';
-import { scopeArgs, UnscopedOperationError } from './user-scope.js';
+import {
+  MissingUserContextError,
+  scopeArgs,
+  UnscopedOperationError,
+} from './user-scope.js';
 
 /**
  * Extends `base` so that every model query is scoped to the user of the
@@ -12,8 +16,10 @@ import { scopeArgs, UnscopedOperationError } from './user-scope.js';
  *
  * Raw SQL does not reach `scopeArgs`: each raw query filters on the user
  * itself, with the template forms, `$queryRaw` and `$executeRaw`, which bind
- * their values. `$queryRawUnsafe` and `$executeRawUnsafe` take a string that a
- * value can end up concatenated into, and are refused.
+ * their values; with no user in the context they throw before the database,
+ * like a model query (D-128), and otherwise pass unchanged.
+ * `$queryRawUnsafe` and `$executeRawUnsafe` take a string that a value can end
+ * up concatenated into, and are refused.
  */
 export function scopePrisma(
   base: PrismaClient,
@@ -28,6 +34,18 @@ export function scopePrisma(
           '$queryRawUnsafe',
           'write the query as a template, with $queryRaw',
         );
+      },
+      $queryRaw({ args, query }) {
+        if (!cls.get('userId')) {
+          throw new MissingUserContextError('client', '$queryRaw');
+        }
+        return query(args);
+      },
+      $executeRaw({ args, query }) {
+        if (!cls.get('userId')) {
+          throw new MissingUserContextError('client', '$executeRaw');
+        }
+        return query(args);
       },
       $executeRawUnsafe() {
         throw new UnscopedOperationError(

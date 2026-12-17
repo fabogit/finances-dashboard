@@ -32,6 +32,27 @@ describe('scopePrisma', () => {
     );
   });
 
+  // Raw SQL filters on the user itself, but the rule holds for it too: with no
+  // user, it throws before the database instead of binding `undefined`.
+  it('should throw before the database on raw SQL when the context has no user (D-128)', async () => {
+    const prisma = scopePrisma(unreachable(), contextWith(undefined));
+
+    await expect(prisma.$queryRaw`SELECT 1`).rejects.toBeInstanceOf(
+      MissingUserContextError,
+    );
+    await expect(prisma.$executeRaw`SELECT 1`).rejects.toBeInstanceOf(
+      MissingUserContextError,
+    );
+  });
+
+  it('should throw before the database on raw SQL in a transaction with no user (D-128)', async () => {
+    const prisma = scopePrisma(unreachable(), contextWith(undefined));
+
+    await expect(
+      prisma.$transaction([prisma.$queryRaw`SELECT 1`]),
+    ).rejects.toBeInstanceOf(MissingUserContextError);
+  });
+
   it('should send the query to the database when the context has a user', async () => {
     const prisma = scopePrisma(
       unreachable(),
@@ -67,9 +88,13 @@ describe('scopePrisma', () => {
       contextWith('6f1c2d3e-4b5a-4c7d-8e9f-0a1b2c3d4e5f'),
     );
 
-    const error = await prisma.$queryRaw`SELECT 1`.catch((e: unknown) => e);
-
-    expect(error).not.toBeInstanceOf(UnscopedOperationError);
-    expect(error).toBeInstanceOf(Error);
+    for (const error of [
+      await prisma.$queryRaw`SELECT 1`.catch((e: unknown) => e),
+      await prisma.$executeRaw`SELECT 1`.catch((e: unknown) => e),
+    ]) {
+      expect(error).not.toBeInstanceOf(UnscopedOperationError);
+      expect(error).not.toBeInstanceOf(MissingUserContextError);
+      expect(error).toBeInstanceOf(Error);
+    }
   });
 });
