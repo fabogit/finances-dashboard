@@ -43,8 +43,16 @@ describe('row lock', () => {
       expect(isRowLockBusy(prismaError('P2028'))).toBe(true);
     });
 
+    it('is true when the database aborted the transaction to break a deadlock (40P01, P2034)', () => {
+      // From raw SQL (P2010), from a model query (the SQLSTATE behind any
+      // code), and as Prisma reports a write conflict or a deadlock (P2034).
+      expect(isRowLockBusy(prismaError('P2010', '40P01'))).toBe(true);
+      expect(isRowLockBusy(prismaError('P2034', '40P01'))).toBe(true);
+      expect(isRowLockBusy(prismaError('P2034'))).toBe(true);
+    });
+
     it('is false for any other error', () => {
-      expect(isRowLockBusy(prismaError('P2010', '40P01'))).toBe(false);
+      expect(isRowLockBusy(prismaError('P2010', '23505'))).toBe(false);
       expect(isRowLockBusy(prismaError('P2025'))).toBe(false);
       expect(isRowLockBusy(new Error('55P03'))).toBe(false);
     });

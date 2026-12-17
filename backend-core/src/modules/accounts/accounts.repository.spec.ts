@@ -80,9 +80,18 @@ describe('AccountsRepository.withLockedAccounts', () => {
     );
   });
 
-  it('lets any other error through', async () => {
+  it('turns a deadlock the database broke (40P01) into AccountBusyError', async () => {
     const error = prismaError('P2010', {
       driverAdapterError: { cause: { originalCode: '40P01' } },
+    });
+    await expect(lock(failingTransaction(error))).rejects.toBeInstanceOf(
+      AccountBusyError,
+    );
+  });
+
+  it('lets any other error through', async () => {
+    const error = prismaError('P2010', {
+      driverAdapterError: { cause: { originalCode: '23505' } },
     });
     await expect(lock(failingTransaction(error))).rejects.toBe(error);
   });
