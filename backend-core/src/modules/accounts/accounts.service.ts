@@ -102,6 +102,8 @@ export class AccountsService {
    * account too: none of them moves its balance (D-115).
    */
   async update(id: string, dto: UpdateAccountDto): Promise<AccountResponse> {
+    // An empty body changes nothing, not even updatedAt.
+    if (Object.keys(dto).length === 0) return this.get(id);
     await this.find(id);
     try {
       await this.accounts.update(id, {
@@ -126,6 +128,7 @@ export class AccountsService {
     id: string,
     dto: UpdateStartingBalanceDto,
   ): Promise<AccountResponse> {
+    if (Object.keys(dto).length === 0) return this.get(id);
     try {
       await this.accounts.withLockedAccount(id, async (account) => {
         if (account.closedAt) throw accountClosed();

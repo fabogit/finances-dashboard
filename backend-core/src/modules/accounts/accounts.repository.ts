@@ -140,7 +140,8 @@ export class AccountsRepository {
 
   /**
    * Changes the descriptive fields of an account the user has. Throws
-   * `AccountNameTakenError` when the new name key is taken (D-110).
+   * `AccountNameTakenError` when the new name key is taken (D-110), and
+   * `AccountMissingError` when the account is gone.
    */
   async update(
     id: string,
@@ -155,6 +156,8 @@ export class AccountsRepository {
       await this.prisma.account.update({ where: { id }, data });
     } catch (error) {
       if (isNameKeyConflict(error)) throw new AccountNameTakenError();
+      // Deleted between the service's check and this write (#134).
+      if (isRecordMissing(error)) throw new AccountMissingError();
       throw error;
     }
   }
@@ -346,5 +349,13 @@ function isNameKeyConflict(error: unknown): boolean {
     error.code === 'P2002' &&
     error.meta?.modelName === 'Account' &&
     uniqueFieldsOf(error) === 'userId, nameKey'
+  );
+}
+
+/** Whether a write found no row to change (P2025). */
+function isRecordMissing(error: unknown): boolean {
+  return (
+    error instanceof Prisma.PrismaClientKnownRequestError &&
+    error.code === 'P2025'
   );
 }

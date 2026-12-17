@@ -425,10 +425,8 @@ describe('Accounts (E2E)', () => {
       const fineco = await open(opening());
 
       const res = await patch(fineco.id, {}).expect(200);
-      expect(res.body).toEqual({
-        ...fineco,
-        updatedAt: expect.any(String) as string,
-      });
+      // Nothing is written: updatedAt does not move either.
+      expect(res.body).toEqual(fineco);
     });
 
     it('answers 404 ACCOUNT_NOT_FOUND to an account that does not exist', async () => {
@@ -499,6 +497,22 @@ describe('Accounts (E2E)', () => {
           where: { accountId: fineco.id, kind: 'STARTING_BALANCE' },
         }),
       ).toBe(1);
+    });
+
+    it('writes nothing with an empty body', async () => {
+      const fineco = await open(opening());
+      const before = await ledger.db.transaction.findFirstOrThrow({
+        where: { accountId: fineco.id },
+      });
+
+      const res = await patchStart(fineco.id, {}).expect(200);
+
+      expect(res.body).toEqual(fineco);
+      expect(
+        await ledger.db.transaction.findFirstOrThrow({
+          where: { accountId: fineco.id },
+        }),
+      ).toEqual(before);
     });
 
     it('changes only the amount, and the balance from its date onwards', async () => {
