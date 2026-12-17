@@ -124,7 +124,10 @@ describe('Accounts under concurrent writes (E2E)', () => {
     expect(await balanceAt(fineco, '2026-03-31')).toBe(220000);
 
     // At the same moment: the rent deleted, the salary changed, and balances
-    // read. The writes are #74's; here they go through the scoped client.
+    // read. The writes are #74's; here they go through the scoped client,
+    // without the account lock. With no stored balance there is nothing for
+    // them to race on, so this pins the criterion of the example rather than
+    // guarding a lock: #74 tests its writes under the lock (D-139).
     await Promise.all([
       asUser(ledger, FIXED_USER_ID, (prisma) =>
         prisma.transaction.delete({ where: { id: rent } }),
@@ -208,4 +211,61 @@ describe('Accounts under concurrent writes (E2E)', () => {
     });
     expect(start.date).toEqual(toDbDate('2026-02-01'));
   });
+
+  // The race of balances.md § Concurrent writes: a starting balance moved
+  // later while an adjustment is written between its old and its new date.
+  // Whichever takes the lock first wins, and the other is refused, so no
+  // transaction ends up before the starting balance (D-65).
+  it.each([
+    ['the move first', 'move', 200, 422, 'DATE_BEFORE_STARTING_BALANCE', 0],
+    [
+      'the confirmation first',
+      'confirm',
+      422,
+      200,
+      'STARTING_BALANCE_AFTER_TRANSACTION',
+      1,
+    ],
+  ] as const)(
+    'D-65: moving the starting balance later and confirming a balance before its new date, %s',
+    async (_, first, moveStatus, confirmStatus, refused, adjustmentsLeft) => {
+      const checking = await openAccount(123450, '2026-10-01');
+      const move = () =>
+        send(
+          request(ledger.server)
+            .patch(`${ACCOUNTS}/${checking}/starting-balance`)
+            .send({ date: '2026-10-15' }),
+        );
+      const confirm = () =>
+        send(
+          request(ledger.server)
+            .post(`${ACCOUNTS}/${checking}/balance-adjustments`)
+            .send({ balance: 123000, date: '2026-10-10' }),
+        );
+      const order = first === 'move' ? [move, confirm] : [confirm, move];
+      const pending: Promise<request.Response>[] = [];
+
+      // Queued on the lock in this order: PostgreSQL grants it in turn.
+      await holdAccountLock(ledger.db, checking, async () => {
+        pending.push(order[0]());
+        expect(await lockWaiters(ledger.db, 1)).toBe(1);
+        pending.push(order[1]());
+        expect(await lockWaiters(ledger.db, 2)).toBe(2);
+      });
+      const answers = await Promise.all(pending);
+      const [moved, confirmed] =
+        first === 'move' ? answers : [answers[1], answers[0]];
+
+      expect(moved.status).toBe(moveStatus);
+      expect(confirmed.status).toBe(confirmStatus);
+      expect(
+        [moved, confirmed].map((r) => (r.body as { error?: string }).error),
+      ).toContain(refused);
+      expect(
+        await ledger.db.transaction.count({
+          where: { accountId: checking, kind: 'ADJUSTMENT' },
+        }),
+      ).toBe(adjustmentsLeft);
+    },
+  );
 });
