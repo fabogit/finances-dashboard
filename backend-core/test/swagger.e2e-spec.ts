@@ -12,10 +12,18 @@ const { version } = JSON.parse(
   readFileSync(join(import.meta.dirname, '../package.json'), 'utf8'),
 ) as { version: string };
 
+interface OpenApiOperation {
+  tags?: string[];
+  parameters?: { name: string; in: string }[];
+  requestBody?: { content: Record<string, { schema: unknown }> };
+  responses: Record<string, { description?: string; content?: unknown }>;
+}
+
 interface OpenApiDocument {
   openapi: string;
   info: { title: string; version: string };
-  paths: Record<string, Record<string, { responses: Record<string, unknown> }>>;
+  paths: Record<string, Record<string, OpenApiOperation>>;
+  components: { schemas: Record<string, unknown> };
 }
 
 // Built with NestFactory and set up as in main.ts, on the Node adapter
@@ -72,5 +80,80 @@ describe('Swagger (E2E)', () => {
     expect(
       Object.keys(document.paths['/api/v1/test/ping'].get.responses),
     ).toEqual(expect.arrayContaining(['200']));
+  });
+
+  // Every route of the accounts module, with its schemas from Zod and its
+  // error codes (#91, ADR-0010).
+  it('/docs-json (GET) - Should document every route of the accounts module', async () => {
+    const res = await request(server).get('/docs-json').expect(200);
+    const { paths, components } = res.body as OpenApiDocument;
+
+    const expected: [string, string, string, string[]][] = [
+      ['/api/v1/accounts', 'post', '201', ['400', '409']],
+      ['/api/v1/accounts', 'get', '200', []],
+      ['/api/v1/accounts/{id}', 'get', '200', ['400', '404']],
+      ['/api/v1/accounts/{id}', 'patch', '200', ['400', '404', '409']],
+      [
+        '/api/v1/accounts/{id}/starting-balance',
+        'patch',
+        '200',
+        ['400', '404', '409', '422'],
+      ],
+      ['/api/v1/accounts/{id}/balance', 'get', '200', ['400', '404']],
+      ['/api/v1/accounts/{id}/balance-history', 'get', '200', ['400', '404']],
+      [
+        '/api/v1/accounts/{id}/balance-adjustments/preview',
+        'post',
+        '200',
+        ['400', '404', '422'],
+      ],
+      [
+        '/api/v1/accounts/{id}/balance-adjustments',
+        'post',
+        '200',
+        ['400', '404', '409', '422'],
+      ],
+    ];
+    for (const [path, method, success, errors] of expected) {
+      const operation = paths[path]?.[method];
+      expect(operation, `${method.toUpperCase()} ${path}`).toBeDefined();
+      expect(operation.tags).toEqual(['Accounts']);
+      expect(Object.keys(operation.responses).sort()).toEqual(
+        [success, ...errors].sort(),
+      );
+      expect(operation.responses[success].content).toBeDefined();
+    }
+    expect(
+      paths['/api/v1/accounts/{id}/starting-balance'].patch.responses['422']
+        .description,
+    ).toContain('STARTING_BALANCE_AFTER_TRANSACTION');
+    // A query schema is expanded into its parameters.
+    expect(
+      paths['/api/v1/accounts/{id}/balance'].get.parameters?.map((p) => [
+        p.name,
+        p.in,
+      ]),
+    ).toEqual([
+      ['id', 'path'],
+      ['date', 'query'],
+    ]);
+    expect(
+      paths['/api/v1/accounts/{id}/balance-history'].get.parameters?.map(
+        (p) => p.name,
+      ),
+    ).toEqual(['id', 'from', 'to']);
+    expect(Object.keys(components.schemas)).toEqual(
+      expect.arrayContaining([
+        'Account',
+        'CreateAccount',
+        'UpdateAccount',
+        'UpdateStartingBalance',
+        'AccountBalance',
+        'BalanceHistory',
+        'SetBalance',
+        'BalancePreview',
+        'BalanceAdjustmentResult',
+      ]),
+    );
   });
 });
