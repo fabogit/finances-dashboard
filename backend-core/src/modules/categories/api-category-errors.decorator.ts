@@ -1,0 +1,58 @@
+import { applyDecorators, HttpStatus } from '@nestjs/common';
+import { ApiResponse } from '@nestjs/swagger';
+
+/**
+ * The error codes of the categories routes, with their status and what they
+ * mean. Bodies follow the global exception filter, `{ statusCode, timestamp,
+ * path, message, error }`; `error` carries the code (D-140).
+ */
+export const CATEGORY_ERRORS = {
+  CATEGORY_GROUP_NAME_TAKEN: {
+    status: HttpStatus.CONFLICT,
+    description:
+      'Another group has this name, ignoring case and surrounding spaces (D-79)',
+  },
+} as const;
+
+export type CategoryErrorCode = keyof typeof CATEGORY_ERRORS;
+
+/** The header of a 503 for a busy resource (D-140). */
+const RETRY_AFTER_HEADER = {
+  'Retry-After': {
+    description: 'Seconds to wait before sending the same request again',
+    schema: { type: 'integer' },
+  },
+};
+
+/**
+ * Documents the `400` every route answers to a failed validation, whose
+ * message starts with the path of the field, and the given error codes,
+ * grouped by status; a 503 with its `Retry-After` header.
+ */
+export function ApiCategoryErrors(...codes: CategoryErrorCode[]) {
+  const byStatus = new Map<HttpStatus, string[]>();
+  for (const code of codes) {
+    const { status, description } = CATEGORY_ERRORS[code];
+    byStatus.set(status, [
+      ...(byStatus.get(status) ?? []),
+      `\`error: ${code}\`: ${description}`,
+    ]);
+  }
+  return applyDecorators(
+    ApiResponse({
+      status: HttpStatus.BAD_REQUEST,
+      description:
+        'A field fails validation; the message starts with its path (`error: Bad Request`)',
+    }),
+    ...[...byStatus].map(([status, lines]) =>
+      ApiResponse({
+        status,
+        description: lines.join('; '),
+        headers:
+          status === HttpStatus.SERVICE_UNAVAILABLE
+            ? RETRY_AFTER_HEADER
+            : undefined,
+      }),
+    ),
+  );
+}
