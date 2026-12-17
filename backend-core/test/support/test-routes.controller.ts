@@ -8,12 +8,27 @@ import {
   NotFoundException,
   Param,
   Post,
+  SerializeOptions,
 } from '@nestjs/common';
 import { ApiResponse } from '@nestjs/swagger';
 import { Prisma } from '@prisma/client';
 import { ClsService } from 'nestjs-cls';
+import { z } from 'zod';
+import { ForecastRequestPayload } from '../../src/modules/science/dto/forecast-request.dto.js';
 import { PrismaService } from '../../src/prisma/prisma.service.js';
 import { ROWS } from './rows.js';
+
+/** A body validated through Standard Schema (ADR-0010). */
+const zodBodySchema = z.object({
+  name: z.string().trim().min(1),
+  amount: z.int(),
+});
+
+/** The response of the Zod route: `secret` is dropped, `amount` must be an integer. */
+const zodResponseSchema = z.object({
+  name: z.string(),
+  amount: z.int(),
+});
 
 /**
  * Routes that exist only in the test application. The core has no domain
@@ -32,6 +47,36 @@ export class TestRoutesController {
   @Post('echo')
   echo(@Body() body: unknown): unknown {
     return body;
+  }
+
+  /**
+   * A body checked by the global `ValidationPipe` through a class-validator
+   * DTO, as the science client's DTOs still are until #96 (ADR-0010: the two
+   * systems run side by side).
+   */
+  @Post('validated/class')
+  validatedByClass(@Body() body: ForecastRequestPayload): unknown {
+    return body;
+  }
+
+  /**
+   * A body checked by the global `StandardSchemaValidationPipe`, and a
+   * response shaped by the global `StandardSchemaSerializerInterceptor`. The
+   * handler adds `secret`, which the response schema drops.
+   */
+  @Post('validated/zod')
+  @SerializeOptions({ schema: zodResponseSchema })
+  validatedByZod(
+    @Body({ schema: zodBodySchema }) body: z.infer<typeof zodBodySchema>,
+  ): unknown {
+    return { ...body, secret: 'not in the response' };
+  }
+
+  /** A response that breaks its schema: a server bug, answered 500. */
+  @Post('validated/zod-broken-response')
+  @SerializeOptions({ schema: zodResponseSchema })
+  brokenResponse(): unknown {
+    return { name: 'x', amount: 0.5 };
   }
 
   @Get('ping')
