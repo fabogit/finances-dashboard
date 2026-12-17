@@ -1,0 +1,94 @@
+import { ConflictException, Injectable } from '@nestjs/common';
+import { CalendarDate, todayInTimeZone } from '../../common/calendar-date.js';
+import { Clock } from '../../common/clock.js';
+import { toNameKey } from '../../common/name-key.js';
+import { toAccountResponse } from './account.mapper.js';
+import { AccountNameTakenError, accountNotFound } from './accounts.errors.js';
+import { AccountsRepository, AccountWithStart } from './accounts.repository.js';
+import {
+  AccountResponse,
+  BalanceResponse,
+} from './dto/account-response.dto.js';
+import { CreateAccountDto } from './dto/create-account.dto.js';
+
+/**
+ * The currency of every account: EUR is the only one in the MVP (D-07, D-59).
+ * Not asked in the request, so it is set here.
+ */
+export const ACCOUNT_CURRENCY = 'EUR';
+
+/**
+ * The rules of accounts and balances (balances.md): what opening, editing and
+ * setting a balance may do, and what "today" is. Reads and writes go through
+ * the repository; errors leave as HTTP exceptions with a stable code.
+ */
+@Injectable()
+export class AccountsService {
+  constructor(
+    private readonly accounts: AccountsRepository,
+    private readonly clock: Clock,
+  ) {}
+
+  /** Today in the user's time zone (D-30). */
+  async today(): Promise<CalendarDate> {
+    return todayInTimeZone(
+      await this.accounts.userTimeZone(),
+      this.clock.now(),
+    );
+  }
+
+  /** Opens an account with its starting balance (D-65). */
+  async open(dto: CreateAccountDto): Promise<AccountResponse> {
+    let created: AccountWithStart;
+    try {
+      created = await this.accounts.create({
+        name: dto.name,
+        nameKey: toNameKey(dto.name),
+        type: dto.type,
+        isOnBudget: dto.isOnBudget,
+        currency: ACCOUNT_CURRENCY,
+        institution: dto.institution ?? null,
+        startingBalance: dto.startingBalance,
+      });
+    } catch (error) {
+      throw translate(error);
+    }
+    return this.respond(created);
+  }
+
+  /** The balance of an account at a date, today when none is given. */
+  async balance(id: string, date?: CalendarDate): Promise<BalanceResponse> {
+    await this.find(id);
+    const at = date ?? (await this.today());
+    return {
+      accountId: id,
+      date: at,
+      balance: await this.accounts.balanceAt(id, at),
+    };
+  }
+
+  private async find(id: string): Promise<AccountWithStart> {
+    const found = await this.accounts.findById(id);
+    if (!found) throw accountNotFound();
+    return found;
+  }
+
+  private async respond(found: AccountWithStart): Promise<AccountResponse> {
+    const balance = await this.accounts.balanceAt(
+      found.account.id,
+      await this.today(),
+    );
+    return toAccountResponse(found.account, found.startingBalance, balance);
+  }
+}
+
+/** The HTTP answer to a domain error of the repository; anything else as it is. */
+function translate(error: unknown): unknown {
+  if (error instanceof AccountNameTakenError) {
+    return new ConflictException(
+      'name: an account with this name already exists',
+      'ACCOUNT_NAME_TAKEN',
+    );
+  }
+  return error;
+}

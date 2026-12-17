@@ -1,0 +1,62 @@
+import {
+  Body,
+  Controller,
+  Get,
+  HttpStatus,
+  Param,
+  Post,
+  Query,
+  SerializeOptions,
+} from '@nestjs/common';
+import { ApiResponse, ApiTags } from '@nestjs/swagger';
+import { ApiAccountErrors } from './api-account-errors.decorator.js';
+import { AccountsService } from './accounts.service.js';
+import { accountIdSchema } from './dto/account-fields.js';
+import {
+  accountResponseSchema,
+  balanceResponseSchema,
+} from './dto/account-response.dto.js';
+import type {
+  AccountResponse,
+  BalanceResponse,
+} from './dto/account-response.dto.js';
+import { balanceQuerySchema } from './dto/balance-query.dto.js';
+import type { BalanceQueryDto } from './dto/balance-query.dto.js';
+import { createAccountSchema } from './dto/create-account.dto.js';
+import type { CreateAccountDto } from './dto/create-account.dto.js';
+
+/** The accounts of the user and their balances (balances.md). */
+@ApiTags('Accounts')
+@Controller('accounts')
+export class AccountsController {
+  constructor(private readonly accounts: AccountsService) {}
+
+  @Post()
+  @SerializeOptions({ schema: accountResponseSchema })
+  @ApiResponse({
+    status: HttpStatus.CREATED,
+    description: 'The account, opened with its starting balance',
+    standardSchema: accountResponseSchema,
+  })
+  @ApiAccountErrors(HttpStatus.CONFLICT)
+  open(
+    @Body({ schema: createAccountSchema }) dto: CreateAccountDto,
+  ): Promise<AccountResponse> {
+    return this.accounts.open(dto);
+  }
+
+  @Get(':id/balance')
+  @SerializeOptions({ schema: balanceResponseSchema })
+  @ApiResponse({
+    status: HttpStatus.OK,
+    description: 'The balance at the date, today when none is given',
+    standardSchema: balanceResponseSchema,
+  })
+  @ApiAccountErrors(HttpStatus.NOT_FOUND)
+  balance(
+    @Param('id', { schema: accountIdSchema }) id: string,
+    @Query({ schema: balanceQuerySchema }) query: BalanceQueryDto,
+  ): Promise<BalanceResponse> {
+    return this.accounts.balance(id, query.date);
+  }
+}

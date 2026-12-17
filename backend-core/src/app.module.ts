@@ -6,6 +6,7 @@ import { ClockModule } from './common/clock.js';
 import { envSchema } from './common/env.schema.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { RequestContextModule } from './request-context/request-context.module.js';
+import { AccountsModule } from './modules/accounts/accounts.module.js';
 import { ScienceModule } from './modules/science/science.module.js';
 
 @Module({
@@ -24,6 +25,7 @@ import { ScienceModule } from './modules/science/science.module.js';
     RequestContextModule,
     PrismaModule,
     ScienceModule,
+    AccountsModule,
   ],
   controllers: [],
   providers: [],
