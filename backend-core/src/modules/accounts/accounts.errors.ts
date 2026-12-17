@@ -59,3 +59,24 @@ export function startingBalanceAfterTransaction(
     'STARTING_BALANCE_AFTER_TRANSACTION',
   );
 }
+
+/** The date falls before the starting balance: no transaction may be dated there (D-65). */
+export function dateBeforeStartingBalance(
+  date: string,
+  start: string,
+): UnprocessableEntityException {
+  return new UnprocessableEntityException(
+    `date: ${date} is before the starting balance of ${start} (D-65)`,
+    'DATE_BEFORE_STARTING_BALANCE',
+  );
+}
+
+/** The difference does not fit in the amount of a transaction (D-59). */
+export function adjustmentOutOfRange(
+  difference: number,
+): UnprocessableEntityException {
+  return new UnprocessableEntityException(
+    `balance: the difference of ${difference} cents does not fit in the amount of a transaction (D-59)`,
+    'ADJUSTMENT_OUT_OF_RANGE',
+  );
+}

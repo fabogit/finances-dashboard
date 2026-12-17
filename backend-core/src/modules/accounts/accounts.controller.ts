@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  HttpCode,
   HttpStatus,
   Param,
   Patch,
@@ -15,12 +16,18 @@ import { AccountsService } from './accounts.service.js';
 import { accountIdSchema } from './dto/account-fields.js';
 import {
   accountResponseSchema,
+  balanceAdjustmentResultSchema,
+  balancePreviewSchema,
   balanceResponseSchema,
 } from './dto/account-response.dto.js';
 import type {
   AccountResponse,
+  BalanceAdjustmentResult,
+  BalancePreview,
   BalanceResponse,
 } from './dto/account-response.dto.js';
+import { setBalanceSchema } from './dto/set-balance.dto.js';
+import type { SetBalanceDto } from './dto/set-balance.dto.js';
 import { balanceQuerySchema } from './dto/balance-query.dto.js';
 import type { BalanceQueryDto } from './dto/balance-query.dto.js';
 import { createAccountSchema } from './dto/create-account.dto.js';
@@ -126,5 +133,48 @@ export class AccountsController {
     @Query({ schema: balanceQuerySchema }) query: BalanceQueryDto,
   ): Promise<BalanceResponse> {
     return this.accounts.balance(id, query.date);
+  }
+
+  @Post(':id/balance-adjustments/preview')
+  @HttpCode(HttpStatus.OK)
+  @SerializeOptions({ schema: balancePreviewSchema })
+  @ApiResponse({
+    status: HttpStatus.OK,
+    description:
+      'The difference from the derived balance at the date; nothing is written (D-67)',
+    standardSchema: balancePreviewSchema,
+  })
+  @ApiAccountErrors(
+    'ACCOUNT_NOT_FOUND',
+    'DATE_BEFORE_STARTING_BALANCE',
+    'ADJUSTMENT_OUT_OF_RANGE',
+  )
+  previewBalance(
+    @Param('id', { schema: accountIdSchema }) id: string,
+    @Body({ schema: setBalanceSchema }) dto: SetBalanceDto,
+  ): Promise<BalancePreview> {
+    return this.accounts.previewBalance(id, dto);
+  }
+
+  @Post(':id/balance-adjustments')
+  @HttpCode(HttpStatus.OK)
+  @SerializeOptions({ schema: balanceAdjustmentResultSchema })
+  @ApiResponse({
+    status: HttpStatus.OK,
+    description:
+      'The difference, computed again under the account lock, written as an ADJUSTMENT dated on the date; adjustment is null when there was none (D-67, BAL-4)',
+    standardSchema: balanceAdjustmentResultSchema,
+  })
+  @ApiAccountErrors(
+    'ACCOUNT_NOT_FOUND',
+    'ACCOUNT_CLOSED',
+    'DATE_BEFORE_STARTING_BALANCE',
+    'ADJUSTMENT_OUT_OF_RANGE',
+  )
+  setBalance(
+    @Param('id', { schema: accountIdSchema }) id: string,
+    @Body({ schema: setBalanceSchema }) dto: SetBalanceDto,
+  ): Promise<BalanceAdjustmentResult> {
+    return this.accounts.setBalance(id, dto);
   }
 }

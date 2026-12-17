@@ -542,6 +542,226 @@ describe('Accounts (E2E)', () => {
     });
   });
 
+  describe('Setting the balance at a date', () => {
+    const preview = (id: string, body: Record<string, unknown>) =>
+      request(ledger.server)
+        .post(`${ACCOUNTS}/${id}/balance-adjustments/preview`)
+        .send(body);
+    const confirm = (id: string, body: Record<string, unknown>) =>
+      request(ledger.server)
+        .post(`${ACCOUNTS}/${id}/balance-adjustments`)
+        .send(body);
+    const adjustments = (accountId: string) =>
+      ledger.db.transaction.findMany({
+        where: { accountId, kind: 'ADJUSTMENT' },
+      });
+
+    /** "Checking" with a derived balance of 1,234.50 at 2026-10-31. */
+    const checkingAt123450 = () =>
+      open(
+        opening({
+          name: 'Checking',
+          startingBalance: { amount: 123450, date: '2026-10-01' },
+        }),
+      );
+
+    it('BAL-2: revaluation of an investment', async () => {
+      const etf = await open(
+        opening({
+          name: 'ETF portfolio',
+          type: 'INVESTMENT',
+          isOnBudget: false,
+          startingBalance: { amount: 1_000_000, date: '2026-10-01' },
+        }),
+      );
+      expect(await balanceAt(etf.id, '2026-10-30')).toBe(1_000_000);
+
+      const res = await confirm(etf.id, {
+        balance: 1_035_000,
+        date: '2026-10-31',
+      }).expect(200);
+
+      expect(res.body).toEqual({
+        accountId: etf.id,
+        date: '2026-10-31',
+        derivedBalance: 1_000_000,
+        balance: 1_035_000,
+        difference: 35000,
+        adjustment: {
+          id: expect.any(String) as string,
+          kind: 'ADJUSTMENT',
+          amount: 35000,
+          date: '2026-10-31',
+        },
+      });
+      const rows = await adjustments(etf.id);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({
+        amount: 35000,
+        date: new Date('2026-10-31T00:00:00.000Z'),
+        categoryId: null,
+        payeeId: null,
+      });
+      expect(await balanceAt(etf.id, '2026-10-31')).toBe(1_035_000);
+      // It counts in the Net Worth and not in income because of its kind
+      // (D-25): the analytics side is #95's to test.
+    });
+
+    it('BAL-3: reconciliation with a difference', async () => {
+      const checking = await checkingAt123450();
+      ledger.clock.set(new Date('2026-11-10T12:00:00.000Z'));
+
+      const shown = await preview(checking.id, {
+        balance: 123000,
+        date: '2026-10-31',
+      }).expect(200);
+      expect(shown.body).toEqual({
+        accountId: checking.id,
+        date: '2026-10-31',
+        derivedBalance: 123450,
+        balance: 123000,
+        difference: -450,
+      });
+      expect(await adjustments(checking.id)).toHaveLength(0);
+
+      const confirmed = await confirm(checking.id, {
+        balance: 123000,
+        date: '2026-10-31',
+      }).expect(200);
+      expect(confirmed.body).toMatchObject({
+        difference: -450,
+        adjustment: { amount: -450, date: '2026-10-31' },
+      });
+      const rows = await adjustments(checking.id);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({
+        amount: -450,
+        date: new Date('2026-10-31T00:00:00.000Z'),
+        categoryId: null,
+      });
+      expect(await balanceAt(checking.id, '2026-10-31')).toBe(123000);
+    });
+
+    it('BAL-4: reconciliation without a difference writes nothing', async () => {
+      const checking = await checkingAt123450();
+      await writeTransaction(ledger, {
+        accountId: checking.id,
+        date: '2026-10-20',
+        amount: -450,
+      });
+      const before = await ledger.db.transaction.count();
+
+      const shown = await preview(checking.id, {
+        balance: 123000,
+        date: '2026-10-31',
+      }).expect(200);
+      expect((shown.body as { difference: number }).difference).toBe(0);
+
+      const confirmed = await confirm(checking.id, {
+        balance: 123000,
+        date: '2026-10-31',
+      }).expect(200);
+      expect(confirmed.body).toEqual({
+        accountId: checking.id,
+        date: '2026-10-31',
+        derivedBalance: 123000,
+        balance: 123000,
+        difference: 0,
+        adjustment: null,
+      });
+      expect(await ledger.db.transaction.count()).toBe(before);
+    });
+
+    it("sets the balance today in the user's time zone when no date is given", async () => {
+      const checking = await checkingAt123450();
+
+      const res = await confirm(checking.id, { balance: 100000 }).expect(200);
+
+      expect(res.body).toMatchObject({
+        date: '2026-11-09',
+        difference: -23450,
+        adjustment: { date: '2026-11-09' },
+      });
+    });
+
+    it('sets the balance at a future date, which the current balance leaves out (D-66)', async () => {
+      const checking = await checkingAt123450();
+
+      await confirm(checking.id, {
+        balance: 100000,
+        date: '2026-12-31',
+      }).expect(200);
+
+      expect(await balanceAt(checking.id)).toBe(123450);
+      expect(await balanceAt(checking.id, '2026-12-31')).toBe(100000);
+    });
+
+    it('answers 422 DATE_BEFORE_STARTING_BALANCE to a date before the starting balance, preview included (D-65)', async () => {
+      const checking = await checkingAt123450();
+      const body = { balance: 0, date: '2026-09-30' };
+
+      for (const call of [preview, confirm]) {
+        const res = await call(checking.id, body).expect(422);
+        expect(res.body).toMatchObject({
+          error: 'DATE_BEFORE_STARTING_BALANCE',
+          message:
+            'date: 2026-09-30 is before the starting balance of 2026-10-01 (D-65)',
+        });
+      }
+      expect(await adjustments(checking.id)).toHaveLength(0);
+    });
+
+    it('previews on a closed account, and answers 409 ACCOUNT_CLOSED to the confirmation (D-115)', async () => {
+      const checking = await checkingAt123450();
+      await ledger.db.account.update({
+        where: { id: checking.id },
+        data: { closedAt: new Date('2026-11-01T00:00:00.000Z') },
+      });
+      const body = { balance: 123000, date: '2026-10-31' };
+
+      await preview(checking.id, body).expect(200);
+      const res = await confirm(checking.id, body).expect(409);
+      expect(res.body).toMatchObject({ error: 'ACCOUNT_CLOSED' });
+      expect(await adjustments(checking.id)).toHaveLength(0);
+    });
+
+    it('answers 422 ADJUSTMENT_OUT_OF_RANGE to a difference past the amount of a transaction', async () => {
+      const checking = await checkingAt123450();
+      const body = { balance: 3_000_000_000, date: '2026-10-31' };
+
+      for (const call of [preview, confirm]) {
+        const res = await call(checking.id, body).expect(422);
+        expect(res.body).toMatchObject({ error: 'ADJUSTMENT_OUT_OF_RANGE' });
+      }
+      expect(await adjustments(checking.id)).toHaveLength(0);
+    });
+
+    it.each([
+      ['no balance', { date: '2026-10-31' }, /^balance: /],
+      ['a balance in euros', { balance: 1230.5 }, /^balance: /],
+      [
+        'a date that is not a calendar date',
+        { balance: 0, date: '31/10/2026' },
+        /^date: /,
+      ],
+    ])('answers 400 naming the field to %s', async (_, body, message) => {
+      const checking = await checkingAt123450();
+
+      for (const call of [preview, confirm]) {
+        const res = await call(checking.id, body).expect(400);
+        expect((res.body as { message: string }).message).toMatch(message);
+      }
+    });
+
+    it('answers 404 ACCOUNT_NOT_FOUND to an account that does not exist', async () => {
+      const id = '00000000-0000-4000-8000-000000000000';
+      for (const call of [preview, confirm]) {
+        const res = await call(id, { balance: 0 }).expect(404);
+        expect(res.body).toMatchObject({ error: 'ACCOUNT_NOT_FOUND' });
+      }
+    });
+  });
+
   describe('Balance at a date', () => {
     it('BAL-1: a back-dated import changes the past balance', async () => {
       const fineco = await open(opening());

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { calendarDateSchema } from '../../../common/calendar-date.js';
-import { balanceSchema } from '../../../common/money.schema.js';
+import { balanceSchema, centsSchema } from '../../../common/money.schema.js';
 import { accountTypeSchema } from './account-fields.js';
 import { startingBalanceSchema } from './create-account.dto.js';
 
@@ -37,3 +37,44 @@ export const balanceResponseSchema = z
   .meta({ id: 'AccountBalance' });
 
 export type BalanceResponse = z.infer<typeof balanceResponseSchema>;
+
+/** The difference between the balance asked for and the derived one; nothing written. */
+export const balancePreviewSchema = z
+  .object({
+    accountId: z.uuid(),
+    date: calendarDateSchema,
+    derivedBalance: balanceSchema.meta({
+      description: 'The balance derived from the transactions at the date',
+    }),
+    balance: balanceSchema.meta({ description: 'The balance asked for' }),
+    difference: balanceSchema.meta({
+      description:
+        'balance − derivedBalance: the amount of the adjustment a confirmation writes',
+    }),
+  })
+  .meta({ id: 'BalancePreview' });
+
+export type BalancePreview = z.infer<typeof balancePreviewSchema>;
+
+/** The adjustment a confirmation wrote. */
+export const adjustmentSchema = z
+  .object({
+    id: z.uuid(),
+    kind: z.literal('ADJUSTMENT'),
+    amount: centsSchema,
+    date: calendarDateSchema,
+  })
+  .meta({ id: 'Adjustment' });
+
+/**
+ * The confirmation: the difference computed when it ran, and the adjustment
+ * it wrote, or `null` when there was no difference and nothing was written
+ * (BAL-4).
+ */
+export const balanceAdjustmentResultSchema = balancePreviewSchema
+  .extend({ adjustment: adjustmentSchema.nullable() })
+  .meta({ id: 'BalanceAdjustmentResult' });
+
+export type BalanceAdjustmentResult = z.infer<
+  typeof balanceAdjustmentResultSchema
+>;

@@ -40,6 +40,15 @@ export interface LockedAccount {
     amount?: number;
     date?: CalendarDate;
   }): Promise<void>;
+  /** Writes an `ADJUSTMENT`, with no category and no payee (D-69). */
+  addAdjustment(amount: number, date: CalendarDate): Promise<Adjustment>;
+}
+
+/** An `ADJUSTMENT` transaction as written. */
+export interface Adjustment {
+  id: string;
+  amount: number;
+  date: CalendarDate;
 }
 
 /** What opening an account writes. */
@@ -210,6 +219,18 @@ export class AccountsRepository {
             select: { date: true },
           });
           return earliest ? fromDbDate(earliest.date) : null;
+        },
+        addAdjustment: async (amount, date) => {
+          const row = await tx.transaction.create({
+            data: {
+              userId,
+              accountId: id,
+              kind: 'ADJUSTMENT',
+              amount,
+              date: toDbDate(date),
+            },
+          });
+          return { id: row.id, amount: row.amount, date: fromDbDate(row.date) };
         },
         updateStartingBalance: async (change) => {
           await tx.transaction.update({

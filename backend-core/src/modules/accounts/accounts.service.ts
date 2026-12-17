@@ -1,6 +1,7 @@
 import { ConflictException, Injectable } from '@nestjs/common';
 import { CalendarDate, todayInTimeZone } from '../../common/calendar-date.js';
 import { Clock } from '../../common/clock.js';
+import { fitsInCents } from '../../common/money.schema.js';
 import { toNameKey } from '../../common/name-key.js';
 import { toAccountResponse } from './account.mapper.js';
 import {
@@ -8,13 +9,18 @@ import {
   AccountMissingError,
   AccountNameTakenError,
   accountNotFound,
+  adjustmentOutOfRange,
+  dateBeforeStartingBalance,
   startingBalanceAfterTransaction,
 } from './accounts.errors.js';
 import { AccountsRepository, AccountWithStart } from './accounts.repository.js';
 import {
   AccountResponse,
+  BalanceAdjustmentResult,
+  BalancePreview,
   BalanceResponse,
 } from './dto/account-response.dto.js';
+import { SetBalanceDto } from './dto/set-balance.dto.js';
 import { CreateAccountDto } from './dto/create-account.dto.js';
 import { UpdateAccountDto } from './dto/update-account.dto.js';
 import { UpdateStartingBalanceDto } from './dto/update-starting-balance.dto.js';
@@ -131,6 +137,68 @@ export class AccountsService {
     return this.get(id);
   }
 
+  /**
+   * The difference between the balance asked for and the derived one at the
+   * date (D-67). Writes nothing; allowed on a closed account. Refused when a
+   * confirmation would be: before the starting balance (D-65), or past the
+   * amount of a transaction.
+   */
+  async previewBalance(
+    id: string,
+    dto: SetBalanceDto,
+  ): Promise<BalancePreview> {
+    const { startingBalance } = await this.find(id);
+    const date = dto.date ?? (await this.today());
+    if (date < startingBalance.date) {
+      throw dateBeforeStartingBalance(date, startingBalance.date);
+    }
+    return difference(
+      id,
+      date,
+      await this.accounts.balanceAt(id, date),
+      dto.balance,
+    );
+  }
+
+  /**
+   * Sets the balance at the date (D-67): records the difference from the
+   * derived balance as an `ADJUSTMENT` dated on that date, with no category,
+   * or writes nothing when there is none (BAL-4). Under the account lock, so
+   * two confirmations at the same time write one adjustment.
+   */
+  async setBalance(
+    id: string,
+    dto: SetBalanceDto,
+  ): Promise<BalanceAdjustmentResult> {
+    const date = dto.date ?? (await this.today());
+    try {
+      return await this.accounts.withLockedAccount(id, async (account) => {
+        if (account.closedAt) throw accountClosed();
+        if (date < account.startingBalance.date) {
+          throw dateBeforeStartingBalance(date, account.startingBalance.date);
+        }
+        // Computed again under the lock, not taken from the preview: a second
+        // confirmation reads the adjustment of the first and writes nothing.
+        const preview = difference(
+          id,
+          date,
+          await account.balanceAt(date),
+          dto.balance,
+        );
+        const adjustment =
+          preview.difference === 0
+            ? null
+            : await account.addAdjustment(preview.difference, date);
+        return {
+          ...preview,
+          adjustment: adjustment && { ...adjustment, kind: 'ADJUSTMENT' },
+        };
+      });
+    } catch (error) {
+      throw translate(error);
+    }
+  }
+
   /** The balance of an account at a date, today when none is given. */
   async balance(id: string, date?: CalendarDate): Promise<BalanceResponse> {
     await this.find(id);
@@ -155,6 +223,18 @@ export class AccountsService {
     );
     return toAccountResponse(found.account, found.startingBalance, balance);
   }
+}
+
+/** The difference to write; refused when it does not fit in an amount (D-59). */
+function difference(
+  accountId: string,
+  date: CalendarDate,
+  derivedBalance: number,
+  balance: number,
+): BalancePreview {
+  const amount = balance - derivedBalance;
+  if (!fitsInCents(amount)) throw adjustmentOutOfRange(amount);
+  return { accountId, date, derivedBalance, balance, difference: amount };
 }
 
 /** The HTTP answer to a domain error of the repository; anything else as it is. */
