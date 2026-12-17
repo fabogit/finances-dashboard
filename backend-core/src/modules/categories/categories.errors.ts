@@ -27,6 +27,14 @@ export class CategoryMissingError extends Error {
   }
 }
 
+/** The repository found no group of the user with the id. */
+export class CategoryGroupMissingError extends Error {
+  constructor() {
+    super('Category group not found');
+    this.name = 'CategoryGroupMissingError';
+  }
+}
+
 /** A group name is unique per user, ignoring case and surrounding spaces (D-79). */
 export function categoryGroupNameTaken(): ConflictException {
   return new ConflictException(
@@ -122,5 +130,13 @@ export function deletionTargetIsSelf(): UnprocessableEntityException {
   return new UnprocessableEntityException(
     'targetCategoryId: the target is the category being deleted',
     'DELETION_TARGET_IS_SELF',
+  );
+}
+
+/** The target of a group deletion is one of the categories it deletes (D-77). */
+export function deletionTargetInGroup(): UnprocessableEntityException {
+  return new UnprocessableEntityException(
+    'targetCategoryId: the target is in the group being deleted',
+    'DELETION_TARGET_IN_GROUP',
   );
 }

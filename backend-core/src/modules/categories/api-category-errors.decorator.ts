@@ -46,6 +46,11 @@ export const CATEGORY_ERRORS = {
     status: HttpStatus.UNPROCESSABLE_ENTITY,
     description: 'targetCategoryId is the category being deleted',
   },
+  DELETION_TARGET_IN_GROUP: {
+    status: HttpStatus.UNPROCESSABLE_ENTITY,
+    description:
+      'targetCategoryId is one of the categories of the group being deleted (D-77)',
+  },
   EXPENSE_TYPE_ON_INCOME: {
     status: HttpStatus.UNPROCESSABLE_ENTITY,
     description:

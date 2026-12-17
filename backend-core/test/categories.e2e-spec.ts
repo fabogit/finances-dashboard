@@ -51,6 +51,14 @@ interface DeletionBody {
   warnings: string[];
 }
 
+interface GroupDeletionBody {
+  groupId: string;
+  targetCategoryId: string | null;
+  categories: { id: string; name: string; counts: DeletionBody['counts'] }[];
+  counts: DeletionBody['counts'];
+  warnings: string[];
+}
+
 interface ErrorBody {
   error: string;
   message: string;
@@ -849,6 +857,172 @@ describe('Categories (E2E)', () => {
       expect(
         await ledger.db.importTemplate.count({ where: { id: template } }),
       ).toBe(1);
+    });
+  });
+
+  describe('CAT-11 · Deleting a group with categories', () => {
+    const previewGroupDeletion = (
+      id: string,
+      targetCategoryId: string | null,
+    ) =>
+      request(ledger.server)
+        .post(`${GROUPS}/${id}/deletion/preview`)
+        .send({ targetCategoryId });
+    const confirmGroupDeletion = (
+      id: string,
+      targetCategoryId: string | null,
+    ) =>
+      request(ledger.server)
+        .post(`${GROUPS}/${id}/deletion`)
+        .send({ targetCategoryId });
+
+    /** "Car" with "Fuel" (40 transactions) and "Insurance" (2), and "General › Expenses". */
+    const carSituation = async () => {
+      const car = await group('Car');
+      const general = await group('General');
+      const fuel = await category(car, 'Fuel');
+      const insurance = await category(car, 'Insurance');
+      const expenses = await category(general, 'Expenses');
+      const checking = await openAccount(ledger);
+      await writeTransactions(ledger, {
+        accountId: checking,
+        categoryId: fuel,
+        count: 40,
+      });
+      await writeTransactions(ledger, {
+        accountId: checking,
+        categoryId: insurance,
+        count: 2,
+      });
+      await writeBudgets(ledger, fuel, [
+        '2026-10-01',
+        '2026-11-01',
+        '2026-12-01',
+      ]);
+      await writePayees(ledger, {
+        prefix: 'Insurer',
+        count: 1,
+        defaultCategoryId: insurance,
+      });
+      await writeRuleSettingCategory(ledger, fuel);
+      return { car, fuel, insurance, expenses };
+    };
+
+    it('previews the counts of both categories and their sum, then moves 42 transactions to "Expenses"', async () => {
+      const { car, fuel, insurance, expenses } = await carSituation();
+      const zero = {
+        transactions: 0,
+        monthlyBudgets: 0,
+        payees: 0,
+        ruleActions: 0,
+        templateMappings: 0,
+      };
+
+      const preview = await previewGroupDeletion(car, expenses).expect(200);
+      expect(preview.body).toEqual({
+        groupId: car,
+        targetCategoryId: expenses,
+        categories: [
+          {
+            id: fuel,
+            name: 'Fuel',
+            counts: {
+              ...zero,
+              transactions: 40,
+              monthlyBudgets: 3,
+              ruleActions: 1,
+            },
+          },
+          {
+            id: insurance,
+            name: 'Insurance',
+            counts: { ...zero, transactions: 2, payees: 1 },
+          },
+        ],
+        counts: {
+          transactions: 42,
+          monthlyBudgets: 3,
+          payees: 1,
+          ruleActions: 1,
+          templateMappings: 0,
+        },
+        warnings: ['MONTHLY_BUDGETS_DELETED'],
+      });
+      expect((await referencesTo(ledger.db, fuel)).transactions).toBe(40);
+
+      const res = await confirmGroupDeletion(car, expenses).expect(200);
+
+      expect(res.body).toEqual(preview.body);
+      expect(await referencesTo(ledger.db, expenses)).toEqual({
+        transactions: 42,
+        monthlyBudgets: 0,
+        payees: 1,
+        ruleActions: 1,
+        templateMappings: 0,
+      });
+      expect(await paths()).toEqual(['General › Expenses']);
+      expect(
+        await ledger.db.category.count({
+          where: { id: { in: [fuel, insurance] } },
+        }),
+      ).toBe(0);
+    });
+
+    it('deletes a group with no target: its contents become uncategorised', async () => {
+      const { car } = await carSituation();
+      const res = await confirmGroupDeletion(car, null).expect(200);
+      expect((res.body as GroupDeletionBody).warnings).toEqual([
+        'MONTHLY_BUDGETS_DELETED',
+        'RULE_ACTIONS_REMOVED',
+      ]);
+      expect(
+        await ledger.db.transaction.count({
+          where: { categoryId: null, kind: 'REGULAR' },
+        }),
+      ).toBe(42);
+      expect(await paths()).toEqual(['General › Expenses']);
+    });
+
+    it('deletes an empty group directly', async () => {
+      const spare = await group('Spare');
+      const preview = await previewGroupDeletion(spare, null).expect(200);
+      expect(preview.body).toMatchObject({ categories: [], warnings: [] });
+      await confirmGroupDeletion(spare, null).expect(200);
+      expect(await paths()).toEqual([]);
+    });
+
+    it('refuses a target inside the group, or on the other side, and changes nothing', async () => {
+      const { car, fuel } = await carSituation();
+      const income = await group('Income', true);
+      const salary = await category(income, 'Salary');
+      const inside = await previewGroupDeletion(car, fuel).expect(422);
+      expect(inside.body).toMatchObject({
+        error: 'DELETION_TARGET_IN_GROUP',
+        message: 'targetCategoryId: the target is in the group being deleted',
+      });
+      await confirmGroupDeletion(car, fuel).expect(422);
+      const across = await confirmGroupDeletion(car, salary).expect(422);
+      expect((across.body as ErrorBody).error).toBe('INCOME_SPENDING_MISMATCH');
+      expect((await referencesTo(ledger.db, fuel)).transactions).toBe(40);
+    });
+
+    it('validates the target of an empty group too', async () => {
+      const spare = await group('Spare');
+      const res = await confirmGroupDeletion(spare, MISSING_ID).expect(422);
+      expect((res.body as ErrorBody).error).toBe('DELETION_TARGET_NOT_FOUND');
+      expect(await paths()).toEqual(['Spare']);
+    });
+
+    it('answers 404 to a group that does not exist, and 400 without a target choice', async () => {
+      for (const send of [previewGroupDeletion, confirmGroupDeletion]) {
+        const res = await send(MISSING_ID, null).expect(404);
+        expect((res.body as ErrorBody).error).toBe('CATEGORY_GROUP_NOT_FOUND');
+      }
+      const spare = await group('Spare');
+      await request(ledger.server)
+        .post(`${GROUPS}/${spare}/deletion`)
+        .send({})
+        .expect(400);
     });
   });
 });

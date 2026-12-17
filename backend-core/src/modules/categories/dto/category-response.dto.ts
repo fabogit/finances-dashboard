@@ -101,3 +101,35 @@ export const categoryDeletionResultSchema = categoryDeletionPreviewSchema.meta({
 export type CategoryDeletionResult = z.infer<
   typeof categoryDeletionResultSchema
 >;
+
+/**
+ * The preview of a group deletion: one deletion of all its categories, with
+ * one target, and the counts of each and their sum (D-77, CAT-11). An empty
+ * group has no categories and is deleted directly.
+ */
+export const groupDeletionPreviewSchema = z
+  .object({
+    groupId: z.uuid(),
+    targetCategoryId: z.uuid().nullable(),
+    categories: z.array(
+      z.object({
+        id: z.uuid(),
+        name: z.string(),
+        counts: deletionCountsSchema,
+      }),
+    ),
+    counts: deletionCountsSchema.meta({
+      description: 'The sum of the counts of its categories',
+    }),
+    warnings: z.array(z.enum(DELETION_WARNINGS)),
+  })
+  .meta({ id: 'CategoryGroupDeletionPreview' });
+
+export type GroupDeletionPreview = z.infer<typeof groupDeletionPreviewSchema>;
+
+/** The confirmation of a group deletion: what it moved or removed when it ran. */
+export const groupDeletionResultSchema = groupDeletionPreviewSchema.meta({
+  id: 'CategoryGroupDeletionResult',
+});
+
+export type GroupDeletionResult = z.infer<typeof groupDeletionResultSchema>;

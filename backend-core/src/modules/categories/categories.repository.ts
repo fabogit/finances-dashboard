@@ -6,6 +6,7 @@ import { PrismaService } from '../../prisma/prisma.service.js';
 import { MissingUserContextError } from '../../prisma/user-scope.js';
 import { RequestContext } from '../../request-context/request-context.js';
 import {
+  CategoryGroupMissingError,
   CategoryGroupNameTakenError,
   CategoryMissingError,
   CategoryNameTakenError,
@@ -62,6 +63,13 @@ export interface CategoryDeletion {
   moveReferences(targetId: string | null): Promise<ReferenceCounts>;
   /** Deletes the categories, once nothing points to them. */
   deleteCategories(): Promise<void>;
+}
+
+/** A group deletion inside its database transaction (D-77). */
+export interface GroupDeletion extends CategoryDeletion {
+  group: CategoryGroup;
+  /** Deletes the group, once its categories are deleted. */
+  deleteGroup(): Promise<void>;
 }
 
 /** What creating a group writes. */
@@ -213,6 +221,43 @@ export class CategoriesRepository {
       const target =
         targetId === null ? undefined : await readSide(tx, targetId);
       return work(deletionIn(tx, [category], target));
+    });
+  }
+
+  /**
+   * Runs `work` in one database transaction with the group to delete, its
+   * categories and the target read in it; throws CategoryGroupMissingError
+   * when the user has no such group.
+   */
+  async withGroupDeletion<T>(
+    groupId: string,
+    targetId: string | null,
+    work: (deletion: GroupDeletion) => Promise<T>,
+  ): Promise<T> {
+    return this.prisma.$transaction(async (tx) => {
+      const group = await tx.categoryGroup.findUnique({
+        where: { id: groupId },
+      });
+      if (!group) throw new CategoryGroupMissingError();
+      const categories = await tx.category.findMany({
+        where: { groupId: group.id },
+        orderBy: { nameKey: 'asc' },
+      });
+      const target =
+        targetId === null ? undefined : await readSide(tx, targetId);
+      const sides = categories.map((c) => ({
+        id: c.id,
+        groupId: c.groupId,
+        name: c.name,
+        isIncome: group.isIncome,
+      }));
+      return work({
+        ...deletionIn(tx, sides, target),
+        group,
+        deleteGroup: async () => {
+          await tx.categoryGroup.delete({ where: { id: group.id } });
+        },
+      });
     });
   }
 

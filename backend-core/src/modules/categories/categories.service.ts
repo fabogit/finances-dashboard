@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { Category } from '@prisma/client';
+import { Category, CategoryGroup } from '@prisma/client';
 import { toNameKey } from '../../common/name-key.js';
 import {
   toCategoryGroupResponse,
@@ -10,12 +10,14 @@ import {
   categoryNotFound,
   categoryGroupNameTaken,
   CategoryGroupNameTakenError,
+  CategoryGroupMissingError,
   CategoryMissingError,
   categoryNameTaken,
   CategoryNameTakenError,
   expenseTypeOnIncome,
   groupNotFound,
   incomeSpendingMismatch,
+  deletionTargetInGroup,
   deletionTargetIsSelf,
   deletionTargetNotFound,
 } from './categories.errors.js';
@@ -33,6 +35,8 @@ import { UpdateCategoryDto } from './dto/update-category.dto.js';
 import {
   CategoryDeletionPreview,
   CategoryDeletionResult,
+  GroupDeletionPreview,
+  GroupDeletionResult,
   CategoryGroupResponse,
   CategoryResponse,
   DeletionWarning,
@@ -210,6 +214,67 @@ export class CategoriesService {
     }
   }
 
+  /**
+   * The preview of deleting a group: one deletion of all its categories with
+   * one target outside the group, the counts of each and their sum (D-77,
+   * CAT-11). Writes nothing; an empty group has no categories.
+   */
+  async previewGroupDeletion(
+    id: string,
+    dto: DeletionRequestDto,
+  ): Promise<GroupDeletionPreview> {
+    const group = await this.categories.findGroup(id);
+    if (!group) throw categoryGroupNotFound();
+    const target = await this.findTarget(dto.targetCategoryId);
+    checkGroupTarget(group, dto.targetCategoryId, target);
+    const categories = await this.categories.findCategoriesOf(group.id);
+    const counts = await this.categories.countReferences(
+      categories.map((c) => c.id),
+    );
+    return groupDeletionOf(group.id, dto.targetCategoryId, categories, counts);
+  }
+
+  /**
+   * Deletes a group: an empty one directly, one with categories as one
+   * deletion of all of them, with one target outside the group, in one
+   * database transaction (D-77). Answers what it actually moved.
+   */
+  async confirmGroupDeletion(
+    id: string,
+    dto: DeletionRequestDto,
+  ): Promise<GroupDeletionResult> {
+    try {
+      return await this.categories.withGroupDeletion(
+        id,
+        dto.targetCategoryId,
+        async (deletion) => {
+          checkGroupTarget(
+            deletion.group,
+            dto.targetCategoryId,
+            deletion.target,
+          );
+          const counts = await deletion.countReferences();
+          const targetId = deletion.target?.id ?? null;
+          const moved = await deletion.moveReferences(targetId);
+          await deletion.deleteCategories();
+          await deletion.deleteGroup();
+          return {
+            ...groupDeletionOf(
+              deletion.group.id,
+              targetId,
+              deletion.categories,
+              counts,
+            ),
+            counts: moved,
+            warnings: warningsOf(moved, targetId),
+          };
+        },
+      );
+    } catch (error) {
+      throw translate(error);
+    }
+  }
+
   /** The target of a deletion with its side; undefined when none is asked. */
   private async findTarget(
     targetId: string | null,
@@ -256,6 +321,55 @@ function checkCategoryTarget(
   }
 }
 
+/**
+ * The rules of the target of a group deletion (D-77): a category of the user,
+ * outside the group, on the group's side of the income/spending line (D-74).
+ * Checked for an empty group too.
+ */
+function checkGroupTarget(
+  group: CategoryGroup,
+  targetId: string | null,
+  target: CategorySide | null | undefined,
+): void {
+  if (targetId === null) return;
+  if (!target) throw deletionTargetNotFound();
+  if (target.groupId === group.id) throw deletionTargetInGroup();
+  if (target.isIncome !== group.isIncome) {
+    throw incomeSpendingMismatch('targetCategoryId');
+  }
+}
+
+/** The counts of a group deletion: each category's, and their sum. */
+function groupDeletionOf(
+  groupId: string,
+  targetId: string | null,
+  categories: { id: string; name: string }[],
+  counts: Map<string, ReferenceCounts>,
+): GroupDeletionPreview {
+  const each = categories.map((c) => ({
+    id: c.id,
+    name: c.name,
+    counts: counts.get(c.id) ?? NO_REFERENCES,
+  }));
+  const total = each.reduce<ReferenceCounts>(
+    (sum, c) => ({
+      transactions: sum.transactions + c.counts.transactions,
+      monthlyBudgets: sum.monthlyBudgets + c.counts.monthlyBudgets,
+      payees: sum.payees + c.counts.payees,
+      ruleActions: sum.ruleActions + c.counts.ruleActions,
+      templateMappings: sum.templateMappings + c.counts.templateMappings,
+    }),
+    NO_REFERENCES,
+  );
+  return {
+    groupId,
+    targetCategoryId: targetId,
+    categories: each,
+    counts: total,
+    warnings: warningsOf(total, targetId),
+  };
+}
+
 /** What a deletion drops rather than moves, when it drops something (CAT-4). */
 function warningsOf(
   counts: ReferenceCounts,
@@ -279,5 +393,8 @@ function translate(error: unknown): unknown {
   }
   if (error instanceof CategoryNameTakenError) return categoryNameTaken();
   if (error instanceof CategoryMissingError) return categoryNotFound();
+  if (error instanceof CategoryGroupMissingError) {
+    return categoryGroupNotFound();
+  }
   return error;
 }

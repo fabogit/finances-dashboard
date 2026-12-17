@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  HttpCode,
   HttpStatus,
   Param,
   Patch,
@@ -14,7 +15,17 @@ import { CategoriesService } from './categories.service.js';
 import { createCategoryGroupSchema } from './dto/create-category-group.dto.js';
 import type { CreateCategoryGroupDto } from './dto/create-category-group.dto.js';
 import { idSchema } from './dto/category-fields.js';
-import { categoryGroupResponseSchema } from './dto/category-response.dto.js';
+import {
+  categoryGroupResponseSchema,
+  groupDeletionPreviewSchema,
+  groupDeletionResultSchema,
+} from './dto/category-response.dto.js';
+import type {
+  GroupDeletionPreview,
+  GroupDeletionResult,
+} from './dto/category-response.dto.js';
+import { deletionRequestSchema } from './dto/deletion-request.dto.js';
+import type { DeletionRequestDto } from './dto/deletion-request.dto.js';
 import { updateCategoryGroupSchema } from './dto/update-category-group.dto.js';
 import type { UpdateCategoryGroupDto } from './dto/update-category-group.dto.js';
 import type { CategoryGroupResponse } from './dto/category-response.dto.js';
@@ -66,5 +77,49 @@ export class CategoryGroupsController {
     @Body({ schema: updateCategoryGroupSchema }) dto: UpdateCategoryGroupDto,
   ): Promise<CategoryGroupResponse> {
     return this.categories.renameGroup(id, dto);
+  }
+
+  @Post(':id/deletion/preview')
+  @HttpCode(HttpStatus.OK)
+  @SerializeOptions({ schema: groupDeletionPreviewSchema })
+  @ApiResponse({
+    status: HttpStatus.OK,
+    description:
+      'What points to each category of the group and the sum, and what the confirmation would drop rather than move; nothing is written (D-77)',
+    standardSchema: groupDeletionPreviewSchema,
+  })
+  @ApiCategoryErrors(
+    'CATEGORY_GROUP_NOT_FOUND',
+    'DELETION_TARGET_NOT_FOUND',
+    'DELETION_TARGET_IN_GROUP',
+    'INCOME_SPENDING_MISMATCH',
+  )
+  previewDeletion(
+    @Param('id', { schema: idSchema }) id: string,
+    @Body({ schema: deletionRequestSchema }) dto: DeletionRequestDto,
+  ): Promise<GroupDeletionPreview> {
+    return this.categories.previewGroupDeletion(id, dto);
+  }
+
+  @Post(':id/deletion')
+  @HttpCode(HttpStatus.OK)
+  @SerializeOptions({ schema: groupDeletionResultSchema })
+  @ApiResponse({
+    status: HttpStatus.OK,
+    description:
+      'The group and its categories are deleted, as one deletion of all of them with one target, in one database transaction; the counts are what the deletion did (D-77)',
+    standardSchema: groupDeletionResultSchema,
+  })
+  @ApiCategoryErrors(
+    'CATEGORY_GROUP_NOT_FOUND',
+    'DELETION_TARGET_NOT_FOUND',
+    'DELETION_TARGET_IN_GROUP',
+    'INCOME_SPENDING_MISMATCH',
+  )
+  confirmDeletion(
+    @Param('id', { schema: idSchema }) id: string,
+    @Body({ schema: deletionRequestSchema }) dto: DeletionRequestDto,
+  ): Promise<GroupDeletionResult> {
+    return this.categories.confirmGroupDeletion(id, dto);
   }
 }
