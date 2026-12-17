@@ -1,4 +1,5 @@
 import { Logger } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import request from 'supertest';
 import { toDbDate } from '../src/common/calendar-date.js';
 import {
@@ -24,6 +25,8 @@ const CATEGORIES = '/api/v1/categories';
 
 /** How long a request may take to count as not waiting for a lock. */
 const NO_WAIT_MS = 1000;
+
+type TransactionClient = Prisma.TransactionClient;
 
 /** Sends a request now and answers its response when it comes. */
 const send = (test: request.Test): Promise<request.Response> =>
@@ -285,4 +288,125 @@ describe('Categories under concurrent writes (E2E)', () => {
     },
     ROW_LOCK_TIMEOUT_MS * 6,
   );
+
+  describe('a move, a rename or a create meanwhile', () => {
+    /** Moves a category to another group in a transaction of the test. */
+    const moving = (id: string, groupId: string) => (tx: TransactionClient) =>
+      tx.category.update({ where: { id }, data: { groupId } });
+
+    it('finds its target when the target moves to another group of its side meanwhile', async () => {
+      const { restaurants, expenses } = await situation();
+      const bills = await group('Bills');
+      let res: Promise<request.Response> | undefined;
+
+      await holdUncommittedWrite(
+        ledger.db,
+        moving(expenses, bills),
+        async () => {
+          res = send(confirmDeletion(restaurants, expenses));
+          expect(await lockWaiters(ledger.db, 1)).toBe(1);
+        },
+      );
+
+      const done = await res;
+      expect(done?.status).toBe(200);
+      expect(done?.body).toMatchObject({
+        targetCategoryId: expenses,
+        counts: { transactions: 1 },
+      });
+      expect((await referencesTo(ledger.db, expenses)).transactions).toBe(1);
+    });
+
+    it('finds the category when it moves to another group of its side meanwhile', async () => {
+      const { restaurants, expenses } = await situation();
+      const dining = await group('Dining');
+      let res: Promise<request.Response> | undefined;
+
+      await holdUncommittedWrite(
+        ledger.db,
+        moving(restaurants, dining),
+        async () => {
+          res = send(confirmDeletion(restaurants, expenses));
+          expect(await lockWaiters(ledger.db, 1)).toBe(1);
+        },
+      );
+
+      const done = await res;
+      expect(done?.status).toBe(200);
+      expect(
+        await ledger.db.category.findUnique({ where: { id: restaurants } }),
+      ).toBeNull();
+      expect((await referencesTo(ledger.db, expenses)).transactions).toBe(1);
+    });
+
+    it.each([
+      ['category', 'CATEGORY_NOT_FOUND'],
+      ['group', 'CATEGORY_GROUP_NOT_FOUND'],
+    ])(
+      'answers %s not found to a rename of a row deleted meanwhile',
+      async (which, error) => {
+        const spareGroup = await group('Spare');
+        const spare = await category(spareGroup, 'Spare');
+        const [id, path] =
+          which === 'category'
+            ? [spare, `${CATEGORIES}/${spare}`]
+            : [spareGroup, `${GROUPS}/${spareGroup}`];
+        let res: Promise<request.Response> | undefined;
+
+        // The row is deleted and not yet committed when the rename reads it:
+        // the rename still sees it, waits for its lock, then finds it gone.
+        await holdUncommittedWrite(
+          ledger.db,
+          async (tx) => {
+            await tx.category.delete({ where: { id: spare } });
+            if (which === 'group') {
+              await tx.categoryGroup.delete({ where: { id } });
+            }
+          },
+          async () => {
+            res = send(
+              request(ledger.server).patch(path).send({ name: 'Renamed' }),
+            );
+            expect(await lockWaiters(ledger.db, 1)).toBe(1);
+          },
+        );
+
+        const done = await res;
+        expect(done?.status).toBe(404);
+        expect(done?.body).toMatchObject({ error });
+      },
+    );
+
+    it('refuses a category created in a group while the group is deleted, after the deletion', async () => {
+      const { food, transaction } = await situation();
+      let deletion: Promise<request.Response> | undefined;
+      let create: Promise<request.Response> | undefined;
+
+      // The deletion takes its locks, then waits at its first write on a
+      // transaction the test holds; a category created in "Food" meanwhile
+      // waits for the group's lock.
+      await holdRowLock(ledger.db, 'Transaction', transaction, async () => {
+        deletion = send(
+          request(ledger.server)
+            .post(`${GROUPS}/${food}/deletion`)
+            .send({ targetCategoryId: null }),
+        );
+        expect(await lockWaiters(ledger.db, 1)).toBe(1);
+        create = send(
+          request(ledger.server)
+            .post(CATEGORIES)
+            .send({ groupId: food, name: 'Bakery' }),
+        );
+        expect(await lockWaiters(ledger.db, 2)).toBe(2);
+      });
+
+      expect((await deletion)?.status).toBe(200);
+      const refused = await create;
+      expect(refused?.status).toBe(409);
+      expect(refused?.body).toMatchObject({ error: 'DB_FOREIGN_KEY' });
+      expect(await ledger.db.category.count({ where: { groupId: food } })).toBe(
+        0,
+      );
+    });
+  });
 });

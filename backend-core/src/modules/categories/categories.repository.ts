@@ -169,7 +169,10 @@ export class CategoriesRepository {
     }
   }
 
-  /** Throws CategoryGroupNameTakenError when the name key is taken (D-110). */
+  /**
+   * Throws CategoryGroupNameTakenError when the name key is taken (D-110),
+   * CategoryGroupMissingError when another write deleted the group meanwhile.
+   */
   async updateGroup(
     id: string,
     data: { name: string; nameKey: string },
@@ -180,6 +183,7 @@ export class CategoriesRepository {
       if (isUniqueConflict(error, 'CategoryGroup', 'userId, nameKey')) {
         throw new CategoryGroupNameTakenError();
       }
+      if (isRecordMissing(error)) throw new CategoryGroupMissingError();
       throw error;
     }
   }
@@ -191,7 +195,8 @@ export class CategoriesRepository {
 
   /**
    * Changes a category; throws CategoryNameTakenError when its group, the
-   * new one if it moves, already has the name key (D-75, D-110).
+   * new one if it moves, already has the name key (D-75, D-110), and
+   * CategoryMissingError when another write deleted it meanwhile.
    */
   async updateCategory(
     id: string,
@@ -206,6 +211,7 @@ export class CategoriesRepository {
       return await this.prisma.category.update({ where: { id }, data });
     } catch (error) {
       if (isCategoryNameConflict(error)) throw new CategoryNameTakenError();
+      if (isRecordMissing(error)) throw new CategoryMissingError();
       throw error;
     }
   }
@@ -346,7 +352,10 @@ export class CategoriesRepository {
  * cannot deadlock (D-139). Raw SQL, which the extension does not scope: it
  * filters on `userId`, so another user's category is never locked nor waited
  * for, and is missing like one that does not exist (D-130). Answers the rows
- * found, by id, with the side of their group.
+ * found, by id, with the side of their group. The side comes from a subquery,
+ * not a join: when a row waited for its lock, PostgreSQL checks the row as
+ * the other write left it, and a join would keep the group it read before,
+ * so a category moved meanwhile would be missing.
  */
 async function lockInOrder(
   tx: ScopedTransaction,
@@ -379,9 +388,10 @@ async function lockInOrder(
       ? Prisma.sql`AND c."groupId" = ${batch.groupId}::uuid`
       : Prisma.empty;
     const rows = await tx.$queryRaw<LockedCategory[]>`
-      SELECT c."id", c."groupId", c."name", c."nameKey", g."isIncome"
+      SELECT c."id", c."groupId", c."name", c."nameKey",
+        (SELECT g."isIncome" FROM "CategoryGroup" g
+          WHERE g."userId" = c."userId" AND g."id" = c."groupId") AS "isIncome"
       FROM "Category" c
-      JOIN "CategoryGroup" g ON g."userId" = c."userId" AND g."id" = c."groupId"
       WHERE c."userId" = ${userId}::uuid
         AND c."id" = ANY(${batch.ids}::uuid[])
         ${inGroup}
@@ -537,6 +547,17 @@ async function countReferences(
 /** Whether a write failed on `(userId, groupId, nameKey)` of `Category`. */
 function isCategoryNameConflict(error: unknown): boolean {
   return isUniqueConflict(error, 'Category', 'userId, groupId, nameKey');
+}
+
+/**
+ * Whether an update found no row (P2025): one deleted by another write
+ * between the read of the service and the update.
+ */
+function isRecordMissing(error: unknown): boolean {
+  return (
+    error instanceof Prisma.PrismaClientKnownRequestError &&
+    error.code === 'P2025'
+  );
 }
 
 /**
