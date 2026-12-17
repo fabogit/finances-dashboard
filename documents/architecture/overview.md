@@ -72,8 +72,10 @@ src/modules/accounts/
 | --- | --- |
 | `400` | The request has the wrong shape: a failed validation, the message prefixed by the field. Also a field that may never be written, such as `isOnBudget` (D-64). |
 | `404` | The resource of the path does not exist, or belongs to another user: the same answer (D-48). |
-| `409` | The request conflicts with the state of the data: a name already taken, a closed account. |
-| `422` | The request is well formed but breaks a rule of the domain (a starting balance after a transaction, D-65), or a reference in the body does not exist; the message names the field. |
+| `409` | The state of the resource of the path, or a uniqueness, refuses the request whatever its values: a closed account, a name already taken. |
+| `422` | A value of the body does not fit the data it relates to: a date before the starting balance or after a transaction (D-65), a difference past an amount, a reference in the body that does not exist. The message names the field. |
+
+A uniqueness is always a `409`, as for the database's own `DB_CONFLICT`. Otherwise the test between the two: if another value of the same field could succeed, it is a `422`; if no value could while the resource stays as it is, a `409`. A transaction dated before the starting balance (BAL-6) is therefore a `422`, a transaction on a closed account (BAL-9) a `409`.
 
 ## Validation and DTOs
 

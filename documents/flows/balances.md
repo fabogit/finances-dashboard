@@ -49,7 +49,7 @@ Transactions have no cleared or reconciled state in the MVP: reconciliation comp
 
 ### Concurrent writes
 
-A write that reads the balance of an account, or the dates of its transactions, before writing one first takes the **account lock**: it locks the account's row in its database transaction, so two such writes on one account run one after the other, and the second reads what the first wrote. Without it, two confirmations of the same balance would both read the same derived balance and both write the difference, and a starting balance moved later could pass a transaction written at the same time before its new date. Confirming a balance and editing the starting balance take it; so does every later flow that writes transactions on an account, such as transaction CRUD and the import (D-139). Reads never wait for it, and descriptive changes (a name, a type) do not take it.
+A write that reads the balance of an account, or the dates of its transactions, before writing one first takes the **account lock**: it locks the account's row in its database transaction, so two such writes on one account run one after the other, and the second reads what the first wrote. Without it, two confirmations of the same balance would both read the same derived balance and both write the difference, and a starting balance moved later could pass a transaction written at the same time before its new date. Confirming a balance and editing the starting balance take it; so does every later flow that writes transactions on an account, such as transaction CRUD and the import (D-139). Only reads never wait for it: a descriptive change (a name, a type) does not take it but waits while it is held, since it writes the same row, and so does any write of a transaction on the account, whose foreign key reads the row.
 
 ### Debt accounts
 
@@ -127,7 +127,7 @@ The routes of the core, under `/api/v1`; Swagger (`/docs`) has every schema. Amo
 | `PATCH /accounts/:id` | Name, type, institution (`null` clears it); `isOnBudget` is refused with a `400` (D-64) | `404`, `409 ACCOUNT_NAME_TAKEN` |
 | `PATCH /accounts/:id/starting-balance` | Amount and date of the starting balance | `404`, `409 ACCOUNT_CLOSED`, `422 STARTING_BALANCE_AFTER_TRANSACTION` |
 | `GET /accounts/:id/balance?date=` | The balance at a date, today by default | `404` |
-| `GET /accounts/:id/balance-history?from=&to=` | The balance at `from`, then at each later date with transactions up to `to`; from the starting balance to today by default | `404` |
+| `GET /accounts/:id/balance-history?from=&to=` | The balance at `from`, then at each later date with transactions up to `to`; from the starting balance (or today, if it is later) to today by default | `400` when `to`, today by default, is before `from`; `404` |
 | `POST /accounts/:id/balance-adjustments/preview` | `{ balance, date? }`: the difference from the derived balance; writes nothing | `404`, `422 DATE_BEFORE_STARTING_BALANCE`, `422 ADJUSTMENT_OUT_OF_RANGE` |
 | `POST /accounts/:id/balance-adjustments` | `{ balance, date? }`: writes the difference as an `ADJUSTMENT`; `adjustment` is `null` when there is none | `404`, `409 ACCOUNT_CLOSED`, `422 DATE_BEFORE_STARTING_BALANCE`, `422 ADJUSTMENT_OUT_OF_RANGE` |
 

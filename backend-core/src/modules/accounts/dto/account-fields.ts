@@ -2,9 +2,8 @@ import { AccountType } from '@prisma/client';
 import { z } from 'zod';
 
 /**
- * The longest account name, after trimming. The spec sets no limit; 100
- * characters hold any real bank or account name and keep the lists readable
- * (balances.md § API).
+ * The longest account name, after trimming: 100 characters hold any real bank
+ * or account name and keep the lists readable (balances.md § Edge cases).
  */
 export const ACCOUNT_NAME_MAX_LENGTH = 100;
 
