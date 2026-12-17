@@ -3,6 +3,8 @@ import {
   Controller,
   Get,
   HttpStatus,
+  Param,
+  Patch,
   Post,
   SerializeOptions,
 } from '@nestjs/common';
@@ -11,7 +13,10 @@ import { ApiCategoryErrors } from './api-category-errors.decorator.js';
 import { CategoriesService } from './categories.service.js';
 import { createCategoryGroupSchema } from './dto/create-category-group.dto.js';
 import type { CreateCategoryGroupDto } from './dto/create-category-group.dto.js';
+import { idSchema } from './dto/category-fields.js';
 import { categoryGroupResponseSchema } from './dto/category-response.dto.js';
+import { updateCategoryGroupSchema } from './dto/update-category-group.dto.js';
+import type { UpdateCategoryGroupDto } from './dto/update-category-group.dto.js';
 import type { CategoryGroupResponse } from './dto/category-response.dto.js';
 
 /** The category groups of the user, and the tree they make (categories.md). */
@@ -45,5 +50,21 @@ export class CategoryGroupsController {
   })
   tree(): Promise<CategoryGroupResponse[]> {
     return this.categories.tree();
+  }
+
+  @Patch(':id')
+  @SerializeOptions({ schema: categoryGroupResponseSchema })
+  @ApiResponse({
+    status: HttpStatus.OK,
+    description:
+      'The group with its categories; isIncome is refused with a 400 (D-74)',
+    standardSchema: categoryGroupResponseSchema,
+  })
+  @ApiCategoryErrors('CATEGORY_GROUP_NOT_FOUND', 'CATEGORY_GROUP_NAME_TAKEN')
+  rename(
+    @Param('id', { schema: idSchema }) id: string,
+    @Body({ schema: updateCategoryGroupSchema }) dto: UpdateCategoryGroupDto,
+  ): Promise<CategoryGroupResponse> {
+    return this.categories.renameGroup(id, dto);
   }
 }

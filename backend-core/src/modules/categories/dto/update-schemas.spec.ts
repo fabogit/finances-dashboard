@@ -1,0 +1,46 @@
+import { updateCategoryGroupSchema } from './update-category-group.dto.js';
+import { updateCategorySchema } from './update-category.dto.js';
+
+describe('update schemas of the categories module (ADR-0010)', () => {
+  it('parse {} to {}: no default slips into an update', () => {
+    expect(updateCategoryGroupSchema.parse({})).toEqual({});
+    expect(updateCategorySchema.parse({})).toEqual({});
+  });
+
+  it('refuse isIncome on a group, whatever its value (D-74)', () => {
+    for (const isIncome of [true, false, null, 'yes']) {
+      const result = updateCategoryGroupSchema.safeParse({ isIncome });
+      expect(result.success).toBe(false);
+      expect(result.error?.issues[0]).toMatchObject({
+        path: ['isIncome'],
+        message: 'cannot be changed after the group is created (D-74)',
+      });
+    }
+  });
+
+  it('trim the name and refuse an empty one, or one past 100 characters', () => {
+    expect(updateCategorySchema.parse({ name: ' Rent ' })).toEqual({
+      name: 'Rent',
+    });
+    expect(updateCategorySchema.safeParse({ name: '   ' }).success).toBe(false);
+    expect(
+      updateCategoryGroupSchema.safeParse({ name: 'x'.repeat(101) }).success,
+    ).toBe(false);
+    expect(
+      updateCategoryGroupSchema.safeParse({ name: 'x'.repeat(100) }).success,
+    ).toBe(true);
+  });
+
+  it('refuse a null name, which cannot be cleared', () => {
+    expect(updateCategorySchema.safeParse({ name: null }).success).toBe(false);
+    expect(updateCategoryGroupSchema.safeParse({ name: null }).success).toBe(
+      false,
+    );
+  });
+
+  it('drop the fields they do not know, such as the systemKey', () => {
+    expect(updateCategorySchema.parse({ systemKey: 'X', name: 'A' })).toEqual({
+      name: 'A',
+    });
+  });
+});

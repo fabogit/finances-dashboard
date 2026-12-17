@@ -1,13 +1,17 @@
 import { Logger } from '@nestjs/common';
 import request from 'supertest';
+import { toNameKey } from '../src/common/name-key.js';
 import {
+  asUser,
   createLedgerApp,
+  FIXED_USER_ID,
   LedgerApp,
   resetWithFixedUser,
 } from './support/ledger.js';
 
 const GROUPS = '/api/v1/category-groups';
 const CATEGORIES = '/api/v1/categories';
+const MISSING_ID = '00000000-0000-4000-8000-000000000000';
 
 interface CategoryBody {
   id: string;
@@ -215,6 +219,118 @@ describe('Categories (E2E)', () => {
         message: 'name: the group already has a category with this name',
       });
       expect(await paths()).toEqual(['Car › Other', 'Home › Other']);
+    });
+  });
+
+  describe('renaming', () => {
+    const renameGroup = (id: string, body: object) =>
+      request(ledger.server).patch(`${GROUPS}/${id}`).send(body);
+    const patchCategory = (id: string, body: object) =>
+      request(ledger.server).patch(`${CATEGORIES}/${id}`).send(body);
+
+    it('renames a group and answers it with its categories', async () => {
+      const home = await group('Home');
+      await category(home, 'Rent');
+      const res = await renameGroup(home, { name: ' House ' }).expect(200);
+      expect(res.body).toMatchObject({
+        id: home,
+        name: 'House',
+        isIncome: false,
+        categories: [{ name: 'Rent' }],
+      });
+    });
+
+    it("CAT-9: refuses a rename to another group's name, ignoring case", async () => {
+      await group('Home');
+      const car = await group('Car');
+      const res = await renameGroup(car, { name: 'HOME' }).expect(409);
+      expect((res.body as ErrorBody).error).toBe('CATEGORY_GROUP_NAME_TAKEN');
+      expect(await paths()).toEqual(['Car', 'Home']);
+    });
+
+    it('renames a group changing only the case of its name', async () => {
+      const home = await group('Home');
+      await renameGroup(home, { name: 'HOME' }).expect(200);
+      expect(await paths()).toEqual(['HOME']);
+    });
+
+    it('refuses to change the side of a group, whatever the value (D-74)', async () => {
+      const home = await group('Home');
+      for (const isIncome of [true, false]) {
+        const res = await renameGroup(home, { isIncome }).expect(400);
+        expect((res.body as ErrorBody).message).toContain(
+          'isIncome: cannot be changed after the group is created (D-74)',
+        );
+      }
+      expect((await tree())[0].isIncome).toBe(false);
+    });
+
+    it('changes nothing with an empty body', async () => {
+      const home = await group('Home');
+      const before = (await tree())[0];
+      const res = await renameGroup(home, {}).expect(200);
+      expect(res.body).toEqual(before);
+    });
+
+    it('answers 404 to a group that does not exist, 400 to an id that is not one', async () => {
+      const missing = await renameGroup(MISSING_ID, { name: 'A' }).expect(404);
+      expect(missing.body).toMatchObject({
+        error: 'CATEGORY_GROUP_NOT_FOUND',
+        message: 'Category group not found',
+      });
+      await renameGroup('not-a-uuid', { name: 'A' }).expect(400);
+    });
+
+    it('renames a category, and refuses a name its group already has (D-75)', async () => {
+      const home = await group('Home');
+      const rent = await category(home, 'Rent');
+      await category(home, 'Other');
+      const res = await patchCategory(rent, { name: 'Mortgage' }).expect(200);
+      expect(res.body).toMatchObject({ id: rent, name: 'Mortgage' });
+      const taken = await patchCategory(rent, { name: 'other ' }).expect(409);
+      expect((taken.body as ErrorBody).error).toBe('CATEGORY_NAME_TAKEN');
+      expect(await paths()).toEqual(['Home › Mortgage', 'Home › Other']);
+    });
+
+    it('answers 404 to a category that does not exist', async () => {
+      const res = await patchCategory(MISSING_ID, { name: 'A' }).expect(404);
+      expect(res.body).toMatchObject({
+        error: 'CATEGORY_NOT_FOUND',
+        message: 'Category not found',
+      });
+    });
+  });
+
+  describe('CAT-8 · A bootstrap category can be renamed and deleted', () => {
+    /** "Food › Groceries" as the bootstrap creates it, with its systemKey. */
+    const bootstrapGroceries = async (): Promise<string> => {
+      const food = await group('Food');
+      return asUser(ledger, FIXED_USER_ID, async (prisma) => {
+        const row = await prisma.category.create({
+          data: {
+            userId: FIXED_USER_ID,
+            groupId: food,
+            name: 'Groceries',
+            nameKey: toNameKey('Groceries'),
+            expenseType: 'NEEDS',
+            systemKey: 'GROCERIES',
+          },
+        });
+        return row.id;
+      });
+    };
+
+    it('keeps the systemKey when renamed', async () => {
+      const groceries = await bootstrapGroceries();
+      const res = await request(ledger.server)
+        .patch(`${CATEGORIES}/${groceries}`)
+        .send({ name: 'Food shopping' })
+        .expect(200);
+      expect(res.body).toMatchObject({
+        name: 'Food shopping',
+        systemKey: 'GROCERIES',
+      });
+      expect(await paths()).toEqual(['Food › Food shopping']);
     });
   });
 });

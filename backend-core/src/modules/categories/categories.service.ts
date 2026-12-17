@@ -6,6 +6,8 @@ import {
   toCategoryResponse,
 } from './category.mapper.js';
 import {
+  categoryGroupNotFound,
+  categoryNotFound,
   categoryGroupNameTaken,
   CategoryGroupNameTakenError,
   categoryNameTaken,
@@ -16,6 +18,8 @@ import {
 import { CategoriesRepository } from './categories.repository.js';
 import { CreateCategoryGroupDto } from './dto/create-category-group.dto.js';
 import { CreateCategoryDto } from './dto/create-category.dto.js';
+import { UpdateCategoryGroupDto } from './dto/update-category-group.dto.js';
+import { UpdateCategoryDto } from './dto/update-category.dto.js';
 import {
   CategoryGroupResponse,
   CategoryResponse,
@@ -48,6 +52,31 @@ export class CategoriesService {
     }
   }
 
+  /** Renames a group; its side never changes (D-74). */
+  async renameGroup(
+    id: string,
+    dto: UpdateCategoryGroupDto,
+  ): Promise<CategoryGroupResponse> {
+    const group = await this.categories.findGroup(id);
+    if (!group) throw categoryGroupNotFound();
+    // An empty body changes nothing, not even updatedAt.
+    let renamed = group;
+    if (dto.name !== undefined) {
+      try {
+        renamed = await this.categories.updateGroup(id, {
+          name: dto.name,
+          nameKey: toNameKey(dto.name),
+        });
+      } catch (error) {
+        throw translate(error);
+      }
+    }
+    return toCategoryGroupResponse(
+      renamed,
+      await this.categories.findCategoriesOf(id),
+    );
+  }
+
   /**
    * Creates a category in a group of the user (D-27): a category id in
    * `groupId` is not a group, so a third level cannot be written (CAT-2).
@@ -64,6 +93,27 @@ export class CategoriesService {
         expenseType: dto.expenseType ?? null,
       });
       return toCategoryResponse(category);
+    } catch (error) {
+      throw translate(error);
+    }
+  }
+
+  /** Renames a category; a bootstrap category keeps its systemKey (CAT-8). */
+  async updateCategory(
+    id: string,
+    dto: UpdateCategoryDto,
+  ): Promise<CategoryResponse> {
+    const category = await this.categories.findCategory(id);
+    if (!category) throw categoryNotFound();
+    // An empty body changes nothing, not even updatedAt.
+    if (dto.name === undefined) return toCategoryResponse(category);
+    try {
+      return toCategoryResponse(
+        await this.categories.updateCategory(id, {
+          name: dto.name,
+          nameKey: toNameKey(dto.name),
+        }),
+      );
     } catch (error) {
       throw translate(error);
     }

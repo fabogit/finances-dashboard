@@ -1,5 +1,6 @@
 import {
   ConflictException,
+  NotFoundException,
   UnprocessableEntityException,
 } from '@nestjs/common';
 
@@ -60,4 +61,20 @@ export function expenseTypeOnIncome(): UnprocessableEntityException {
     'expenseType: only a category of a spending group has a 50/30/20 classification',
     'EXPENSE_TYPE_ON_INCOME',
   );
+}
+
+/**
+ * The group of the path does not exist, or belongs to another user: the same
+ * answer for both, so it tells nothing about other users' rows (D-48, D-130).
+ */
+export function categoryGroupNotFound(): NotFoundException {
+  return new NotFoundException(
+    'Category group not found',
+    'CATEGORY_GROUP_NOT_FOUND',
+  );
+}
+
+/** The category of the path does not exist, or belongs to another user (D-48). */
+export function categoryNotFound(): NotFoundException {
+  return new NotFoundException('Category not found', 'CATEGORY_NOT_FOUND');
 }

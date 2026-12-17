@@ -82,6 +82,50 @@ export class CategoriesRepository {
     }
   }
 
+  /** Throws CategoryGroupNameTakenError when the name key is taken (D-110). */
+  async updateGroup(
+    id: string,
+    data: { name: string; nameKey: string },
+  ): Promise<CategoryGroup> {
+    try {
+      return await this.prisma.categoryGroup.update({ where: { id }, data });
+    } catch (error) {
+      if (isUniqueConflict(error, 'CategoryGroup', 'userId, nameKey')) {
+        throw new CategoryGroupNameTakenError();
+      }
+      throw error;
+    }
+  }
+
+  /** The category, or null if the user has no category with this id. */
+  findCategory(id: string): Promise<Category | null> {
+    return this.prisma.category.findUnique({ where: { id } });
+  }
+
+  /**
+   * Changes a category; throws CategoryNameTakenError when its group, the
+   * new one if it moves, already has the name key (D-75, D-110).
+   */
+  async updateCategory(
+    id: string,
+    data: { name?: string; nameKey?: string },
+  ): Promise<Category> {
+    try {
+      return await this.prisma.category.update({ where: { id }, data });
+    } catch (error) {
+      if (isCategoryNameConflict(error)) throw new CategoryNameTakenError();
+      throw error;
+    }
+  }
+
+  /** The categories of a group, by name ignoring case. */
+  findCategoriesOf(groupId: string): Promise<Category[]> {
+    return this.prisma.category.findMany({
+      where: { groupId },
+      orderBy: { nameKey: 'asc' },
+    });
+  }
+
   /** Every group of the user, by name ignoring case. */
   findGroups(): Promise<CategoryGroup[]> {
     return this.prisma.categoryGroup.findMany({ orderBy: { nameKey: 'asc' } });

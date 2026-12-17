@@ -7,6 +7,16 @@ import { ApiResponse } from '@nestjs/swagger';
  * path, message, error }`; `error` carries the code (D-140).
  */
 export const CATEGORY_ERRORS = {
+  CATEGORY_GROUP_NOT_FOUND: {
+    status: HttpStatus.NOT_FOUND,
+    description:
+      'No group of the user has this id; the same answer for a group of another user',
+  },
+  CATEGORY_NOT_FOUND: {
+    status: HttpStatus.NOT_FOUND,
+    description:
+      'No category of the user has this id; the same answer for a category of another user',
+  },
   CATEGORY_GROUP_NAME_TAKEN: {
     status: HttpStatus.CONFLICT,
     description:
