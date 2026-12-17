@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   HttpStatus,
   Inject,
@@ -9,6 +10,7 @@ import {
   Post,
 } from '@nestjs/common';
 import { ApiResponse } from '@nestjs/swagger';
+import { Prisma } from '@prisma/client';
 import { ClsService } from 'nestjs-cls';
 import { PrismaService } from '../../src/prisma/prisma.service.js';
 import { ROWS } from './rows.js';
@@ -63,5 +65,51 @@ export class TestRoutesController {
       >
     )[model];
     return delegate.create({ data });
+  }
+
+  /**
+   * Deletes one row of a model through the scoped client, as the user of the
+   * request. Lets a test see what an HTTP client gets back when a foreign key
+   * refuses the delete (#164). Any error goes to the exception filter.
+   */
+  @Delete('rows/:model/:id')
+  deleteRow(
+    @Param('model') model: string,
+    @Param('id') id: string,
+  ): Promise<unknown> {
+    if (!Object.hasOwn(ROWS, model)) throw new NotFoundException();
+    const delegate = (
+      this.prisma as unknown as Record<
+        string,
+        { delete(args: { where: { id: string } }): Promise<unknown> }
+      >
+    )[model];
+    return delegate.delete({ where: { id } });
+  }
+
+  /**
+   * The same delete in raw SQL, which does not go through the extension:
+   * the user of the request is in the query. The table is the model's, named
+   * only from the models of `ROWS`; the id and the user are bound values.
+   */
+  @Delete('raw/rows/:model/:id')
+  async deleteRowRaw(
+    @Param('model') model: string,
+    @Param('id') id: string,
+  ): Promise<{ count: number }> {
+    const table = Object.values(Prisma.ModelName).find(
+      (name) => name[0].toLowerCase() + name.slice(1) === model,
+    );
+    if (!Object.hasOwn(ROWS, model) || table === undefined) {
+      throw new NotFoundException();
+    }
+    const userId = this.cls.get<string>('userId');
+    const raw = this.prisma as unknown as {
+      $executeRaw(query: Prisma.Sql): Promise<number>;
+    };
+    const count = await raw.$executeRaw(
+      Prisma.sql`DELETE FROM ${Prisma.raw(`"${table}"`)} WHERE "id" = ${id}::uuid AND "userId" = ${userId}::uuid`,
+    );
+    return { count };
   }
 }

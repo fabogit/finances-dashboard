@@ -32,6 +32,15 @@ const foreignKeyCause = {
   constraint: { index: 'Transaction_userId_payeeId_fkey' },
 };
 
+/** A delete refused by a RESTRICT key: SQLSTATE 23001 from PostgreSQL 18 on. */
+const restrictCause = {
+  originalCode: '23001',
+  originalMessage:
+    'update or delete on table "Payee" violates RESTRICT setting of foreign key constraint "Transaction_userId_payeeId_fkey" on table "Transaction"',
+  kind: 'RestrictViolation',
+  constraint: { index: 'Transaction_userId_payeeId_fkey' },
+};
+
 describe('AllExceptionsFilter', () => {
   const PATH = '/api/v1/transactions';
   const request = {};
@@ -153,6 +162,22 @@ describe('AllExceptionsFilter', () => {
           'P2010',
           'Raw query failed. Code: `23503`. Message: `insert or update on table "Transaction" violates foreign key constraint "Transaction_userId_payeeId_fkey"`',
           foreignKeyCause,
+        ),
+      ],
+      [
+        'P2003 with 23001, a delete refused by a RESTRICT key',
+        prismaError(
+          'P2003',
+          'Foreign key constraint violated on the constraint: `Transaction_userId_payeeId_fkey`',
+          restrictCause,
+        ),
+      ],
+      [
+        'P2010 with 23001, a delete refused by a RESTRICT key from raw SQL',
+        prismaError(
+          'P2010',
+          'Raw query failed. Code: `23001`. Message: `update or delete on table "Payee" violates RESTRICT setting of foreign key constraint "Transaction_userId_payeeId_fkey" on table "Transaction"`',
+          restrictCause,
         ),
       ],
     ])('should answer %s with a 409 and a generic message', (_, exception) => {

@@ -54,7 +54,7 @@ pnpm run docker:down
 
 | Container | URL | What it is |
 | --- | --- | --- |
-| `fn-postgres` | `localhost:5432` | PostgreSQL 17 |
+| `fn-postgres` | `localhost:5432` | PostgreSQL 19 |
 | `fn-core` | `http://localhost:3000/docs` | NestJS, Swagger UI |
 | `fn-science` | `http://localhost:8000/docs` | FastAPI docs |
 
@@ -71,6 +71,21 @@ The core image gets only what `backend-core/.dockerignore` lets in: it is an all
 The core image has no C toolchain (no `python3`, `make` or `g++`): every dependency that builds on install downloads a prebuilt binary. A dependency that needs `node-gyp` adds `apk add python3 make g++` back to the `Dockerfile`, with the reason. The pnpm store and its metadata are BuildKit cache mounts, so a change to the lockfile does not download every package again.
 
 To check the stack as CI does, `./scripts/compose-smoke.sh` ([testing.md](testing.md#docker-and-compose-checks)).
+
+### Moving from PostgreSQL 17
+
+The stack ran PostgreSQL 17 until #164. A `postgres_data` volume written by 17 does not start on 19: `fn-postgres` exits at startup, its log says `there appears to be PostgreSQL data in: /var/lib/postgresql`, and `fn-core` waits for a database that never becomes healthy. Two things changed: a new major version cannot open the data files of an older one without `pg_upgrade`, and from 18 on the official image keeps its data in a folder per major version under `/var/lib/postgresql` (`PGDATA=/var/lib/postgresql/19/docker`), where the volume is now mounted ([image README](https://github.com/docker-library/docs/blob/master/postgres/README.md)).
+
+Nothing is deployed (D-55), so the local data is not upgraded: delete the volume and fill the database again with the seed. From the repository root:
+
+```bash
+docker compose --env-file .env.compose down -v    # removes the stack and its postgres_data volume: local data is lost
+docker compose --env-file .env.compose up -d --build
+cd backend-core
+pnpm run docker:seed demo                          # once fn-core has applied the schema
+```
+
+`down -v` removes the volumes of this Compose project only: a worktree has its own (`finances-dashboard-<n>_postgres_data`). The test database needs nothing: its data is in memory.
 
 ## Run locally
 
@@ -161,6 +176,7 @@ In `client-preview`, `tsconfig.app.json` and `tsconfig.spec.json` set `rootDir: 
 | `connection refused` on `localhost` while the stack is up | The ports are published on `127.0.0.1` only (#144), and a client that resolves `localhost` to `::1` without falling back to IPv4 does not reach them | Use `127.0.0.1` (`http://127.0.0.1:3000`) |
 | `fn-core` restarts in a loop | Database unreachable or invalid `.env.compose` | `docker logs fn-core`; check `.env.compose` against `.env.compose_example` |
 | `fn-science` does not start | Missing Python dependency | `docker logs fn-science`; check that the dependency is in `pyproject.toml` and `uv.lock`, then `docker compose --env-file .env.compose up --build` from the repository root |
+| `fn-postgres` exits at startup, log: `there appears to be PostgreSQL data in: /var/lib/postgresql` | A `postgres_data` volume written by PostgreSQL 17 | [Moving from PostgreSQL 17](#moving-from-postgresql-17) |
 | `fn-postgres` never becomes healthy | Port 5432 taken or a corrupted volume | Free the port; `pnpm run docker:down`, then `docker volume rm` the `postgres_data` volume (erases local data) |
 | `node` or `pnpm` not found, or the wrong version | Shell without fnm loaded | Run from fish, or `eval "$(fnm env --use-on-cd)"` |
 | `scripts/compose-smoke.sh` fails with `did not answer within 240s` | A container failed to start (the script prints `compose ps -a` and the last 200 log lines), or a port is taken by another stack | Read the logs it printed; `docker ps` and `ss -ltn` for the ports; the stack stays up, stop it with `pnpm run docker:down` |

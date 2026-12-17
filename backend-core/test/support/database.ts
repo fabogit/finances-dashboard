@@ -99,7 +99,9 @@ export async function createTemplate(
 
 /**
  * The PostgreSQL error code (SQLSTATE) behind a rejected Prisma call, raw SQL
- * included: `23505` unique, `23503` foreign key, `23502` not null.
+ * included: `23505` unique, `23503` foreign key (a write whose reference has
+ * no target), `23001` a delete refused by a `RESTRICT` foreign key (`23503`
+ * before PostgreSQL 18), `23502` not null.
  */
 export async function sqlStateOf(promise: Promise<unknown>): Promise<string> {
   try {

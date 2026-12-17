@@ -1,9 +1,13 @@
+import { Server } from 'http';
+import { INestApplication } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { PrismaClient } from '@prisma/client';
 import { ClsService } from 'nestjs-cls';
+import request from 'supertest';
 import { AppModule } from '../src/app.module.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { RequestContext } from '../src/request-context/request-context.js';
+import { createApp } from './create-app.js';
 import {
   createAccount,
   createCategory,
@@ -18,6 +22,7 @@ import {
 } from './support/database.js';
 import { REFERENCES } from './support/references.js';
 import { OwnedDelegate, ROWS } from './support/rows.js';
+import { TestAppModule } from './support/test-app.module.js';
 
 interface ForeignKey {
   table: string;
@@ -277,7 +282,8 @@ describe('Foreign keys (E2E, database)', () => {
   // A reference that must be cleared when its target is deleted cannot use
   // SetNull on a composite key, which would also set userId to null: the
   // foreign key restricts, and the flow clears the reference and deletes in one
-  // database transaction (D-127).
+  // database transaction (D-127). From PostgreSQL 18 on a delete that a
+  // RESTRICT key refuses has SQLSTATE 23001 (restrict_violation), not 23503.
   describe('clearing a reference before deleting its target (D-127)', () => {
     it('an import template used as an account default', async () => {
       const userId = await createUser(prisma);
@@ -292,7 +298,7 @@ describe('Foreign keys (E2E, database)', () => {
         await sqlStateOf(
           prisma.importTemplate.delete({ where: { id: templateId } }),
         ),
-      ).toBe('23503');
+      ).toBe('23001');
 
       await prisma.$transaction([
         prisma.account.updateMany({
@@ -324,7 +330,7 @@ describe('Foreign keys (E2E, database)', () => {
 
       expect(
         await sqlStateOf(prisma.payee.delete({ where: { id: payeeId } })),
-      ).toBe('23503');
+      ).toBe('23001');
 
       await prisma.$transaction([
         prisma.transaction.updateMany({
@@ -373,7 +379,7 @@ describe('Foreign keys (E2E, database)', () => {
 
       expect(
         await sqlStateOf(prisma.transaction.delete({ where: { id: out } })),
-      ).toBe('23503');
+      ).toBe('23001');
 
       const { count } = await prisma.transaction.deleteMany({
         where: { id: { in: [out, into] } },
@@ -455,4 +461,72 @@ describe('A reference to another user row, through PrismaService (E2E, database)
       }),
     ).resolves.toMatchObject({ [column]: ownTarget.id });
   });
+});
+
+const FIXED_USER_ID = process.env.FIXED_USER_ID ?? '';
+
+// What an HTTP client gets when a RESTRICT key refuses a delete: the same
+// 409 DB_FOREIGN_KEY with a generic message, through the Prisma Client (P2003)
+// and through raw SQL (P2010), although PostgreSQL 18 and later report it
+// with SQLSTATE 23001 instead of 23503 (D-137, #164).
+describe('A delete refused by a RESTRICT key, over HTTP (E2E, database)', () => {
+  let app: INestApplication;
+  let db: PrismaClient;
+
+  beforeAll(async () => {
+    db = createTestPrisma();
+    const moduleRef = await Test.createTestingModule({
+      imports: [TestAppModule],
+    }).compile();
+    app = await createApp(moduleRef);
+  });
+
+  beforeEach(async () => {
+    await resetDatabase(db);
+    // The user of every request is the fixed user (D-48).
+    await db.user.create({ data: { id: FIXED_USER_ID } });
+  });
+
+  afterAll(async () => {
+    await resetDatabase(db);
+    await db.$disconnect();
+    await app.close();
+  });
+
+  it.each([
+    ['the Prisma Client', 'rows'],
+    ['raw SQL', 'raw/rows'],
+  ])(
+    'answers 409 DB_FOREIGN_KEY through %s, and the account stays',
+    async (_, route) => {
+      const accountId = await createAccount(db, FIXED_USER_ID, 'Holiday fund');
+      await db.savingsGoal.create({
+        data: {
+          userId: FIXED_USER_ID,
+          accountId,
+          name: 'Japan',
+          nameKey: 'japan',
+          targetAmount: 500000,
+          activeAccountId: accountId,
+          activeNameKey: 'japan',
+        },
+      });
+
+      const res = await request(app.getHttpServer() as Server).delete(
+        `/api/v1/test/${route}/account/${accountId}`,
+      );
+
+      expect(res.status).toBe(409);
+      expect(res.body).toMatchObject({
+        statusCode: 409,
+        error: 'DB_FOREIGN_KEY',
+      });
+      expect((res.body as { message: string }).message).not.toMatch(
+        /fkey|constraint|restrict|account|goal/i,
+      );
+      await expect(
+        db.account.findUnique({ where: { id: accountId } }),
+      ).resolves.not.toBeNull();
+    },
+  );
 });

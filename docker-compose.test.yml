@@ -2,7 +2,7 @@ services:
   postgres-test:
     # The same minor version in docker-compose.yaml, docker-compose.test.yml and
     # the core-e2e-tests service of ci.yaml: raise the three together.
-    image: postgres:17.12-alpine
+    image: postgres:19.0-alpine
     container_name: fn-postgres-test
     environment:
       POSTGRES_USER: test_user
@@ -12,8 +12,12 @@ services:
     # are public.
     ports:
       - "127.0.0.1:5433:5432"
+    # From 18 on the image keeps its data in a folder per major version under
+    # /var/lib/postgresql (PGDATA=/var/lib/postgresql/19/docker), and exits if
+    # the mount is at /var/lib/postgresql/data:
+    # https://github.com/docker-library/docs/blob/master/postgres/README.md
     tmpfs:
-      - /var/lib/postgresql/data
+      - /var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U test_user -d finance_test_db"]
       interval: 2s
