@@ -762,6 +762,124 @@ describe('Accounts (E2E)', () => {
     });
   });
 
+  describe('Balance history', () => {
+    const history = (id: string, query: Record<string, string> = {}) =>
+      request(ledger.server)
+        .get(`${ACCOUNTS}/${id}/balance-history`)
+        .query(query);
+
+    /** "Fineco" at the end of BAL-1, with a payment dated after today. */
+    const finecoOfBal1 = async () => {
+      const fineco = await open(opening());
+      for (const [date, amount] of [
+        ['2026-03-05', -80000],
+        ['2026-03-27', 200000],
+        ['2026-03-27', -1000],
+        ['2026-12-01', -5000],
+      ] as const) {
+        await writeTransaction(ledger, { accountId: fineco.id, date, amount });
+      }
+      return fineco;
+    };
+
+    it('BAL-1: the history is the balance at each date the account moved', async () => {
+      const fineco = await finecoOfBal1();
+
+      const res = await history(fineco.id, { to: '2026-03-31' }).expect(200);
+
+      expect(res.body).toEqual({
+        accountId: fineco.id,
+        from: '2026-03-01',
+        to: '2026-03-31',
+        points: [
+          { date: '2026-03-01', balance: 100000 },
+          { date: '2026-03-05', balance: 20000 },
+          { date: '2026-03-27', balance: 219000 },
+        ],
+      });
+    });
+
+    it('runs from the starting balance to today by default, leaving out later transactions (D-66)', async () => {
+      const fineco = await finecoOfBal1();
+
+      const res = await history(fineco.id).expect(200);
+
+      expect(res.body).toMatchObject({ from: '2026-03-01', to: '2026-11-09' });
+      expect((res.body as { points: unknown[] }).points).toHaveLength(3);
+    });
+
+    it('starts at the balance at `from`, and reaches a future `to`', async () => {
+      const fineco = await finecoOfBal1();
+
+      const res = await history(fineco.id, {
+        from: '2026-03-10',
+        to: '2026-12-31',
+      }).expect(200);
+
+      expect((res.body as { points: unknown[] }).points).toEqual([
+        { date: '2026-03-10', balance: 20000 },
+        { date: '2026-03-27', balance: 219000 },
+        { date: '2026-12-01', balance: 214000 },
+      ]);
+    });
+
+    it('is 0 before the starting balance, at a date and in the history (balances.md § Edge cases)', async () => {
+      const fineco = await finecoOfBal1();
+
+      expect(await balanceAt(fineco.id, '2026-02-28')).toBe(0);
+      const res = await history(fineco.id, {
+        from: '2026-02-01',
+        to: '2026-03-04',
+      }).expect(200);
+      expect((res.body as { points: unknown[] }).points).toEqual([
+        { date: '2026-02-01', balance: 0 },
+        { date: '2026-03-01', balance: 100000 },
+      ]);
+    });
+
+    it('starts at today when the starting balance is dated after it', async () => {
+      const future = await open(
+        opening({ startingBalance: { amount: 5000, date: '2027-01-01' } }),
+      );
+
+      const res = await history(future.id).expect(200);
+
+      expect(res.body).toEqual({
+        accountId: future.id,
+        from: '2026-11-09',
+        to: '2026-11-09',
+        points: [{ date: '2026-11-09', balance: 0 }],
+      });
+    });
+
+    it('answers 400 to a `to` before `from`, and to a date that is not one', async () => {
+      const fineco = await open(opening());
+
+      const crossed = await history(fineco.id, {
+        from: '2026-03-10',
+        to: '2026-03-09',
+      }).expect(400);
+      expect((crossed.body as { message: string }).message).toBe(
+        'to: must not be before from',
+      );
+      const future = await history(fineco.id, { from: '2026-12-01' }).expect(
+        400,
+      );
+      expect((future.body as { message: string }).message).toBe(
+        'to: must not be before from; without to, it is today, 2026-11-09',
+      );
+      const wrong = await history(fineco.id, { from: '2026-3-1' }).expect(400);
+      expect((wrong.body as { message: string }).message).toMatch(/^from: /);
+    });
+
+    it('answers 404 ACCOUNT_NOT_FOUND to an account that does not exist', async () => {
+      const res = await history('00000000-0000-4000-8000-000000000000').expect(
+        404,
+      );
+      expect(res.body).toMatchObject({ error: 'ACCOUNT_NOT_FOUND' });
+    });
+  });
+
   describe('Balance at a date', () => {
     it('BAL-1: a back-dated import changes the past balance', async () => {
       const fineco = await open(opening());

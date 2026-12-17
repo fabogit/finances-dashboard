@@ -17,15 +17,19 @@ import { accountIdSchema } from './dto/account-fields.js';
 import {
   accountResponseSchema,
   balanceAdjustmentResultSchema,
+  balanceHistorySchema,
   balancePreviewSchema,
   balanceResponseSchema,
 } from './dto/account-response.dto.js';
 import type {
   AccountResponse,
   BalanceAdjustmentResult,
+  BalanceHistory,
   BalancePreview,
   BalanceResponse,
 } from './dto/account-response.dto.js';
+import { balanceHistoryQuerySchema } from './dto/balance-history-query.dto.js';
+import type { BalanceHistoryQueryDto } from './dto/balance-history-query.dto.js';
 import { setBalanceSchema } from './dto/set-balance.dto.js';
 import type { SetBalanceDto } from './dto/set-balance.dto.js';
 import { balanceQuerySchema } from './dto/balance-query.dto.js';
@@ -133,6 +137,22 @@ export class AccountsController {
     @Query({ schema: balanceQuerySchema }) query: BalanceQueryDto,
   ): Promise<BalanceResponse> {
     return this.accounts.balance(id, query.date);
+  }
+
+  @Get(':id/balance-history')
+  @SerializeOptions({ schema: balanceHistorySchema })
+  @ApiResponse({
+    status: HttpStatus.OK,
+    description:
+      'The balance at `from`, then at each later date up to `to` on which the account has transactions',
+    standardSchema: balanceHistorySchema,
+  })
+  @ApiAccountErrors('ACCOUNT_NOT_FOUND')
+  history(
+    @Param('id', { schema: accountIdSchema }) id: string,
+    @Query({ schema: balanceHistoryQuerySchema }) query: BalanceHistoryQueryDto,
+  ): Promise<BalanceHistory> {
+    return this.accounts.history(id, query);
   }
 
   @Post(':id/balance-adjustments/preview')

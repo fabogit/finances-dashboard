@@ -1,4 +1,8 @@
-import { ConflictException, Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+} from '@nestjs/common';
 import { CalendarDate, todayInTimeZone } from '../../common/calendar-date.js';
 import { Clock } from '../../common/clock.js';
 import { fitsInCents } from '../../common/money.schema.js';
@@ -17,9 +21,11 @@ import { AccountsRepository, AccountWithStart } from './accounts.repository.js';
 import {
   AccountResponse,
   BalanceAdjustmentResult,
+  BalanceHistory,
   BalancePreview,
   BalanceResponse,
 } from './dto/account-response.dto.js';
+import { BalanceHistoryQueryDto } from './dto/balance-history-query.dto.js';
 import { SetBalanceDto } from './dto/set-balance.dto.js';
 import { CreateAccountDto } from './dto/create-account.dto.js';
 import { UpdateAccountDto } from './dto/update-account.dto.js';
@@ -197,6 +203,34 @@ export class AccountsService {
     } catch (error) {
       throw translate(error);
     }
+  }
+
+  /**
+   * The balance history over a range: from the starting balance, or today if
+   * it is dated later, to today, unless the query says otherwise. Before the
+   * starting balance the balance is 0, as at a date (balances.md § Edge
+   * cases).
+   */
+  async history(
+    id: string,
+    query: BalanceHistoryQueryDto,
+  ): Promise<BalanceHistory> {
+    const { startingBalance } = await this.find(id);
+    const to = query.to ?? (await this.today());
+    const from =
+      query.from ?? (startingBalance.date <= to ? startingBalance.date : to);
+    if (from > to) {
+      // Only a default `to` (today) before an explicit `from`.
+      throw new BadRequestException(
+        `to: must not be before from; without to, it is today, ${to}`,
+      );
+    }
+    return {
+      accountId: id,
+      from,
+      to,
+      points: await this.accounts.history(id, from, to),
+    };
   }
 
   /** The balance of an account at a date, today when none is given. */

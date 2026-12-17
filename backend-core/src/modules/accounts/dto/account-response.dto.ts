@@ -78,3 +78,21 @@ export const balanceAdjustmentResultSchema = balancePreviewSchema
 export type BalanceAdjustmentResult = z.infer<
   typeof balanceAdjustmentResultSchema
 >;
+
+/**
+ * The balance of an account over a range: the balance at `from`, then one
+ * point for each later date on which the account has transactions. The
+ * balance at any date of the range is the last point on or before it.
+ */
+export const balanceHistorySchema = z
+  .object({
+    accountId: z.uuid(),
+    from: calendarDateSchema,
+    to: calendarDateSchema,
+    points: z.array(
+      z.object({ date: calendarDateSchema, balance: balanceSchema }),
+    ),
+  })
+  .meta({ id: 'BalanceHistory' });
+
+export type BalanceHistory = z.infer<typeof balanceHistorySchema>;

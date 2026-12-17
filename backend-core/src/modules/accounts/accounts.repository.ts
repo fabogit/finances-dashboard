@@ -284,6 +284,46 @@ export class AccountsRepository {
   }
 
   /**
+   * The balance of an account at `from` and at each later date up to `to` on
+   * which it has transactions: a cumulative sum by date, computed by the
+   * database (balances.md § Balance at a date, ADR-0003). Raw SQL, for the
+   * window function: it filters on the user of the context itself, so another
+   * user's account has no rows (D-130).
+   */
+  async history(
+    accountId: string,
+    from: CalendarDate,
+    to: CalendarDate,
+  ): Promise<{ date: CalendarDate; balance: number }[]> {
+    const userId = this.userId('history');
+    const rows = await this.prisma.$queryRaw<{ date: Date; balance: bigint }[]>`
+      WITH scoped AS (
+        SELECT "date", "amount" FROM "Transaction"
+        WHERE "userId" = ${userId}::uuid AND "accountId" = ${accountId}::uuid
+      ),
+      opening AS (
+        SELECT COALESCE(SUM("amount"), 0)::bigint AS balance
+        FROM scoped WHERE "date" <= ${from}::date
+      ),
+      daily AS (
+        SELECT "date", SUM("amount") AS delta
+        FROM scoped
+        WHERE "date" > ${from}::date AND "date" <= ${to}::date
+        GROUP BY "date"
+      )
+      SELECT ${from}::date AS "date", balance FROM opening
+      UNION ALL
+      SELECT "date",
+        ((SELECT balance FROM opening) + SUM(delta) OVER (ORDER BY "date"))::bigint
+      FROM daily
+      ORDER BY "date"`;
+    return rows.map((row) => ({
+      date: fromDbDate(row.date),
+      balance: sumToCents(row.balance),
+    }));
+  }
+
+  /**
    * The balance of an account at a date: the sum of its transactions dated up
    * to that date, of every kind (balances.md § Balance at a date).
    */
