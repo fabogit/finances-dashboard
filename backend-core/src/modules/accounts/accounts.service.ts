@@ -56,6 +56,27 @@ export class AccountsService {
     return this.respond(created);
   }
 
+  /** Every account of the user with its current balance (D-66). */
+  async list(): Promise<AccountResponse[]> {
+    const today = await this.today();
+    const [all, balances] = await Promise.all([
+      this.accounts.findAll(),
+      this.accounts.balancesAt(today),
+    ]);
+    return all.map(({ account, startingBalance }) =>
+      toAccountResponse(
+        account,
+        startingBalance,
+        balances.get(account.id) ?? 0,
+      ),
+    );
+  }
+
+  /** One account of the user with its current balance (D-66). */
+  async get(id: string): Promise<AccountResponse> {
+    return this.respond(await this.find(id));
+  }
+
   /** The balance of an account at a date, today when none is given. */
   async balance(id: string, date?: CalendarDate): Promise<BalanceResponse> {
     await this.find(id);

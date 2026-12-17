@@ -45,6 +45,33 @@ export class AccountsController {
     return this.accounts.open(dto);
   }
 
+  @Get()
+  @SerializeOptions({ schema: accountResponseSchema })
+  @ApiResponse({
+    status: HttpStatus.OK,
+    description:
+      'Every account of the user, closed ones included, by name ignoring case',
+    standardSchema: accountResponseSchema,
+    isArray: true,
+  })
+  list(): Promise<AccountResponse[]> {
+    return this.accounts.list();
+  }
+
+  @Get(':id')
+  @SerializeOptions({ schema: accountResponseSchema })
+  @ApiResponse({
+    status: HttpStatus.OK,
+    description: 'The account with its current balance',
+    standardSchema: accountResponseSchema,
+  })
+  @ApiAccountErrors(HttpStatus.NOT_FOUND)
+  get(
+    @Param('id', { schema: accountIdSchema }) id: string,
+  ): Promise<AccountResponse> {
+    return this.accounts.get(id);
+  }
+
   @Get(':id/balance')
   @SerializeOptions({ schema: balanceResponseSchema })
   @ApiResponse({

@@ -120,6 +120,43 @@ export class AccountsRepository {
     };
   }
 
+  /** Every account of the user, by name ignoring case, with its starting balance. */
+  async findAll(): Promise<AccountWithStart[]> {
+    const accounts = await this.prisma.account.findMany({
+      orderBy: { nameKey: 'asc' },
+    });
+    const starts = await this.prisma.transaction.findMany({
+      where: { kind: 'STARTING_BALANCE' },
+      select: { accountId: true, amount: true, date: true },
+    });
+    const startOf = new Map(
+      starts.map((s) => [
+        s.accountId,
+        { amount: s.amount, date: fromDbDate(s.date) },
+      ]),
+    );
+    return accounts.map((account) => {
+      const startingBalance = startOf.get(account.id);
+      if (!startingBalance) {
+        throw new Error(`Account ${account.id} has no starting balance`);
+      }
+      return { account, startingBalance };
+    });
+  }
+
+  /**
+   * The balance of every account of the user at a date, by account id; an
+   * account with no transaction up to that date is missing (its balance is 0).
+   */
+  async balancesAt(date: CalendarDate): Promise<Map<string, number>> {
+    const sums = await this.prisma.transaction.groupBy({
+      by: ['accountId'],
+      where: { date: { lte: toDbDate(date) } },
+      _sum: { amount: true },
+    });
+    return new Map(sums.map((s) => [s.accountId, sumToCents(s._sum.amount)]));
+  }
+
   /**
    * The balance of an account at a date: the sum of its transactions dated up
    * to that date, of every kind (balances.md § Balance at a date).

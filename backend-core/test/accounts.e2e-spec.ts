@@ -221,6 +221,123 @@ describe('Accounts (E2E)', () => {
     });
   });
 
+  describe('Reading accounts', () => {
+    it('BAL-10: the current balance leaves out a future-dated transaction', async () => {
+      // Today is 2026-11-09 in the user's time zone.
+      const checking = await open(
+        opening({
+          name: 'Checking',
+          startingBalance: { amount: 100000, date: '2026-11-01' },
+        }),
+      );
+      await writeTransaction(ledger, {
+        accountId: checking.id,
+        date: '2026-11-15',
+        amount: -10000,
+      });
+
+      const detail = await request(ledger.server)
+        .get(`${ACCOUNTS}/${checking.id}`)
+        .expect(200);
+      expect((detail.body as AccountBody).balance).toBe(100000);
+      expect(await balanceAt(checking.id)).toBe(100000);
+      expect(await balanceAt(checking.id, '2026-11-15')).toBe(90000);
+    });
+
+    it("takes today in the user's time zone, not the server's (D-30)", async () => {
+      // 23:30 UTC on 9 November: already the 10th in Rome, still the 9th in
+      // New York, where the tests run.
+      ledger.clock.set(new Date('2026-11-09T23:30:00.000Z'));
+      const checking = await open(
+        opening({ startingBalance: { amount: 100000, date: '2026-11-01' } }),
+      );
+      await writeTransaction(ledger, {
+        accountId: checking.id,
+        date: '2026-11-10',
+        amount: -10000,
+      });
+
+      const res = await request(ledger.server)
+        .get(`${ACCOUNTS}/${checking.id}`)
+        .expect(200);
+      expect((res.body as AccountBody).balance).toBe(90000);
+      const today = await request(ledger.server)
+        .get(`${ACCOUNTS}/${checking.id}/balance`)
+        .expect(200);
+      expect((today.body as { date: string }).date).toBe('2026-11-10');
+    });
+
+    it('lists every account of the user by name, each with its current balance', async () => {
+      const savings = await open(
+        opening({
+          name: 'savings',
+          type: 'SAVINGS',
+          startingBalance: { amount: 50000, date: '2026-01-01' },
+        }),
+      );
+      const checking = await open(
+        opening({
+          name: 'Checking',
+          startingBalance: { amount: 100000, date: '2026-11-01' },
+        }),
+      );
+      const empty = await open(
+        opening({
+          name: 'Brokerage',
+          type: 'INVESTMENT',
+          isOnBudget: false,
+          startingBalance: { amount: 0, date: '2026-11-01' },
+        }),
+      );
+      await writeTransaction(ledger, {
+        accountId: checking.id,
+        date: '2026-11-05',
+        amount: -2500,
+      });
+      await writeTransaction(ledger, {
+        accountId: checking.id,
+        date: '2026-12-01',
+        amount: -9999,
+      });
+
+      const res = await request(ledger.server).get(ACCOUNTS).expect(200);
+      const list = res.body as AccountBody[];
+
+      expect(list.map((a) => a.name)).toEqual([
+        'Brokerage',
+        'Checking',
+        'savings',
+      ]);
+      expect(list.map((a) => a.balance)).toEqual([0, 97500, 50000]);
+      expect(list[1]).toEqual({ ...checking, balance: 97500 });
+      expect(list[0].id).toBe(empty.id);
+      expect(list[2].id).toBe(savings.id);
+    });
+
+    it('lists a closed account too, with its closing date', async () => {
+      const old = await open(opening({ name: 'Old savings' }));
+      await ledger.db.account.update({
+        where: { id: old.id },
+        data: { closedAt: new Date('2026-11-01T00:00:00.000Z') },
+      });
+
+      const res = await request(ledger.server).get(ACCOUNTS).expect(200);
+      expect((res.body as AccountBody[])[0].closedAt).toBe('2026-11-01');
+    });
+
+    it('answers an empty list to a user with no account', async () => {
+      const res = await request(ledger.server).get(ACCOUNTS).expect(200);
+      expect(res.body).toEqual([]);
+    });
+
+    it('answers 404 ACCOUNT_NOT_FOUND to an account that does not exist', async () => {
+      const res = await request(ledger.server)
+        .get(`${ACCOUNTS}/00000000-0000-4000-8000-000000000000`)
+        .expect(404);
+      expect(res.body).toMatchObject({ error: 'ACCOUNT_NOT_FOUND' });
+    });
+  });
+
   describe('Balance at a date', () => {
     it('BAL-1: a back-dated import changes the past balance', async () => {
       const fineco = await open(opening());
