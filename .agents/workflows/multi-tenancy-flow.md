@@ -58,17 +58,19 @@ const rows = await this.prisma.$queryRaw<Row[]>`
 `;
 ```
 
-   **The account lock** (D-139) is such a raw query: a write that reads the balance of an account, or the dates of its transactions, before writing one locks the account row first, inside its database transaction, and filters it on the user like any raw query. Every flow that writes transactions on an account takes it (`AccountsRepository.withLockedAccount`, [architecture § Backend core modules](../../documents/architecture/overview.md#backend-core-modules)). Another user's account is then neither found nor waited for, and answers like one that does not exist:
+   **The account lock** (D-139) is such a raw query: a write that reads the balance of an account, or the dates of its transactions, before writing one locks the account row first, inside its database transaction, and filters it on the user like any raw query. Every flow that writes transactions on an account takes it (`AccountsRepository.withLockedAccount`, or `withLockedAccounts` for several accounts, all in one query in order of id, [architecture § Backend core modules](../../documents/architecture/overview.md#backend-core-modules)). Another user's account is then neither found nor waited for, and answers like one that does not exist; with several, one missing makes the write fail:
 
 ```typescript
 await this.prisma.$transaction(async (tx) => {
-  const rows = await tx.$queryRaw<{ closedAt: Date | null }[]>`
-    SELECT "closedAt" FROM "Account"
-    WHERE "id" = ${accountId}::uuid AND "userId" = ${userId}::uuid
+  await tx.$queryRaw(setLockTimeout()); // a bounded wait: 503 past it
+  const rows = await tx.$queryRaw<{ id: string; closedAt: Date | null }[]>`
+    SELECT "id", "closedAt" FROM "Account"
+    WHERE "id" = ANY(${accountIds}::uuid[]) AND "userId" = ${userId}::uuid
+    ORDER BY "id"
     FOR UPDATE`;
-  if (rows.length === 0) throw new AccountMissingError();
-  // read the balance, check the rules, write: through tx, under the lock
-});
+  if (rows.length !== accountIds.length) throw new AccountMissingError();
+  // read the balances, check the rules, write: through tx, under the lock
+}, ROW_LOCK_TRANSACTION_OPTIONS);
 ```
 
 8. **References carry the owner (D-111).** The extension scopes rows, not the ids a write carries: without more, user A could save a transaction with user B's `categoryId`, and B could then no longer delete that category. Every foreign key between models is therefore composite, `(userId, xId) → X(userId, id)`, with `@@unique([userId, id])` on the referenced model ([data model § Conventions](../../documents/domain/data-model.md#conventions)). The database rejects a reference to another user's row from any path: the Prisma Client, raw SQL, the seed, bulk endpoints.

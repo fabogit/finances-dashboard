@@ -51,6 +51,8 @@ Transactions have no cleared or reconciled state in the MVP: reconciliation comp
 
 A write that reads the balance of an account, or the dates of its transactions, before writing one first takes the **account lock**: it locks the account's row in its database transaction, so two such writes on one account run one after the other, and the second reads what the first wrote. Without it, two confirmations of the same balance would both read the same derived balance and both write the difference, and a starting balance moved later could pass a transaction written at the same time before its new date. Confirming a balance and editing the starting balance take it; so does every later flow that writes transactions on an account, such as transaction CRUD and the import (D-139). Only reads never wait for it: a descriptive change (a name, a type) does not take it but waits while it is held, since it writes the same row, and so does any write of a transaction on the account, whose foreign key reads the row.
 
+A write that changes several accounts, such as a transfer, takes the lock of every one of them at once, in one query and in order of id, so two writes that name the same accounts in different orders queue one behind the other instead of deadlocking. The wait is bounded: a write that cannot take the lock within three seconds, held by a write that is stuck or unusually slow, writes nothing and answers `503 ACCOUNT_BUSY` with a `Retry-After` header, and the same request can be sent again (D-139, D-140).
+
 ### Debt accounts
 
 A mortgage or a loan is an off-budget account of type `LOAN` with a negative balance: its starting balance is the debt, with a minus sign, and each repayment is a transfer into it. Its balance moves towards zero and lowers the Net Worth while negative.
@@ -103,6 +105,8 @@ An account that a savings goal uses, archived or not, cannot be deleted, with or
 - **Setting the balance at a date before the starting balance** is refused, in the preview as in the confirmation (D-65). Setting it at a future date is accepted.
 - **On a closed account** the balances can be read and a balance previewed, and the name, the type and the institution can change, since none of them moves the balance; editing the starting balance and confirming a balance are refused (D-115).
 - **Two confirmations of the same balance at the same time** write one adjustment: the second waits for the account lock and finds no difference (BAL-7).
+- **An account busy with another write** for longer than the lock timeout: the write that waits for it gives up, writes nothing and answers `503 ACCOUNT_BUSY` with `Retry-After`; sending the same request again is safe (D-139).
+- **Two writes on the same accounts in different orders**, such as two transfers between the same two accounts in opposite directions, run one after the other and never deadlock (D-139).
 - **Names:** an account's name and its institution are at most 100 characters, after trimming.
 
 ## Divergences from Actual Budget
@@ -125,13 +129,13 @@ The routes of the core, under `/api/v1`; Swagger (`/docs`) has every schema. Amo
 | `GET /accounts` | Every account of the user, closed ones included, by name, each with its current balance | — |
 | `GET /accounts/:id` | One account with its current balance | `404 ACCOUNT_NOT_FOUND` |
 | `PATCH /accounts/:id` | Name, type, institution (`null` clears it); `isOnBudget` is refused with a `400` (D-64) | `404`, `409 ACCOUNT_NAME_TAKEN` |
-| `PATCH /accounts/:id/starting-balance` | Amount and date of the starting balance | `404`, `409 ACCOUNT_CLOSED`, `422 STARTING_BALANCE_AFTER_TRANSACTION` |
+| `PATCH /accounts/:id/starting-balance` | Amount and date of the starting balance | `404`, `409 ACCOUNT_CLOSED`, `422 STARTING_BALANCE_AFTER_TRANSACTION`, `503 ACCOUNT_BUSY` |
 | `GET /accounts/:id/balance?date=` | The balance at a date, today by default | `404` |
 | `GET /accounts/:id/balance-history?from=&to=` | The balance at `from`, then at each later date with transactions up to `to`; from the starting balance (or today, if it is later) to today by default | `400` when `to`, today by default, is before `from`; `404` |
 | `POST /accounts/:id/balance-adjustments/preview` | `{ balance, date? }`: the difference from the derived balance; writes nothing | `404`, `422 DATE_BEFORE_STARTING_BALANCE`, `422 ADJUSTMENT_OUT_OF_RANGE` |
-| `POST /accounts/:id/balance-adjustments` | `{ balance, date? }`: writes the difference as an `ADJUSTMENT`; `adjustment` is `null` when there is none | `404`, `409 ACCOUNT_CLOSED`, `422 DATE_BEFORE_STARTING_BALANCE`, `422 ADJUSTMENT_OUT_OF_RANGE` |
+| `POST /accounts/:id/balance-adjustments` | `{ balance, date? }`: writes the difference as an `ADJUSTMENT`; `adjustment` is `null` when there is none | `404`, `409 ACCOUNT_CLOSED`, `422 DATE_BEFORE_STARTING_BALANCE`, `422 ADJUSTMENT_OUT_OF_RANGE`, `503 ACCOUNT_BUSY` |
 
-An account of another user answers `404 ACCOUNT_NOT_FOUND` on every route, as one that does not exist (D-48). The statuses follow the convention of [architecture § Backend core modules](../architecture/overview.md#backend-core-modules) (D-140).
+An account of another user answers `404 ACCOUNT_NOT_FOUND` on every route, as one that does not exist (D-48). A `503 ACCOUNT_BUSY` carries `Retry-After`, in seconds; nothing was written, and the same request can be sent again. The statuses follow the convention of [architecture § Backend core modules](../architecture/overview.md#backend-core-modules) (D-140).
 
 ## Examples
 
