@@ -43,4 +43,13 @@ describe('update schemas of the categories module (ADR-0010)', () => {
       name: 'A',
     });
   });
+
+  it('take null for the classification, to clear it (D-62)', () => {
+    expect(updateCategorySchema.parse({ expenseType: null })).toEqual({
+      expenseType: null,
+    });
+    expect(updateCategorySchema.parse({ expenseType: 'WANTS' })).toEqual({
+      expenseType: 'WANTS',
+    });
+  });
 });

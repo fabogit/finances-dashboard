@@ -108,7 +108,12 @@ export class CategoriesRepository {
    */
   async updateCategory(
     id: string,
-    data: { name?: string; nameKey?: string; groupId?: string },
+    data: {
+      name?: string;
+      nameKey?: string;
+      groupId?: string;
+      expenseType?: ExpenseType | null;
+    },
   ): Promise<Category> {
     try {
       return await this.prisma.category.update({ where: { id }, data });

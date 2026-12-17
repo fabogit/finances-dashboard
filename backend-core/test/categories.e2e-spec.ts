@@ -430,4 +430,43 @@ describe('Categories (E2E)', () => {
       expect(await paths()).toEqual(['Income', 'Work › Salary']);
     });
   });
+
+  describe('50/30/20 classification (D-62)', () => {
+    it('sets, keeps and clears the expenseType of a category', async () => {
+      const home = await group('Home');
+      const rent = await category(home, 'Rent');
+      const set = await patchCategory(rent, { expenseType: 'NEEDS' });
+      expect((set.body as CategoryBody).expenseType).toBe('NEEDS');
+      const renamed = await patchCategory(rent, { name: 'Mortgage' });
+      expect((renamed.body as CategoryBody).expenseType).toBe('NEEDS');
+      const cleared = await patchCategory(rent, { expenseType: null });
+      expect((cleared.body as CategoryBody).expenseType).toBeNull();
+    });
+
+    it('keeps the classification when the category moves', async () => {
+      const home = await group('Home');
+      const bills = await group('Bills');
+      const rent = await category(home, 'Rent');
+      await patchCategory(rent, { expenseType: 'NEEDS' }).expect(200);
+      const moved = await patchCategory(rent, { groupId: bills }).expect(200);
+      expect((moved.body as CategoryBody).expenseType).toBe('NEEDS');
+    });
+
+    it('refuses a classification on an income category, and takes null', async () => {
+      const income = await group('Income', true);
+      const salary = await category(income, 'Salary');
+      const res = await patchCategory(salary, { expenseType: 'SAVINGS' });
+      expect(res.status).toBe(422);
+      expect((res.body as ErrorBody).error).toBe('EXPENSE_TYPE_ON_INCOME');
+      await patchCategory(salary, { expenseType: null }).expect(200);
+    });
+
+    it('refuses a value that is not a classification', async () => {
+      const home = await group('Home');
+      const rent = await category(home, 'Rent');
+      const res = await patchCategory(rent, { expenseType: 'LUXURY' });
+      expect(res.status).toBe(400);
+      expect((res.body as ErrorBody).message).toContain('expenseType');
+    });
+  });
 });

@@ -100,8 +100,9 @@ export class CategoriesService {
   }
 
   /**
-   * Renames a category or moves it to another group of the same side
-   * (D-74); its transactions, budget amounts, payee defaults and rules follow
+   * Renames a category, moves it to another group of the same side (D-74),
+   * or sets or clears its 50/30/20 classification, only in a spending group
+   * (D-62). Its transactions, budget amounts, payee defaults and rules follow
    * it unchanged, and a bootstrap category keeps its systemKey (CAT-8).
    */
   async updateCategory(
@@ -111,25 +112,26 @@ export class CategoriesService {
     const category = await this.categories.findCategory(id);
     if (!category) throw categoryNotFound();
     // An empty body changes nothing, not even updatedAt.
-    if (dto.name === undefined && dto.groupId === undefined) {
-      return toCategoryResponse(category);
-    }
+    if (Object.keys(dto).length === 0) return toCategoryResponse(category);
+    const from = await this.categories.findGroup(category.groupId);
+    let to = from;
     if (dto.groupId !== undefined && dto.groupId !== category.groupId) {
-      const [from, to] = await Promise.all([
-        this.categories.findGroup(category.groupId),
-        this.categories.findGroup(dto.groupId),
-      ]);
+      to = await this.categories.findGroup(dto.groupId);
       if (!to) throw groupNotFound();
       if (from?.isIncome !== to.isIncome) {
         throw incomeSpendingMismatch('groupId');
       }
     }
+    const expenseType =
+      dto.expenseType === undefined ? category.expenseType : dto.expenseType;
+    if (expenseType !== null && to?.isIncome) throw expenseTypeOnIncome();
     try {
       return toCategoryResponse(
         await this.categories.updateCategory(id, {
           name: dto.name,
           nameKey: dto.name === undefined ? undefined : toNameKey(dto.name),
           groupId: dto.groupId,
+          expenseType: dto.expenseType,
         }),
       );
     } catch (error) {
