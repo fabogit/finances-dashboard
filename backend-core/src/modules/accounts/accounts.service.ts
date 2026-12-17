@@ -1,0 +1,290 @@
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+} from '@nestjs/common';
+import { CalendarDate, todayInTimeZone } from '../../common/calendar-date.js';
+import { Clock } from '../../common/clock.js';
+import { fitsInCents } from '../../common/money.schema.js';
+import { toNameKey } from '../../common/name-key.js';
+import { toAccountResponse } from './account.mapper.js';
+import {
+  accountClosed,
+  accountBusy,
+  AccountBusyError,
+  AccountMissingError,
+  AccountNameTakenError,
+  accountNotFound,
+  adjustmentOutOfRange,
+  dateBeforeStartingBalance,
+  startingBalanceAfterTransaction,
+} from './accounts.errors.js';
+import { AccountsRepository, AccountWithStart } from './accounts.repository.js';
+import {
+  AccountResponse,
+  BalanceAdjustmentResult,
+  BalanceHistory,
+  BalancePreview,
+  BalanceResponse,
+} from './dto/account-response.dto.js';
+import { BalanceHistoryQueryDto } from './dto/balance-history-query.dto.js';
+import { SetBalanceDto } from './dto/set-balance.dto.js';
+import { CreateAccountDto } from './dto/create-account.dto.js';
+import { UpdateAccountDto } from './dto/update-account.dto.js';
+import { UpdateStartingBalanceDto } from './dto/update-starting-balance.dto.js';
+
+/**
+ * The currency of every account: EUR is the only one in the MVP (D-07, D-59).
+ * Not asked in the request, so it is set here.
+ */
+export const ACCOUNT_CURRENCY = 'EUR';
+
+/**
+ * The rules of accounts and balances (balances.md): what opening, editing and
+ * setting a balance may do, and what "today" is. Reads and writes go through
+ * the repository; errors leave as HTTP exceptions with a stable code.
+ */
+@Injectable()
+export class AccountsService {
+  constructor(
+    private readonly accounts: AccountsRepository,
+    private readonly clock: Clock,
+  ) {}
+
+  /** Today in the user's time zone (D-30). */
+  async today(): Promise<CalendarDate> {
+    return todayInTimeZone(
+      await this.accounts.userTimeZone(),
+      this.clock.now(),
+    );
+  }
+
+  /** Opens an account with its starting balance (D-65). */
+  async open(dto: CreateAccountDto): Promise<AccountResponse> {
+    let created: AccountWithStart;
+    try {
+      created = await this.accounts.create({
+        name: dto.name,
+        nameKey: toNameKey(dto.name),
+        type: dto.type,
+        isOnBudget: dto.isOnBudget,
+        currency: ACCOUNT_CURRENCY,
+        institution: dto.institution ?? null,
+        startingBalance: dto.startingBalance,
+      });
+    } catch (error) {
+      throw translate(error);
+    }
+    return this.respond(created);
+  }
+
+  /** Every account of the user with its current balance (D-66). */
+  async list(): Promise<AccountResponse[]> {
+    const today = await this.today();
+    const [all, balances] = await Promise.all([
+      this.accounts.findAll(),
+      this.accounts.balancesAt(today),
+    ]);
+    return all.map(({ account, startingBalance }) =>
+      toAccountResponse(
+        account,
+        startingBalance,
+        balances.get(account.id) ?? 0,
+      ),
+    );
+  }
+
+  /** One account of the user with its current balance (D-66). */
+  async get(id: string): Promise<AccountResponse> {
+    return this.respond(await this.find(id));
+  }
+
+  /**
+   * Changes the name, the type or the institution. Allowed on a closed
+   * account too: none of them moves its balance (D-115).
+   */
+  async update(id: string, dto: UpdateAccountDto): Promise<AccountResponse> {
+    // An empty body changes nothing, not even updatedAt.
+    if (Object.keys(dto).length === 0) return this.get(id);
+    await this.find(id);
+    try {
+      await this.accounts.update(id, {
+        name: dto.name,
+        nameKey: dto.name === undefined ? undefined : toNameKey(dto.name),
+        type: dto.type,
+        institution: dto.institution,
+      });
+    } catch (error) {
+      throw translate(error);
+    }
+    return this.get(id);
+  }
+
+  /**
+   * Changes the amount or the date of the starting balance (D-65), under the
+   * account lock: a transaction written at the same time cannot slip before
+   * the new date. Refused on a closed account (D-115), and when the new date
+   * falls after a transaction of the account.
+   */
+  async updateStartingBalance(
+    id: string,
+    dto: UpdateStartingBalanceDto,
+  ): Promise<AccountResponse> {
+    if (Object.keys(dto).length === 0) return this.get(id);
+    try {
+      await this.accounts.withLockedAccount(id, async (account) => {
+        if (account.closedAt) throw accountClosed();
+        if (dto.date !== undefined) {
+          const earliest = await account.earliestTransactionBefore(dto.date);
+          if (earliest) {
+            throw startingBalanceAfterTransaction(earliest, dto.date);
+          }
+        }
+        await account.updateStartingBalance(dto);
+      });
+    } catch (error) {
+      throw translate(error);
+    }
+    return this.get(id);
+  }
+
+  /**
+   * The difference between the balance asked for and the derived one at the
+   * date (D-67). Writes nothing; allowed on a closed account. Refused when a
+   * confirmation would be: before the starting balance (D-65), or past the
+   * amount of a transaction.
+   */
+  async previewBalance(
+    id: string,
+    dto: SetBalanceDto,
+  ): Promise<BalancePreview> {
+    const { startingBalance } = await this.find(id);
+    const date = dto.date ?? (await this.today());
+    if (date < startingBalance.date) {
+      throw dateBeforeStartingBalance(date, startingBalance.date);
+    }
+    return difference(
+      id,
+      date,
+      await this.accounts.balanceAt(id, date),
+      dto.balance,
+    );
+  }
+
+  /**
+   * Sets the balance at the date (D-67): records the difference from the
+   * derived balance as an `ADJUSTMENT` dated on that date, with no category,
+   * or writes nothing when there is none (BAL-4). Under the account lock, so
+   * two confirmations at the same time write one adjustment.
+   */
+  async setBalance(
+    id: string,
+    dto: SetBalanceDto,
+  ): Promise<BalanceAdjustmentResult> {
+    const date = dto.date ?? (await this.today());
+    try {
+      return await this.accounts.withLockedAccount(id, async (account) => {
+        if (account.closedAt) throw accountClosed();
+        if (date < account.startingBalance.date) {
+          throw dateBeforeStartingBalance(date, account.startingBalance.date);
+        }
+        // Computed again under the lock, not taken from the preview: a second
+        // confirmation reads the adjustment of the first and writes nothing.
+        const preview = difference(
+          id,
+          date,
+          await account.balanceAt(date),
+          dto.balance,
+        );
+        const adjustment =
+          preview.difference === 0
+            ? null
+            : await account.addAdjustment(preview.difference, date);
+        return {
+          ...preview,
+          adjustment: adjustment && { ...adjustment, kind: 'ADJUSTMENT' },
+        };
+      });
+    } catch (error) {
+      throw translate(error);
+    }
+  }
+
+  /**
+   * The balance history over a range: from the starting balance, or today if
+   * it is dated later, to today, unless the query says otherwise. Before the
+   * starting balance the balance is 0, as at a date (balances.md § Edge
+   * cases).
+   */
+  async history(
+    id: string,
+    query: BalanceHistoryQueryDto,
+  ): Promise<BalanceHistory> {
+    const { startingBalance } = await this.find(id);
+    const to = query.to ?? (await this.today());
+    const from =
+      query.from ?? (startingBalance.date <= to ? startingBalance.date : to);
+    if (from > to) {
+      // Only a default `to` (today) before an explicit `from`.
+      throw new BadRequestException(
+        `to: must not be before from; without to, it is today, ${to}`,
+      );
+    }
+    return {
+      accountId: id,
+      from,
+      to,
+      points: await this.accounts.history(id, from, to),
+    };
+  }
+
+  /** The balance of an account at a date, today when none is given. */
+  async balance(id: string, date?: CalendarDate): Promise<BalanceResponse> {
+    await this.find(id);
+    const at = date ?? (await this.today());
+    return {
+      accountId: id,
+      date: at,
+      balance: await this.accounts.balanceAt(id, at),
+    };
+  }
+
+  private async find(id: string): Promise<AccountWithStart> {
+    const found = await this.accounts.findById(id);
+    if (!found) throw accountNotFound();
+    return found;
+  }
+
+  private async respond(found: AccountWithStart): Promise<AccountResponse> {
+    const balance = await this.accounts.balanceAt(
+      found.account.id,
+      await this.today(),
+    );
+    return toAccountResponse(found.account, found.startingBalance, balance);
+  }
+}
+
+/** The difference to write; refused when it does not fit in an amount (D-59). */
+function difference(
+  accountId: string,
+  date: CalendarDate,
+  derivedBalance: number,
+  balance: number,
+): BalancePreview {
+  const amount = balance - derivedBalance;
+  if (!fitsInCents(amount)) throw adjustmentOutOfRange(amount);
+  return { accountId, date, derivedBalance, balance, difference: amount };
+}
+
+/** The HTTP answer to a domain error of the repository; anything else as it is. */
+function translate(error: unknown): unknown {
+  if (error instanceof AccountMissingError) return accountNotFound();
+  if (error instanceof AccountBusyError) return accountBusy();
+  if (error instanceof AccountNameTakenError) {
+    return new ConflictException(
+      'name: an account with this name already exists',
+      'ACCOUNT_NAME_TAKEN',
+    );
+  }
+  return error;
+}

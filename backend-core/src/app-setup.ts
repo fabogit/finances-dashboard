@@ -1,6 +1,8 @@
 import {
   ClassSerializerInterceptor,
   INestApplication,
+  StandardSchemaSerializerInterceptor,
+  StandardSchemaValidationPipe,
   ValidationPipe,
   VersioningType,
 } from '@nestjs/common';
@@ -12,6 +14,7 @@ import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import helmet from 'helmet';
 import { Env } from './common/env.schema.js';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter.js';
+import { RetryAfterInterceptor } from './common/resource-busy.js';
 
 export function configureApp(app: INestApplication): void {
   const configService = app.get<ConfigService<Env, true>>(ConfigService);
@@ -37,15 +40,30 @@ export function configureApp(app: INestApplication): void {
     optionsSuccessStatus: 204,
   });
 
+  // Two validation systems side by side (ADR-0010): a route that declares a
+  // Standard Schema (`@Body({ schema })`, `@Query({ schema })`, `@Param(name,
+  // { schema })`) is checked by StandardSchemaValidationPipe, which leaves
+  // other parameters alone; a parameter typed with a class-validator DTO is
+  // checked by ValidationPipe, which skips the plain types of `z.infer`. The
+  // class-validator pipe and interceptor go when #96 rebuilds the science
+  // client, the last user of those DTOs.
   app.useGlobalPipes(
     new ValidationPipe({
       whitelist: true,
       transform: true,
     }),
+    new StandardSchemaValidationPipe(),
   );
 
-  // Enable global serialization
-  app.useGlobalInterceptors(new ClassSerializerInterceptor(app.get(Reflector)));
+  // Responses: `@SerializeOptions({ schema })` drops the fields its schema
+  // does not list and answers 500 to a value that breaks it (a server bug).
+  // A 503 for a busy resource gets its `Retry-After` header (D-140).
+  const reflector = app.get(Reflector);
+  app.useGlobalInterceptors(
+    new ClassSerializerInterceptor(reflector),
+    new StandardSchemaSerializerInterceptor(reflector),
+    new RetryAfterInterceptor(),
+  );
 
   const httpAdapter = app.get(HttpAdapterHost);
   app.useGlobalFilters(new AllExceptionsFilter(httpAdapter));
@@ -77,7 +95,6 @@ export function setupSwagger(app: INestApplication): void {
       .setTitle('Finance Dashboard API')
       .setDescription('API for managing and analyzing personal expenses')
       .setVersion(version)
-      .addTag('Transactions')
       .build(),
   );
   SwaggerModule.setup(SWAGGER_PATH, app, document);

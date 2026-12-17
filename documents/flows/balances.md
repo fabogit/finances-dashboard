@@ -2,7 +2,7 @@
 
 How an account opens, how its balance and its history are computed, how it is reconciled with the bank, how the value of an investment changes, and how an account is closed. The balance is never stored: it is always the sum of the account's transactions. Models and fields are defined in the [data model](../domain/data-model.md).
 
-**Decisions:** D-07 (investments as off-budget accounts with value adjustments; EUR only), D-11 (balances derived from transactions, starting balance as a transaction, [ADR-0003](../adr/0003-derived-balances.md)), D-12 (starting balance and reconcile in the MVP), D-25 (transaction kinds, [ADR-0008](../adr/0008-transaction-kind.md)), D-30 (calendar dates; the user's time zone decides "today"), D-48 (every query scoped to the user), D-59 (amounts in cents), D-61 (account types), D-63, D-80 and D-81 (closing, deleting and reopening an account), D-64 (on-budget fixed at creation), D-65 (starting balance rules), D-66 (current balance stops at today), D-67 (reconciliation and revaluation as one operation), D-68 (no cleared state in the MVP), D-69 (no category on starting balances and adjustments; an adjustment can become a regular transaction), D-91 (rules that reference a deleted account), D-96 (off-budget transactions have no category and stay out of income and spending), D-106 (an account with a savings goal cannot be deleted), D-114 (no transfer counterpart before the starting balance), D-115 (only the classification changes on a closed account).
+**Decisions:** D-07 (investments as off-budget accounts with value adjustments; EUR only), D-11 (balances derived from transactions, starting balance as a transaction, [ADR-0003](../adr/0003-derived-balances.md)), D-12 (starting balance and reconcile in the MVP), D-25 (transaction kinds, [ADR-0008](../adr/0008-transaction-kind.md)), D-30 (calendar dates; the user's time zone decides "today"), D-48 (every query scoped to the user), D-59 (amounts in cents), D-61 (account types), D-63, D-80 and D-81 (closing, deleting and reopening an account), D-64 (on-budget fixed at creation), D-65 (starting balance rules), D-66 (current balance stops at today), D-67 (reconciliation and revaluation as one operation), D-68 (no cleared state in the MVP), D-69 (no category on starting balances and adjustments; an adjustment can become a regular transaction), D-91 (rules that reference a deleted account), D-96 (off-budget transactions have no category and stay out of income and spending), D-106 (an account with a savings goal cannot be deleted), D-114 (no transfer counterpart before the starting balance), D-115 (only the classification changes on a closed account), D-139 (the account lock), D-140 (error statuses).
 
 ## Behaviour
 
@@ -14,7 +14,7 @@ Whether the account is on-budget is chosen here and never changes: it decides ho
 
 Rules of the starting balance (D-65):
 
-- every account has exactly one, created with the account, also when it is 0: its date is the date the account opens;
+- every account has exactly one, created with the account, also when it is 0: its date is the date the account opens, which may be after today (the account then has a balance of 0 until that date);
 - its amount and its date can be edited; it is never deleted on its own, only with its account;
 - a transaction dated before it is rejected, because the starting balance already contains every movement before its date. In an import, such a row is flagged in the preview. To record earlier movements, the user first moves the starting balance back.
 - the same holds for the side of a transfer generated on this account: a transfer whose counterpart would be dated before this account's starting balance is rejected (D-114, [transfers flow](transfers.md#creating-a-transfer), TRF-11).
@@ -25,6 +25,8 @@ The balance of an account at a date `d` is the sum of `Transaction.amount` over 
 
 The current balance is the balance at today's date in the user's time zone (D-30). Transactions dated in the future do not count in it: they are shown apart, as upcoming, and count from their own date (D-66). The current balance therefore matches what the bank shows today.
 
+Before the date of its starting balance an account has no transactions, so its balance there is 0, at a date and in the history.
+
 Because nothing is stored, a back-dated import, an edit or a deletion changes the balance from its date onwards, and only from there. There are no deltas to apply, so two concurrent edits cannot apply one twice.
 
 ### Setting the balance at a date
@@ -32,7 +34,9 @@ Because nothing is stored, a back-dated import, an edit or a deletion changes th
 Reconciling an account with the bank and changing the value of an investment are one operation: the user sets the balance of an account at a date (D-67).
 
 1. **Preview.** The user enters the balance and the date, which defaults to today. The system compares it with the derived balance at that date and shows the difference. Nothing is written yet.
-2. **Confirm.** If they differ, the difference is recorded as an `ADJUSTMENT` on the account, dated on the date the user gave. If they match, nothing is written.
+2. **Confirm.** The difference is computed again, under the [account lock](#concurrent-writes), from the balance the user entered: a transaction changed since the preview is taken into account, and the balance at that date ends up as the user entered it. If they differ, the difference is recorded as an `ADJUSTMENT` on the account, dated on the date the user gave. If they match, nothing is written, so a confirmation sent twice writes one adjustment.
+
+The date may be after today: the adjustment then counts from that date, like any future-dated transaction (D-66). It may not be before the starting balance (D-65): the preview refuses it too, since it could not be confirmed. Neither can a difference past the largest amount of a transaction (D-59).
 
 The two uses:
 
@@ -42,6 +46,12 @@ The two uses:
 Adjustments move the balance and the Net Worth, never income or spending, and have no category (D-25, D-69). If the user finds out what an adjustment was, such as forgotten bank fees, they can convert it into a `REGULAR` transaction with a category; from then on it counts as spending (D-69). On an off-budget account the converted transaction has no category and stays out of income and spending, like every transaction of an off-budget account (D-96, [analytics](analytics.md#what-counts)).
 
 Transactions have no cleared or reconciled state in the MVP: reconciliation compares the derived balance at a date, and nothing is locked (D-68). A movement the user recorded by hand that the bank has not booked yet by the reconciliation date makes the difference wrong. The preview shows the difference before anything is written, so the user can fix that transaction's date first.
+
+### Concurrent writes
+
+A write that reads the balance of an account, or the dates of its transactions, before writing one first takes the **account lock**: it locks the account's row in its database transaction, so two such writes on one account run one after the other, and the second reads what the first wrote. Without it, two confirmations of the same balance would both read the same derived balance and both write the difference, and a starting balance moved later could pass a transaction written at the same time before its new date. Confirming a balance and editing the starting balance take it; so does every later flow that writes transactions on an account, such as transaction CRUD and the import (D-139). Only reads never wait for it: a descriptive change (a name, a type) does not take it but waits while it is held, since it writes the same row, and so does any write of a transaction on the account, whose foreign key reads the row.
+
+A write that changes several accounts, such as a transfer, takes the lock of every one of them at once, in one query and in order of id, so two writes that name the same accounts in different orders queue one behind the other instead of deadlocking. The wait is bounded: a write that cannot take the lock within three seconds, held by a write that is stuck or unusually slow, writes nothing and answers `503 ACCOUNT_BUSY` with a `Retry-After` header, and the same request can be sent again (D-139, D-140).
 
 ### Debt accounts
 
@@ -72,7 +82,7 @@ An account that a savings goal uses, archived or not, cannot be deleted, with or
 - Starting balances and adjustments move the balance and the Net Worth, never income or spending, and have no category (BAL-2, BAL-5, BAL-11).
 - Every account has exactly one starting balance, and no transaction is dated before it (BAL-5, BAL-6).
 - The current balance includes no transaction dated after today (BAL-10).
-- Setting the balance at a date that matches the derived balance writes nothing (BAL-4).
+- Setting the balance at a date that matches the derived balance writes nothing (BAL-4), and two confirmations of the same balance write one adjustment (BAL-7).
 - Closing an account never changes its past balances or the past Net Worth (BAL-9).
 - A closed account accepts no new transaction and no change that moves its balance until it is reopened; its category, payee and notes can change (BAL-9, BAL-14, BAL-16).
 - Only the user's own accounts and transactions are read or written (D-48).
@@ -89,6 +99,15 @@ An account that a savings goal uses, archived or not, cannot be deleted, with or
 - **A transfer, or the closing transfer, into an account that opens later** is rejected, because its counterpart would be dated before that account's starting balance (D-114, TRF-11).
 - **Editing the other side of a transfer to a closed account:** its notes can change, on both sides as always; its amount and its deletion are rejected (D-115, BAL-16).
 - **Several transactions on the same date** count in full on that date, whatever their `time`.
+- **A balance before the starting balance** is 0, at a date and as the first point of a history that starts earlier.
+- **A starting balance dated after today** opens the account all the same; its current balance is 0 until that date.
+- **Moving the starting balance** to the date of an existing transaction is accepted: only a transaction *before* it is forbidden (D-65).
+- **Setting the balance at a date before the starting balance** is refused, in the preview as in the confirmation (D-65). Setting it at a future date is accepted.
+- **On a closed account** the balances can be read and a balance previewed, and the name, the type and the institution can change, since none of them moves the balance; editing the starting balance and confirming a balance are refused (D-115).
+- **Two confirmations of the same balance at the same time** write one adjustment: the second waits for the account lock and finds no difference (BAL-7).
+- **An account busy with another write** for longer than the lock timeout: the write that waits for it gives up, writes nothing and answers `503 ACCOUNT_BUSY` with `Retry-After`; sending the same request again is safe (D-139).
+- **Two writes on the same accounts in different orders**, such as two transfers between the same two accounts in opposite directions, run one after the other and never deadlock (D-139).
+- **Names:** an account's name and its institution are at most 100 characters, after trimming.
 
 ## Divergences from Actual Budget
 
@@ -99,6 +118,24 @@ An account that a savings goal uses, archived or not, cannot be deleted, with or
 5. **The current balance stops at today.** Actual Budget includes future-dated transactions in the account balance; here they are shown apart, so the balance matches the bank's (D-66).
 6. **No transaction before the starting balance.** Actual Budget accepts them; here they are rejected, because the starting balance already contains them (D-65), and so is a transfer whose counterpart would fall there (D-114).
 7. **A closed account is protected.** Actual Budget only hides the import and bank sync of a closed account and leaves it out of the account pickers; its transactions can still be added, edited and deleted. Here it accepts no new transaction and no change that moves its balance, only a new category, payee or notes (D-63, D-115).
+
+## API
+
+The routes of the core, under `/api/v1`; Swagger (`/docs`) has every schema. Amounts and balances are in cents, dates are `YYYY-MM-DD`. Errors use the format of the exception filter, with the code in `error`; a failed validation is a `400` whose message starts with the field.
+
+| Route | What | Errors |
+| --- | --- | --- |
+| `POST /accounts` | Opens an account with its starting balance; answers the account | `409 ACCOUNT_NAME_TAKEN` |
+| `GET /accounts` | Every account of the user, closed ones included, by name, each with its current balance | — |
+| `GET /accounts/:id` | One account with its current balance | `404 ACCOUNT_NOT_FOUND` |
+| `PATCH /accounts/:id` | Name, type, institution (`null` clears it); `isOnBudget` is refused with a `400` (D-64) | `404`, `409 ACCOUNT_NAME_TAKEN` |
+| `PATCH /accounts/:id/starting-balance` | Amount and date of the starting balance | `404`, `409 ACCOUNT_CLOSED`, `422 STARTING_BALANCE_AFTER_TRANSACTION`, `503 ACCOUNT_BUSY` |
+| `GET /accounts/:id/balance?date=` | The balance at a date, today by default | `404` |
+| `GET /accounts/:id/balance-history?from=&to=` | The balance at `from`, then at each later date with transactions up to `to`; from the starting balance (or today, if it is later) to today by default | `400` when `to`, today by default, is before `from`; `404` |
+| `POST /accounts/:id/balance-adjustments/preview` | `{ balance, date? }`: the difference from the derived balance; writes nothing | `404`, `422 DATE_BEFORE_STARTING_BALANCE`, `422 ADJUSTMENT_OUT_OF_RANGE` |
+| `POST /accounts/:id/balance-adjustments` | `{ balance, date? }`: writes the difference as an `ADJUSTMENT`; `adjustment` is `null` when there is none | `404`, `409 ACCOUNT_CLOSED`, `422 DATE_BEFORE_STARTING_BALANCE`, `422 ADJUSTMENT_OUT_OF_RANGE`, `503 ACCOUNT_BUSY` |
+
+An account of another user answers `404 ACCOUNT_NOT_FOUND` on every route, as one that does not exist (D-48). A `503 ACCOUNT_BUSY` carries `Retry-After`, in seconds; nothing was written, and the same request can be sent again. The statuses follow the convention of [architecture § Backend core modules](../architecture/overview.md#backend-core-modules) (D-140).
 
 ## Examples
 

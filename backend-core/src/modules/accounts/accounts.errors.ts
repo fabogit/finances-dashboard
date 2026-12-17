@@ -1,0 +1,105 @@
+import {
+  ConflictException,
+  NotFoundException,
+  UnprocessableEntityException,
+} from '@nestjs/common';
+import { ResourceBusyException } from '../../common/resource-busy.js';
+
+/**
+ * Errors of the accounts module. The repository throws domain errors, which
+ * know nothing of HTTP; the service turns them, and its own rule violations,
+ * into HTTP exceptions whose `error` is a stable code the client can test
+ * (`ACCOUNT_NOT_FOUND`), passed through by the global exception filter.
+ */
+
+/** Another account of the user has the same name key (D-79, D-110). */
+export class AccountNameTakenError extends Error {
+  constructor() {
+    super('An account with this name already exists');
+    this.name = 'AccountNameTakenError';
+  }
+}
+
+/** The repository found no account of the user with the id. */
+export class AccountMissingError extends Error {
+  constructor() {
+    super('Account not found');
+    this.name = 'AccountMissingError';
+  }
+}
+
+/**
+ * The account lock could not be taken in time: another write held it past
+ * ROW_LOCK_TIMEOUT_MS, or the transaction could not start or finish (D-139).
+ */
+export class AccountBusyError extends Error {
+  constructor() {
+    super('The account is busy with another write');
+    this.name = 'AccountBusyError';
+  }
+}
+
+/**
+ * The account does not exist, or belongs to another user: the same answer
+ * for both, so it tells nothing about other users' rows (D-48, D-130).
+ */
+export function accountNotFound(): NotFoundException {
+  return new NotFoundException('Account not found', 'ACCOUNT_NOT_FOUND');
+}
+
+/**
+ * The account is closed: nothing that moves its balance is accepted until it
+ * is reopened (D-115).
+ */
+export function accountClosed(): ConflictException {
+  return new ConflictException(
+    'The account is closed: reopen it first (D-115)',
+    'ACCOUNT_CLOSED',
+  );
+}
+
+/**
+ * The new date of the starting balance falls after a transaction of the
+ * account, which would then be dated before it (D-65).
+ */
+export function startingBalanceAfterTransaction(
+  transactionDate: string,
+  date: string,
+): UnprocessableEntityException {
+  return new UnprocessableEntityException(
+    `date: the account has a transaction dated ${transactionDate}, before ${date}; no transaction may be dated before the starting balance (D-65)`,
+    'STARTING_BALANCE_AFTER_TRANSACTION',
+  );
+}
+
+/** The date falls before the starting balance: no transaction may be dated there (D-65). */
+export function dateBeforeStartingBalance(
+  date: string,
+  start: string,
+): UnprocessableEntityException {
+  return new UnprocessableEntityException(
+    `date: ${date} is before the starting balance of ${start} (D-65)`,
+    'DATE_BEFORE_STARTING_BALANCE',
+  );
+}
+
+/** The difference does not fit in the amount of a transaction (D-59). */
+export function adjustmentOutOfRange(
+  difference: number,
+): UnprocessableEntityException {
+  return new UnprocessableEntityException(
+    `balance: the difference of ${difference} cents does not fit in the amount of a transaction (D-59)`,
+    'ADJUSTMENT_OUT_OF_RANGE',
+  );
+}
+
+/**
+ * Another write holds the account lock: nothing was written, and the same
+ * request can be sent again (D-139, D-140).
+ */
+export function accountBusy(): ResourceBusyException {
+  return new ResourceBusyException(
+    'The account is busy with another write: retry (D-139)',
+    'ACCOUNT_BUSY',
+  );
+}

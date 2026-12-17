@@ -1,0 +1,202 @@
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  Patch,
+  Post,
+  Query,
+  SerializeOptions,
+} from '@nestjs/common';
+import { ApiResponse, ApiTags } from '@nestjs/swagger';
+import { ApiAccountErrors } from './api-account-errors.decorator.js';
+import { AccountsService } from './accounts.service.js';
+import { accountIdSchema } from './dto/account-fields.js';
+import {
+  accountResponseSchema,
+  balanceAdjustmentResultSchema,
+  balanceHistorySchema,
+  balancePreviewSchema,
+  balanceResponseSchema,
+} from './dto/account-response.dto.js';
+import type {
+  AccountResponse,
+  BalanceAdjustmentResult,
+  BalanceHistory,
+  BalancePreview,
+  BalanceResponse,
+} from './dto/account-response.dto.js';
+import { balanceHistoryQuerySchema } from './dto/balance-history-query.dto.js';
+import type { BalanceHistoryQueryDto } from './dto/balance-history-query.dto.js';
+import { setBalanceSchema } from './dto/set-balance.dto.js';
+import type { SetBalanceDto } from './dto/set-balance.dto.js';
+import { balanceQuerySchema } from './dto/balance-query.dto.js';
+import type { BalanceQueryDto } from './dto/balance-query.dto.js';
+import { createAccountSchema } from './dto/create-account.dto.js';
+import type { CreateAccountDto } from './dto/create-account.dto.js';
+import { updateAccountSchema } from './dto/update-account.dto.js';
+import { updateStartingBalanceSchema } from './dto/update-starting-balance.dto.js';
+import type { UpdateStartingBalanceDto } from './dto/update-starting-balance.dto.js';
+import type { UpdateAccountDto } from './dto/update-account.dto.js';
+
+/** The accounts of the user and their balances (balances.md). */
+@ApiTags('Accounts')
+@Controller('accounts')
+export class AccountsController {
+  constructor(private readonly accounts: AccountsService) {}
+
+  @Post()
+  @SerializeOptions({ schema: accountResponseSchema })
+  @ApiResponse({
+    status: HttpStatus.CREATED,
+    description: 'The account, opened with its starting balance',
+    standardSchema: accountResponseSchema,
+  })
+  @ApiAccountErrors('ACCOUNT_NAME_TAKEN')
+  open(
+    @Body({ schema: createAccountSchema }) dto: CreateAccountDto,
+  ): Promise<AccountResponse> {
+    return this.accounts.open(dto);
+  }
+
+  @Get()
+  @SerializeOptions({ schema: accountResponseSchema })
+  @ApiResponse({
+    status: HttpStatus.OK,
+    description:
+      'Every account of the user, closed ones included, by name ignoring case',
+    standardSchema: accountResponseSchema,
+    isArray: true,
+  })
+  list(): Promise<AccountResponse[]> {
+    return this.accounts.list();
+  }
+
+  @Get(':id')
+  @SerializeOptions({ schema: accountResponseSchema })
+  @ApiResponse({
+    status: HttpStatus.OK,
+    description: 'The account with its current balance',
+    standardSchema: accountResponseSchema,
+  })
+  @ApiAccountErrors('ACCOUNT_NOT_FOUND')
+  get(
+    @Param('id', { schema: accountIdSchema }) id: string,
+  ): Promise<AccountResponse> {
+    return this.accounts.get(id);
+  }
+
+  @Patch(':id')
+  @SerializeOptions({ schema: accountResponseSchema })
+  @ApiResponse({
+    status: HttpStatus.OK,
+    description:
+      'The account with its new name, type or institution; isOnBudget is refused (D-64)',
+    standardSchema: accountResponseSchema,
+  })
+  @ApiAccountErrors('ACCOUNT_NOT_FOUND', 'ACCOUNT_NAME_TAKEN')
+  update(
+    @Param('id', { schema: accountIdSchema }) id: string,
+    @Body({ schema: updateAccountSchema }) dto: UpdateAccountDto,
+  ): Promise<AccountResponse> {
+    return this.accounts.update(id, dto);
+  }
+
+  @Patch(':id/starting-balance')
+  @SerializeOptions({ schema: accountResponseSchema })
+  @ApiResponse({
+    status: HttpStatus.OK,
+    description: 'The account with its new starting balance (D-65)',
+    standardSchema: accountResponseSchema,
+  })
+  @ApiAccountErrors(
+    'ACCOUNT_NOT_FOUND',
+    'ACCOUNT_CLOSED',
+    'STARTING_BALANCE_AFTER_TRANSACTION',
+    'ACCOUNT_BUSY',
+  )
+  updateStartingBalance(
+    @Param('id', { schema: accountIdSchema }) id: string,
+    @Body({ schema: updateStartingBalanceSchema })
+    dto: UpdateStartingBalanceDto,
+  ): Promise<AccountResponse> {
+    return this.accounts.updateStartingBalance(id, dto);
+  }
+
+  @Get(':id/balance')
+  @SerializeOptions({ schema: balanceResponseSchema })
+  @ApiResponse({
+    status: HttpStatus.OK,
+    description: 'The balance at the date, today when none is given',
+    standardSchema: balanceResponseSchema,
+  })
+  @ApiAccountErrors('ACCOUNT_NOT_FOUND')
+  balance(
+    @Param('id', { schema: accountIdSchema }) id: string,
+    @Query({ schema: balanceQuerySchema }) query: BalanceQueryDto,
+  ): Promise<BalanceResponse> {
+    return this.accounts.balance(id, query.date);
+  }
+
+  @Get(':id/balance-history')
+  @SerializeOptions({ schema: balanceHistorySchema })
+  @ApiResponse({
+    status: HttpStatus.OK,
+    description:
+      'The balance at `from`, then at each later date up to `to` on which the account has transactions',
+    standardSchema: balanceHistorySchema,
+  })
+  @ApiAccountErrors('ACCOUNT_NOT_FOUND')
+  history(
+    @Param('id', { schema: accountIdSchema }) id: string,
+    @Query({ schema: balanceHistoryQuerySchema }) query: BalanceHistoryQueryDto,
+  ): Promise<BalanceHistory> {
+    return this.accounts.history(id, query);
+  }
+
+  @Post(':id/balance-adjustments/preview')
+  @HttpCode(HttpStatus.OK)
+  @SerializeOptions({ schema: balancePreviewSchema })
+  @ApiResponse({
+    status: HttpStatus.OK,
+    description:
+      'The difference from the derived balance at the date; nothing is written (D-67)',
+    standardSchema: balancePreviewSchema,
+  })
+  @ApiAccountErrors(
+    'ACCOUNT_NOT_FOUND',
+    'DATE_BEFORE_STARTING_BALANCE',
+    'ADJUSTMENT_OUT_OF_RANGE',
+  )
+  previewBalance(
+    @Param('id', { schema: accountIdSchema }) id: string,
+    @Body({ schema: setBalanceSchema }) dto: SetBalanceDto,
+  ): Promise<BalancePreview> {
+    return this.accounts.previewBalance(id, dto);
+  }
+
+  @Post(':id/balance-adjustments')
+  @HttpCode(HttpStatus.OK)
+  @SerializeOptions({ schema: balanceAdjustmentResultSchema })
+  @ApiResponse({
+    status: HttpStatus.OK,
+    description:
+      'The difference, computed again under the account lock, written as an ADJUSTMENT dated on the date; adjustment is null when there was none (D-67, BAL-4)',
+    standardSchema: balanceAdjustmentResultSchema,
+  })
+  @ApiAccountErrors(
+    'ACCOUNT_NOT_FOUND',
+    'ACCOUNT_CLOSED',
+    'DATE_BEFORE_STARTING_BALANCE',
+    'ADJUSTMENT_OUT_OF_RANGE',
+    'ACCOUNT_BUSY',
+  )
+  setBalance(
+    @Param('id', { schema: accountIdSchema }) id: string,
+    @Body({ schema: setBalanceSchema }) dto: SetBalanceDto,
+  ): Promise<BalanceAdjustmentResult> {
+    return this.accounts.setBalance(id, dto);
+  }
+}

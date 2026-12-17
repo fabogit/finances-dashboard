@@ -4,7 +4,7 @@ description: Per-user data isolation (userId, request context, Prisma extension,
 
 # Multi-tenancy and data isolation
 
-Every row belongs to a user, and no request may read or change another user's data. The decisions: [ADR-0001](../../documents/adr/0001-userid-on-all-models.md) (`userId` on every model), D-18 (applied in Schema v2), D-48 (isolation enforced before authentication), D-111 (composite references), D-128 (no user, no query), D-129 (system actions), D-130 (isolation tests and nested writes), D-135 (the fixed user), D-136 (`User`), D-137 (error answers). Overview: [architecture § Multi-tenancy](../../documents/architecture/overview.md#multi-tenancy).
+Every row belongs to a user, and no request may read or change another user's data. The decisions: [ADR-0001](../../documents/adr/0001-userid-on-all-models.md) (`userId` on every model), D-18 (applied in Schema v2), D-48 (isolation enforced before authentication), D-111 (composite references), D-128 (no user, no query), D-129 (system actions), D-130 (isolation tests and nested writes), D-135 (the fixed user), D-136 (`User`), D-137 (error answers), D-139 (the account lock). Overview: [architecture § Multi-tenancy](../../documents/architecture/overview.md#multi-tenancy).
 
 ## How it works
 
@@ -56,6 +56,21 @@ const userId = this.cls.get('userId');
 const rows = await this.prisma.$queryRaw<Row[]>`
   SELECT "id", "name" FROM "Account" WHERE "userId" = ${userId}::uuid
 `;
+```
+
+   **The account lock** (D-139) is such a raw query: a write that reads the balance of an account, or the dates of its transactions, before writing one locks the account row first, inside its database transaction, and filters it on the user like any raw query. Every flow that writes transactions on an account takes it (`AccountsRepository.withLockedAccount`, or `withLockedAccounts` for several accounts, all in one query in order of id, [architecture § Backend core modules](../../documents/architecture/overview.md#backend-core-modules)). Another user's account is then neither found nor waited for, and answers like one that does not exist; with several, one missing makes the write fail:
+
+```typescript
+await this.prisma.$transaction(async (tx) => {
+  await tx.$queryRaw(setLockTimeout()); // a bounded wait: 503 past it
+  const rows = await tx.$queryRaw<{ id: string; closedAt: Date | null }[]>`
+    SELECT "id", "closedAt" FROM "Account"
+    WHERE "id" = ANY(${accountIds}::uuid[]) AND "userId" = ${userId}::uuid
+    ORDER BY "id"
+    FOR UPDATE`;
+  if (rows.length !== accountIds.length) throw new AccountMissingError();
+  // read the balances, check the rules, write: through tx, under the lock
+}, ROW_LOCK_TRANSACTION_OPTIONS);
 ```
 
 8. **References carry the owner (D-111).** The extension scopes rows, not the ids a write carries: without more, user A could save a transaction with user B's `categoryId`, and B could then no longer delete that category. Every foreign key between models is therefore composite, `(userId, xId) → X(userId, id)`, with `@@unique([userId, id])` on the referenced model ([data model § Conventions](../../documents/domain/data-model.md#conventions)). The database rejects a reference to another user's row from any path: the Prisma Client, raw SQL, the seed, bulk endpoints.

@@ -34,7 +34,7 @@ How to run it: [development/setup.md](../development/setup.md).
 
 Business logic lives in `backend-core/src/modules/`, one NestJS module per area, with the repository pattern (controllers → services → repositories → Prisma). Cross-cutting pieces (decorators, filters, environment validation) live in `src/common/`.
 
-- **Today:** only `science` (HTTP proxy to Python). The v1 domain modules (`transactions`, `assets`, `categories`, `goals`, `analytics`) and the v1 seed were retired before Schema v2 instead of being adapted to it (#148, D-125, refines D-37); v1 stays readable at the tag [`v1.0.0`](https://github.com/fabogit/finances-dashboard/tree/v1.0.0). Until steps 3 to 8 rebuild them the core serves no domain route; the end-to-end tests cover the cross-cutting behaviour on routes registered only in the test application ([testing § End-to-end tests](../development/testing.md#end-to-end-tests)).
+- **Today:** `science` (HTTP proxy to Python) and `accounts`, the first domain module of v2 (#91, [balances flow](../flows/balances.md#api)). The v1 domain modules (`transactions`, `assets`, `categories`, `goals`, `analytics`) and the v1 seed were retired before Schema v2 instead of being adapted to it (#148, D-125, refines D-37); v1 stays readable at the tag [`v1.0.0`](https://github.com/fabogit/finances-dashboard/tree/v1.0.0). Steps 3 to 8 rebuild them on the pattern below.
 - **v2 adds:** payees, rules, import templates and the import preview, transfers, monthly budgets, and the `ScienceClient` interface. The MVP scope by area is in [product/vision.md](../product/vision.md#mvp-scope); the order of the work is in [product/roadmap.md](../product/roadmap.md).
 
 ## Consistency and precision
@@ -43,6 +43,41 @@ Business logic lives in `backend-core/src/modules/`, one NestJS module per area,
 - **Derived balances.** In v2 no balance is stored or updated by deltas: balances, history and goal progress are computed from transactions ([ADR-0003](../adr/0003-derived-balances.md)). v1 still keeps `Asset.balance` and `AssetHistory` updated by deltas.
 - **Money in cents.** Every amount is an integer number of cents (`Int`), as in Actual Budget: in the database, the core, the API and the computation service; the client turns it into euros for display, in one place (D-59, [ADR-0009](../adr/0009-money-in-integer-cents.md), [data model § Conventions](../domain/data-model.md#conventions)). Integer sums are exact; aggregations happen in the database. Responses let out only the fields of their schema ([below](#validation-and-dtos)). **v1 difference** (code retired in #148, readable at `v1.0.0`): money was `Prisma.Decimal`, parsed by `@ParseDecimal()` and serialised by `@SerializeDecimal()`, and distribution and monthly trends loaded every row and summed with `toNumber()` in memory (rebuilt by #95).
 - **Dates.** Transactions carry a calendar date (`DATE`) and an optional local time; months and days are computed on the calendar date, never converted between time zones. The user's time zone (default Europe/Rome) only decides "today" and the date of transactions created by the app (D-30). **v1 difference:** `date` is a `DateTime`; trends group by UTC month and the budget by the server's local month.
+
+### The pattern of a domain module
+
+`accounts` sets it; the modules after it follow it (#91):
+
+```
+src/modules/accounts/
+  accounts.module.ts
+  accounts.controller.ts        routes, schemas, Swagger; no decision
+  accounts.service.ts           the rules of the flow, database transactions, HTTP errors
+  accounts.repository.ts        the scoped Prisma client and the raw SQL; no rule, no HTTP error
+  account.mapper.ts             row → response (a DATE becomes YYYY-MM-DD)
+  accounts.errors.ts            domain errors of the repository, HTTP exceptions with their code
+  api-account-errors.decorator.ts  the error codes in Swagger, by route
+  dto/                          one Zod schema per file (Validation and DTOs below)
+```
+
+- **Layers.** The repository is the only class that talks to Prisma, and raw SQL lives only there, filtered on the user it reads from the request context ([Multi-tenancy](#multi-tenancy)). It throws domain errors (`AccountNameTakenError`), never HTTP ones; the service turns them, and its own rule violations, into HTTP exceptions. The controller decides nothing.
+- **Responses** are built by a mapper, field by field: a `DATE` column becomes `YYYY-MM-DD` there, since a Zod transform in a response schema cannot be documented by Swagger.
+- **Calendar dates** stay `YYYY-MM-DD` strings in the code (they compare in calendar order) and become a `Date` only at the database, through `src/common/calendar-date.ts`. "Today" is `todayInTimeZone(user.timeZone, clock.now())`, with `Clock` from `src/common/clock.ts`, which a test fixes with `overrideProvider(Clock)` (D-30).
+- **A unique conflict** the user can cause (a name already taken) is caught by the repository, read with `uniqueFieldsOf` from `src/common/prisma-errors.ts` (the reader the exception filter uses), and answered `409` with a code of the module; the generic `DB_CONFLICT` of the filter names internal columns.
+- **The account lock** (D-139). A write that reads the balance of an account, or the dates of its transactions, before writing one runs in a database transaction that first locks the account row, `SELECT … FROM "Account" WHERE "id" = … AND "userId" = … FOR UPDATE` (`AccountsRepository.withLockedAccount`). Confirming a balance and editing the starting balance take it, and so must every flow that writes transactions on an account: transaction CRUD and transfers (#74), the import (#93), closing an account (#134). Without it, two such writes read the same state and both write ([balances § Concurrent writes](../flows/balances.md#concurrent-writes)). A write on several accounts, such as a transfer, takes them all with `withLockedAccounts(ids, work)`: one query, `WHERE "id" = ANY(…) AND "userId" = … ORDER BY "id" FOR UPDATE`, so two writes on the same accounts in different orders cannot deadlock; `404` if any is missing. Its tests are deterministic: the test holds the lock with `holdRowLock`, sees the requests wait with `lockWaiters` (`test/support/locks.ts`, from `pg_stat_activity`), then releases it (`test/accounts-concurrency.e2e-spec.ts`).
+- **A bounded lock wait** (D-139, D-140), the pattern of every row lock: the category lock of #92 (`CATEGORY_BUSY`) follows it. From `src/common/row-lock.ts`, the transaction runs with `ROW_LOCK_TRANSACTION_OPTIONS` (explicit `maxWait` and `timeout`) and first runs `setLockTimeout()`, `SET LOCAL lock_timeout` to `ROW_LOCK_TIMEOUT_MS`, before the `FOR UPDATE`: without it, a write waits for the lock as long as the holder keeps it, since the timeout of Prisma's transaction does not interrupt a query that waits. The repository turns what `isRowLockBusy` recognises (`55P03`, or `P2028` for a transaction that could not start or finish in time) into an error of its domain (`AccountBusyError`); the service answers a `ResourceBusyException` (`src/common/resource-busy.ts`, a `503`) with the code of the module (`ACCOUNT_BUSY`), and the global `RetryAfterInterceptor` adds `Retry-After` (`BUSY_RETRY_AFTER_SECONDS`). Its test holds the lock past the limit and gets the `503` while still holding it.
+
+**Error statuses** (D-140). The `error` field carries a stable code of the module (`ACCOUNT_NOT_FOUND`), passed by the second argument of Nest's exceptions (`new NotFoundException('Account not found', 'ACCOUNT_NOT_FOUND')`) and through the exception filter unchanged:
+
+| Status | When |
+| --- | --- |
+| `400` | The request has the wrong shape: a failed validation, the message prefixed by the field. Also a field that may never be written, such as `isOnBudget` (D-64). |
+| `404` | The resource of the path does not exist, or belongs to another user: the same answer (D-48). |
+| `409` | The state of the resource of the path, or a uniqueness, refuses the request whatever its values: a closed account, a name already taken. |
+| `422` | A value of the body does not fit the data it relates to: a date before the starting balance or after a transaction (D-65), a difference past an amount, a reference in the body that does not exist. The message names the field. |
+| `503` | The resource is busy, retry: another write held its lock past the lock timeout, and nothing was written. With `Retry-After`, in seconds; the same request can be sent again (`ACCOUNT_BUSY`). |
+
+A uniqueness is always a `409`, as for the database's own `DB_CONFLICT`. Otherwise the test between the two: if another value of the same field could succeed, it is a `422`; if no value could while the resource stays as it is, a `409`. A transaction dated before the starting balance (BAL-6) is therefore a `422`, a transaction on a closed account (BAL-9) a `409`.
 
 ## Validation and DTOs
 
@@ -72,8 +107,10 @@ create(@Body({ schema: createImportTemplateSchema }) dto: CreateImportTemplateDt
 
 - **Where:** one file per schema in the module's `dto/` folder, exporting the schema and its type (`createXSchema`, `CreateXDto`). Other schemas derive from it with `.partial()`, `.pick()`, `.omit()` and `.extend()`.
 - **Swagger:** `.meta({ id })` names the component; `.meta({ description, example })` documents a field. A response is documented with `@ApiResponse({ standardSchema })`, with `isArray: true` for a list.
-- **Amounts:** `z.int()` within the bounds of `Int`, through a shared cents schema in `src/common/`; never a decimal, never a string (D-59).
-- **Integers in a query string:** through a shared strict parser in `src/common/`: digits with an optional sign, then the range. `z.coerce.number()` is not used for them: it reads an empty value as `0` and `12.00` as twelve. A client that wants no filter leaves the parameter out.
+- **Amounts:** `centsSchema` from `src/common/money.schema.ts`, `z.int()` within the bounds of `Int`; never a decimal, never a string (D-59). A sum, such as a balance, is `balanceSchema`, which may pass the bounds of `Int`; `sumToCents` reads the `bigint` of a raw `SUM`.
+- **Dates:** `calendarDateSchema` from `src/common/calendar-date.ts`, `YYYY-MM-DD` with days the calendar has (D-30).
+- **Query schemas** have no `.meta({ id })`: a named schema becomes a reference, which `@nestjs/swagger` does not expand into query parameters.
+- **Integers in a query string:** through a shared strict parser in `src/common/`, to be written by the first module that takes one: digits with an optional sign, then the range. `z.coerce.number()` is not used for them: it reads an empty value as `0` and `12.00` as twelve. A client that wants no filter leaves the parameter out.
 - **Optional and `null`:** a field that may be left out is `.optional()`. `.nullable()` or `.nullish()` only where `null` has a meaning, such as clearing a value in an update; the API contract of each step says where.
 - **Defaults:** a request body schema has no `.default()`. The default is the Prisma `@default` written in the [data model](../domain/data-model.md), and `.meta({ default })` documents it. `.partial()` keeps defaults, so a default in a create schema would overwrite the stored value in every update that leaves the field out. Every module tests that its update schema parses `{}` to `{}`. A service that needs a default before the insert reads it from a named constant. Query schemas (page, limit) may have defaults.
 - **Unknown fields:** `z.object()`, which drops them.
@@ -81,7 +118,7 @@ create(@Body({ schema: createImportTemplateSchema }) dto: CreateImportTemplateDt
 - **Errors:** a failed validation is a `400` through the global exception filter, each message prefixed by the path of its field (`limitValue: Too big: expected number to be <=2147483647`).
 - **Environment:** one Zod schema, `src/common/env.schema.ts`, passed to `ConfigModule.forRoot({ validationSchema })`, with `z.coerce` for numbers; the code reads it through `ConfigService<Env, true>` and `get(key, { infer: true })`, so the defaults are written only in the schema (and, for the science client, in `science.constants.ts`). **An empty variable (`PORT=`) counts as unset** (D-124): it takes its default, or is reported as missing when it has none (`DATABASE_URL=`); the NestJS documentation leaves empty values unspecified, and `z.coerce.number()` alone would read `PORT=` as `0`. The rule is one `z.preprocess` over the whole object, so a variable added later follows it. A value of only spaces is not empty: a number made only of spaces is rejected, a text variable keeps it as it is. At startup an invalid environment stops the core with one line per variable, `PATH: message` (`PORT: Too small: expected number to be >=1`).
 
-`StandardSchemaValidationPipe` and `StandardSchemaSerializerInterceptor` are registered globally in `app-setup.ts` next to the class-validator ones, and act only where a schema is declared. **v1 difference:** the v1 DTOs, `@Serialize()` and `@ParseDecimal()` went with the v1 modules (#148). What is left of the old system is the science client's DTOs (class-validator and class-transformer decorators, `@SerializeDecimal()`) and the global `ValidationPipe` and `ClassSerializerInterceptor`, which no route exercises today. ADR-0010 has them go with the last v1 module; they stay until #96 rebuilds the science client, and go then.
+`StandardSchemaValidationPipe` and `StandardSchemaSerializerInterceptor` are registered globally in `app-setup.ts` next to the class-validator ones (since #91; before, a route's schema was never checked), and act only where a schema is declared; `test/validation.e2e-spec.ts` checks both systems side by side. **v1 difference:** the v1 DTOs, `@Serialize()` and `@ParseDecimal()` went with the v1 modules (#148). What is left of the old system is the science client's DTOs (class-validator and class-transformer decorators, `@SerializeDecimal()`) and the global `ValidationPipe` and `ClassSerializerInterceptor`, which no route exercises today. ADR-0010 has them go with the last v1 module; they stay until #96 rebuilds the science client, and go then.
 
 ## Multi-tenancy
 
