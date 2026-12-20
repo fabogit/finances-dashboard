@@ -1,6 +1,10 @@
 import { Logger } from '@nestjs/common';
 import request from 'supertest';
 import {
+  BUSY_RETRY_AFTER_SECONDS,
+  ROW_LOCK_TIMEOUT_MS,
+} from '../src/common/row-lock.js';
+import {
   createLedgerApp,
   LedgerApp,
   resetWithFixedUser,
@@ -254,4 +258,159 @@ describe('Account lifecycle under concurrent writes (E2E)', () => {
       ).toBe(1);
     });
   });
+
+  describe('no deadlock (D-139)', () => {
+    it('two crosswise closures queue on the same lock: the second finds its destination closed', async () => {
+      const a = await openAccount(ledger, { name: 'A', amount: 10000 });
+      const b = await openAccount(ledger, { name: 'B', amount: 20000 });
+      const closeInto = (id: string, into: string) =>
+        send(
+          request(ledger.server)
+            .post(`${ACCOUNTS}/${id}/close`)
+            .send({ transferAccountId: into }),
+        );
+
+      let first: Promise<request.Response> | undefined;
+      let second: Promise<request.Response> | undefined;
+      // Both lock A and B in order of id: both wait on the lower one.
+      await holdRowLock(ledger.db, 'Account', [a, b].sort()[0], async () => {
+        first = closeInto(a, b);
+        expect(await lockWaiters(ledger.db, 1)).toBe(1);
+        second = closeInto(b, a);
+        expect(await lockWaiters(ledger.db, 2)).toBe(2);
+      });
+
+      expect((await settled(first)).status).toBe(200);
+      const refused = await settled(second);
+      expect(refused.status).toBe(409);
+      expect(refused.body).toMatchObject({ error: 'ACCOUNT_CLOSED' });
+      expect((refused.body as ErrorBody).message).toContain('"A"');
+      expect(await balanceAt(ledger, b, '2026-11-01')).toBe(30000);
+    });
+
+    it('a forced deletion and a transfer that share an account both complete', async () => {
+      const a = await openAccount(ledger, { name: 'A' });
+      const b = await openAccount(ledger, { name: 'B', amount: 50000 });
+      const c = await openAccount(ledger, { name: 'C' });
+      await request(ledger.server)
+        .post(TRANSFERS)
+        .send({
+          fromAccountId: b,
+          toAccountId: a,
+          amount: 10000,
+          date: '2026-06-01',
+        })
+        .expect(201);
+
+      let force: Promise<request.Response> | undefined;
+      let transfer: Promise<request.Response> | undefined;
+      // The deletion locks A and B, the transfer B and C: both wait on B.
+      await holdRowLock(ledger.db, 'Account', b, async () => {
+        force = send(
+          request(ledger.server).post(`${ACCOUNTS}/${a}/forced-deletion`),
+        );
+        expect(await lockWaiters(ledger.db, 1)).toBe(1);
+        transfer = send(
+          request(ledger.server).post(TRANSFERS).send({
+            fromAccountId: b,
+            toAccountId: c,
+            amount: 5000,
+            date: '2026-10-20',
+          }),
+        );
+        expect(await lockWaiters(ledger.db, 2)).toBe(2);
+      });
+
+      expect((await settled(force)).status).toBe(200);
+      expect((await settled(transfer)).status).toBe(201);
+      expect(await balanceAt(ledger, b, '2026-11-01')).toBe(35000);
+    });
+  });
+
+  it.each<[string, () => Promise<{ id: string; write: () => request.Test }>]>([
+    [
+      'POST /accounts/:id/close',
+      async () => {
+        const id = await openAccount(ledger, { name: 'Old', amount: 30000 });
+        const into = await openAccount(ledger, { name: 'Checking' });
+        return {
+          id,
+          write: () =>
+            request(ledger.server)
+              .post(`${ACCOUNTS}/${id}/close`)
+              .send({ transferAccountId: into }),
+        };
+      },
+    ],
+    [
+      'POST /accounts/:id/reopen',
+      async () => {
+        const id = await openAccount(ledger, { name: 'Old' });
+        await request(ledger.server)
+          .post(`${ACCOUNTS}/${id}/close`)
+          .send({})
+          .expect(200);
+        return {
+          id,
+          write: () => request(ledger.server).post(`${ACCOUNTS}/${id}/reopen`),
+        };
+      },
+    ],
+    [
+      'DELETE /accounts/:id',
+      async () => {
+        const id = await openAccount(ledger, { name: 'Spare' });
+        return {
+          id,
+          write: () => request(ledger.server).delete(`${ACCOUNTS}/${id}`),
+        };
+      },
+    ],
+    [
+      'POST /accounts/:id/forced-deletion',
+      async () => {
+        const id = await openAccount(ledger, { name: 'Old card' });
+        await request(ledger.server)
+          .post(TRANSACTIONS)
+          .send({ accountId: id, date: '2026-06-01', amount: -2500 })
+          .expect(201);
+        return {
+          id,
+          write: () =>
+            request(ledger.server).post(`${ACCOUNTS}/${id}/forced-deletion`),
+        };
+      },
+    ],
+  ])(
+    'D-139: %s waits for the account lock no longer than the lock timeout, then answers 503 and writes nothing',
+    async (_, setup) => {
+      const { id, write } = await setup();
+      const snapshot = async () => ({
+        accounts: await ledger.db.account.findMany({ orderBy: { id: 'asc' } }),
+        transactions: await ledger.db.transaction.findMany({
+          orderBy: { id: 'asc' },
+        }),
+      });
+      const before = await snapshot();
+      let res: request.Response | undefined;
+
+      await holdRowLock(
+        ledger.db,
+        'Account',
+        id,
+        async () => {
+          res = await send(write());
+        },
+        ROW_LOCK_TIMEOUT_MS * 4,
+      );
+
+      expect(res?.status).toBe(503);
+      expect(res?.headers['retry-after']).toBe(
+        String(BUSY_RETRY_AFTER_SECONDS),
+      );
+      expect(res?.body).toMatchObject({ error: 'ACCOUNT_BUSY' });
+      expect(await snapshot()).toEqual(before);
+    },
+    ROW_LOCK_TIMEOUT_MS * 6,
+  );
 });
