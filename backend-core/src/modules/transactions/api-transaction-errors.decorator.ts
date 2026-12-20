@@ -77,6 +77,11 @@ export const TRANSACTION_ERRORS = {
     description:
       'The two transactions to link do not have opposite amounts other than 0 (TRF-10)',
   },
+  NOTES_DIFFER: {
+    status: HttpStatus.UNPROCESSABLE_ENTITY,
+    description:
+      'The two transactions to link have different notes: the sides of a transfer share them, so the user makes them the same, or clears one, first (D-146)',
+  },
   TRANSFER_AMOUNT_ZERO: {
     status: HttpStatus.UNPROCESSABLE_ENTITY,
     description: 'A side of a transfer cannot be 0',

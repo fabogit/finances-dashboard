@@ -91,6 +91,7 @@ export class TransfersController {
     'NOT_TRANSFERABLE',
     'TRANSFER_SAME_ACCOUNT',
     'AMOUNTS_NOT_OPPOSITE',
+    'NOTES_DIFFER',
     'ACCOUNT_BUSY',
   )
   link(

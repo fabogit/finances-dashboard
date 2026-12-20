@@ -170,3 +170,15 @@ export function amountsNotOpposite(): UnprocessableEntityException {
     'AMOUNTS_NOT_OPPOSITE',
   );
 }
+
+/**
+ * Two transactions with different notes are not linked: the sides of a
+ * transfer always have the same notes (D-73), and neither note is dropped
+ * silently; the user makes them the same, or clears one, first (D-146).
+ */
+export function notesDiffer(): UnprocessableEntityException {
+  return new UnprocessableEntityException(
+    'transactionIds: the two transactions have different notes; make them the same, or clear one, before linking them (D-146)',
+    'NOTES_DIFFER',
+  );
+}

@@ -246,9 +246,10 @@ describe('Transactions (E2E)', () => {
       expect(body.amount).toBe(0);
     });
 
-    it('refuses empty notes, and notes past their length (R3)', async () => {
+    it('refuses empty notes, notes past their length (R3), and a NUL character', async () => {
       const checking = await openAccount(ledger, { name: 'Checking' });
-      for (const notes of ['   ', 'x'.repeat(501)]) {
+      // PostgreSQL text holds no NUL character: refused as a field, not a 500.
+      for (const notes of ['   ', 'x'.repeat(501), 'rent\u0000']) {
         const res = await create({
           accountId: checking,
           date: '2026-10-05',
@@ -775,6 +776,9 @@ describe('Transactions (E2E)', () => {
       expect((dates.body as ErrorBody).message).toMatch(/^dateTo: /);
       await search({ limit: 0 }).expect(400);
       await search({ limit: 201 }).expect(400);
+      // PostgreSQL text holds no NUL character: refused as a field, not a 500.
+      const nul = await search({ text: 'a\u0000b' }).expect(400);
+      expect((nul.body as ErrorBody).message).toMatch(/^text: /);
       // Four kinds at most: a list of them repeated is no wider a filter.
       const kinds = await search({ kinds: Array(5).fill('REGULAR') }).expect(
         400,

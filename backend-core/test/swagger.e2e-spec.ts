@@ -360,7 +360,7 @@ describe('Swagger (E2E)', () => {
     );
     expect(
       paths['/api/v1/transfers/links'].post.responses['422'].description,
-    ).toContain('AMOUNTS_NOT_OPPOSITE');
+    ).toEqual(expect.stringMatching(/AMOUNTS_NOT_OPPOSITE[\s\S]*NOTES_DIFFER/));
     expect(Object.keys(components.schemas)).toEqual(
       expect.arrayContaining([
         'Transaction',

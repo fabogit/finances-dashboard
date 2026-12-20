@@ -8,6 +8,15 @@ import { z } from 'zod';
  */
 export const NOTES_MAX_LENGTH = 500;
 
+/**
+ * Refuses a NUL character, which PostgreSQL text cannot hold: as a field of
+ * the request (`400`), not as the database error it would end in.
+ */
+export const noNulCharacter = {
+  check: (value: string) => !value.includes('\u0000'),
+  error: 'must not contain a NUL character',
+} as const;
+
 /** The id of a transaction in a path. */
 export const transactionIdSchema = z.uuid();
 
@@ -20,4 +29,5 @@ export const notesSchema = z
   .trim()
   .min(1)
   .max(NOTES_MAX_LENGTH)
+  .refine(noNulCharacter.check, { error: noNulCharacter.error })
   .meta({ example: 'Emergency fund' });

@@ -694,6 +694,51 @@ describe('Transfers (E2E)', () => {
       }
     });
 
+    it('D-146: gives both sides the notes of the one that has them, and refuses two different notes', async () => {
+      const checking = await openAccount(ledger, { name: 'Checking' });
+      const deposit = await openAccount(ledger, { name: 'Deposit' });
+      const pair = async (outNotes?: string, inNotes?: string) => [
+        await regular({
+          accountId: checking,
+          date: '2026-10-03',
+          amount: -20000,
+          notes: outNotes,
+        }),
+        await regular({
+          accountId: deposit,
+          date: '2026-10-04',
+          amount: 20000,
+          notes: inNotes,
+        }),
+      ];
+
+      const [out, into] = await pair(undefined, 'Emergency fund');
+      const linked = (await link([out.id, into.id]).expect(200))
+        .body as TransferBody;
+      expect(linked.from.notes).toBe('Emergency fund');
+      expect(linked.to.notes).toBe('Emergency fund');
+
+      const [same1, same2] = await pair('Savings', 'Savings');
+      const same = (await link([same1.id, same2.id]).expect(200))
+        .body as TransferBody;
+      expect([same.from.notes, same.to.notes]).toEqual(['Savings', 'Savings']);
+
+      const [a, b] = await pair('note A', 'note B');
+      const refused = await link([a.id, b.id]).expect(422);
+      expect(refused.body as ErrorBody).toMatchObject({
+        error: 'NOTES_DIFFER',
+        message: expect.stringMatching(/^transactionIds: /) as unknown,
+      });
+      expect(await read(a.id)).toMatchObject({
+        kind: 'REGULAR',
+        notes: 'note A',
+      });
+      expect(await read(b.id)).toMatchObject({
+        kind: 'REGULAR',
+        notes: 'note B',
+      });
+    });
+
     it('keeps the category of the on-budget side of a link that crosses the boundary (D-71)', async () => {
       const checking = await openAccount(ledger, { name: 'Checking' });
       const brokerage = await openAccount(ledger, {

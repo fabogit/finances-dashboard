@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { calendarDateSchema } from '../../../common/calendar-date.js';
 import { centsSchema } from '../../../common/money.schema.js';
-import { transactionKindSchema } from './transaction-fields.js';
+import { noNulCharacter, transactionKindSchema } from './transaction-fields.js';
 
 /**
  * The transactions a page answers when the search names no `limit`: enough
@@ -49,10 +49,17 @@ export const searchTransactionsSchema = z
     }),
     amountMin: centsSchema.optional().meta({ description: 'Included' }),
     amountMax: centsSchema.optional().meta({ description: 'Included' }),
-    text: z.string().trim().min(1).max(SEARCH_TEXT_MAX_LENGTH).optional().meta({
-      description:
-        'Found in the notes, the bank description or the bank payee text, ignoring case',
-    }),
+    text: z
+      .string()
+      .trim()
+      .min(1)
+      .max(SEARCH_TEXT_MAX_LENGTH)
+      .refine(noNulCharacter.check, { error: noNulCharacter.error })
+      .optional()
+      .meta({
+        description:
+          'Found in the notes, the bank description or the bank payee text, ignoring case',
+      }),
     limit: z.int().min(1).max(SEARCH_MAX_LIMIT).optional().meta({
       default: SEARCH_DEFAULT_LIMIT,
     }),

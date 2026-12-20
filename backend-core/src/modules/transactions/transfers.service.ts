@@ -14,6 +14,7 @@ import { TransferPair } from './dto/transaction-response.dto.js';
 import { toTransactionResponse } from './transaction.mapper.js';
 import {
   amountsNotOpposite,
+  notesDiffer,
   categoryNotAllowed,
   counterpartBeforeStartingBalance,
   notTransferable,
@@ -182,8 +183,9 @@ export class TransfersService {
   /**
    * Links two REGULAR transactions with opposite amounts as the sides of a
    * transfer (R8, TRF-10): they keep their dates and amounts, lose their payee
-   * (D-72), and keep a category only on the on-budget side of a crossing
-   * (D-71). Neither side is new, so neither can fall before its account's
+   * (D-72), keep a category only on the on-budget side of a crossing (D-71),
+   * and share the notes of the one that has them; two different notes are
+   * refused (D-146). Neither side is new, so neither can fall before its account's
    * starting balance (D-114 does not apply). The two rows are updated in
    * order of id.
    */
@@ -227,6 +229,12 @@ export class TransfersService {
           if (one.amount === 0 || one.amount + other.amount !== 0) {
             throw amountsNotOpposite();
           }
+          // The sides share their notes (D-73): those of the one that has
+          // them, never two different ones (D-146).
+          if (one.notes && other.notes && one.notes !== other.notes) {
+            throw notesDiffer();
+          }
+          const notes = one.notes ?? other.notes;
           const stateOf = (row: Transaction) =>
             accounts.find((account) => account.id === row.accountId)!;
           const crossing =
@@ -242,6 +250,7 @@ export class TransfersService {
                 categoryId:
                   crossing && stateOf(side).isOnBudget ? side.categoryId : null,
                 transferId: counterpart.id,
+                notes,
               }),
             );
           }
