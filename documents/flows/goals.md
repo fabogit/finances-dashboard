@@ -56,7 +56,7 @@ Outcomes (D-49):
 
 Closing the account moves its balance to another account (D-63, [balances](balances.md#closing-and-deleting-an-account)), so the progress drops to what is left, usually zero. The goal stays as it is; the user can move it to the other account or archive it.
 
-An account with a goal, archived or not, cannot be deleted, with or without force: the user first moves the goal to another account or deletes it (D-106, GOL-8). Nothing about a goal is ever lost as a side effect of deleting an account.
+An account with a goal, archived or not, cannot be deleted, with or without force: the user first moves the goal to another account or deletes it (D-106, GOL-8). The deletion, its preview included, answers `409 ACCOUNT_HAS_GOAL`, naming every goal on the account by name ([balances § API](balances.md#api)). Nothing about a goal is ever lost as a side effect of deleting an account.
 
 ### Shared accounts later
 

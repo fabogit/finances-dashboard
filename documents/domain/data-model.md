@@ -69,7 +69,7 @@ Anything that holds money or value: a checking or savings account, a card, cash,
 | `createdAt`, `updatedAt` | timestamptz | yes | |
 
 - Unique: `(userId, nameKey)` (D-79, D-110).
-- An account with transactions other than its starting balance is closed, not deleted; an account without them is deleted. A forced deletion deletes its transactions and turns their transfer counterparts into `REGULAR` transactions (D-63, D-80). A closed account can be reopened (D-81).
+- An account with transactions other than its starting balance, or with a starting balance other than 0, is closed, not deleted; an account whose only transaction is a starting balance of 0 is deleted (D-147). A forced deletion deletes its transactions and turns their transfer counterparts into `REGULAR` transactions (D-63, D-80). A closed account can be reopened (D-81).
 - `isOnBudget` cannot change: it decides how past transfers and analytics count, so to change it the account is closed and a new one opened (D-64).
 
 ### Transaction
