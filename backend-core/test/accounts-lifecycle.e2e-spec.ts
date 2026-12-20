@@ -1,7 +1,11 @@
 import { Logger } from '@nestjs/common';
 import request from 'supertest';
+import { FIXTURE_TODAY } from '../src/seed/constants.js';
+import { run } from '../src/seed/main.js';
+import { resetDatabase } from './support/database.js';
 import {
   createLedgerApp,
+  FIXED_USER_ID,
   LedgerApp,
   resetWithFixedUser,
 } from './support/ledger.js';
@@ -726,6 +730,99 @@ describe('Account lifecycle (E2E)', () => {
       const { error, message } = res.body as ErrorBody;
       expect(error).toBe('ACCOUNT_HAS_GOAL');
       expect(message).toMatch(/"Beach 2028".*"Holidays"/);
+    });
+  });
+
+  describe('the rules that reference an account, on the edge seed (D-91)', () => {
+    /** The rows of the rules, each table ordered by id. */
+    const rules = async () => {
+      const orderBy = { id: 'asc' } as const;
+      return {
+        rules: await ledger.db.rule.findMany({ orderBy }),
+        conditions: await ledger.db.ruleCondition.findMany({ orderBy }),
+        references: await ledger.db.ruleConditionReference.findMany({
+          orderBy,
+        }),
+        actions: await ledger.db.ruleAction.findMany({ orderBy }),
+      };
+    };
+    /** The id of an account of the seed, by name. */
+    const accountNamed = async (name: string) =>
+      (await ledger.db.account.findFirstOrThrow({ where: { name } })).id;
+
+    beforeEach(async () => {
+      await resetDatabase(ledger.db);
+      const errors: string[] = [];
+      const code = await run(
+        ['edge', '--today', FIXTURE_TODAY, '--seed', '1'],
+        { DATABASE_URL: process.env.DATABASE_URL, FIXED_USER_ID },
+        { log: () => undefined, error: (line) => errors.push(line) },
+      );
+      expect({ code, errors }).toEqual({ code: 0, errors: [] });
+      ledger.clock.set(new Date(`${FIXTURE_TODAY}T12:00:00.000Z`));
+    });
+
+    it('closing and reopening "Old card" leave its rules as they are', async () => {
+      const oldCard = await accountNamed('Old card');
+      const checking = await accountNamed('Checking');
+      const before = await rules();
+
+      await close(oldCard, { transferAccountId: checking });
+      expect(await rules()).toEqual(before);
+
+      await request(ledger.server)
+        .post(`${ACCOUNTS}/${oldCard}/reopen`)
+        .expect(200);
+      expect(await rules()).toEqual(before);
+    });
+
+    it('deleting "Old card" by force leaves its "transfer to" rule with no action, and its account condition with no account', async () => {
+      const oldCard = await accountNamed('Old card');
+      const before = await rules();
+      const transferTo = before.actions.filter((a) => a.accountId === oldCard);
+      const accountIs = before.references.filter(
+        (r) => r.accountId === oldCard,
+      );
+      expect(transferTo).toHaveLength(1);
+      expect(accountIs).toHaveLength(1);
+
+      await request(ledger.server)
+        .post(`${ACCOUNTS}/${oldCard}/forced-deletion`)
+        .expect(200);
+
+      const after = await rules();
+      // The rules and their conditions stay; only the two rows that named the
+      // account go, by the cascade of their foreign keys.
+      expect(after).toEqual({
+        ...before,
+        actions: before.actions.filter((a) => a.accountId !== oldCard),
+        references: before.references.filter((r) => r.accountId !== oldCard),
+      });
+      // "description contains OLD CARD → transfer to Old card" has no action.
+      expect(
+        after.actions.filter((a) => a.ruleId === transferTo[0].ruleId),
+      ).toEqual([]);
+      // "account is Old card → category Bank › Other": a condition on a
+      // deleted account, its action intact.
+      const condition = after.conditions.find(
+        (c) => c.id === accountIs[0].conditionId,
+      );
+      expect(condition?.field).toBe('ACCOUNT');
+      expect(
+        after.references.filter((r) => r.conditionId === condition?.id),
+      ).toEqual([]);
+      expect(
+        after.actions.filter((a) => a.ruleId === condition?.ruleId),
+      ).toMatchObject([{ type: 'SET_CATEGORY' }]);
+    });
+
+    it('"Spare" is deleted, and no rule changes', async () => {
+      const spare = await accountNamed('Spare');
+      const before = await rules();
+
+      await request(ledger.server).delete(`${ACCOUNTS}/${spare}`).expect(204);
+
+      expect(await rules()).toEqual(before);
     });
   });
 });
