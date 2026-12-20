@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  HttpCode,
   HttpStatus,
   Post,
   SerializeOptions,
@@ -8,6 +9,8 @@ import {
 import { ApiResponse, ApiTags } from '@nestjs/swagger';
 import { ApiTransactionErrors } from './api-transaction-errors.decorator.js';
 import { createTransferSchema } from './dto/create-transfer.dto.js';
+import { linkTransferSchema } from './dto/link-transfer.dto.js';
+import type { LinkTransferDto } from './dto/link-transfer.dto.js';
 import type { CreateTransferDto } from './dto/create-transfer.dto.js';
 import { transferPairSchema } from './dto/transaction-response.dto.js';
 import type { TransferPair } from './dto/transaction-response.dto.js';
@@ -72,5 +75,27 @@ export class TransfersController {
     dto: TransferFromTransactionDto,
   ): Promise<TransferPair> {
     return this.transfers.fromTransaction(dto);
+  }
+
+  @Post('links')
+  @HttpCode(HttpStatus.OK)
+  @SerializeOptions({ schema: transferPairSchema })
+  @ApiResponse({
+    status: HttpStatus.OK,
+    description:
+      'The two transactions, now the sides of one transfer, with their dates and amounts: from has the negative amount (TRF-10)',
+    standardSchema: transferPairSchema,
+  })
+  @ApiTransactionErrors(
+    'UNKNOWN_TRANSACTION',
+    'NOT_TRANSFERABLE',
+    'TRANSFER_SAME_ACCOUNT',
+    'AMOUNTS_NOT_OPPOSITE',
+    'ACCOUNT_BUSY',
+  )
+  link(
+    @Body({ schema: linkTransferSchema }) dto: LinkTransferDto,
+  ): Promise<TransferPair> {
+    return this.transfers.link(dto);
   }
 }

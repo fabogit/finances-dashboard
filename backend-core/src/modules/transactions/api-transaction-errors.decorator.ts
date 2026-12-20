@@ -72,6 +72,11 @@ export const TRANSACTION_ERRORS = {
     description:
       'Only a REGULAR transaction has a payee: never a transfer (D-72) nor an adjustment',
   },
+  AMOUNTS_NOT_OPPOSITE: {
+    status: HttpStatus.UNPROCESSABLE_ENTITY,
+    description:
+      'The two transactions to link do not have opposite amounts other than 0 (TRF-10)',
+  },
   TRANSFER_AMOUNT_ZERO: {
     status: HttpStatus.UNPROCESSABLE_ENTITY,
     description: 'A side of a transfer cannot be 0',

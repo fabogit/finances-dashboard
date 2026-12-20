@@ -8,10 +8,12 @@ import {
 } from '../accounts/accounts.errors.js';
 import { fitsInCents } from '../../common/money.schema.js';
 import { CreateTransferDto } from './dto/create-transfer.dto.js';
+import { LinkTransferDto } from './dto/link-transfer.dto.js';
 import { TransferFromTransactionDto } from './dto/transfer-from-transaction.dto.js';
 import { TransferPair } from './dto/transaction-response.dto.js';
 import { toTransactionResponse } from './transaction.mapper.js';
 import {
+  amountsNotOpposite,
   categoryNotAllowed,
   counterpartBeforeStartingBalance,
   notTransferable,
@@ -171,6 +173,89 @@ export class TransfersService {
         }
         // The transaction's account was deleted, with it, meanwhile.
         throw unknownReference('transactionId', 'UNKNOWN_TRANSACTION');
+      }
+      throw translate(error);
+    }
+    return toPair(pair[0], pair[1]);
+  }
+
+  /**
+   * Links two REGULAR transactions with opposite amounts as the sides of a
+   * transfer (R8, TRF-10): they keep their dates and amounts, lose their payee
+   * (D-72), and keep a category only on the on-budget side of a crossing
+   * (D-71). Neither side is new, so neither can fall before its account's
+   * starting balance (D-114 does not apply). The two rows are updated in
+   * order of id.
+   */
+  async link(dto: LinkTransferDto): Promise<TransferPair> {
+    const ids = dto.transactionIds.map((id) => id.toLowerCase());
+    const accountIds: string[] = [];
+    for (const [index, id] of ids.entries()) {
+      const accounts = await this.transactions.accountsOf(id);
+      if (!accounts) {
+        throw unknownReference(
+          `transactionIds.${index}`,
+          'UNKNOWN_TRANSACTION',
+        );
+      }
+      accountIds.push(accounts[0]);
+    }
+    if (accountIds[0] === accountIds[1]) {
+      throw transferSameAccount('transactionIds');
+    }
+    let pair: [Transaction, Transaction];
+    try {
+      pair = await this.transactions.withLocked(
+        accountIds,
+        async (ledger, accounts) => {
+          const rows: Transaction[] = [];
+          for (const [index, id] of ids.entries()) {
+            const row = await ledger.find(id);
+            // Deleted while the lock was awaited.
+            if (!row) {
+              throw unknownReference(
+                `transactionIds.${index}`,
+                'UNKNOWN_TRANSACTION',
+              );
+            }
+            if (row.kind !== 'REGULAR') {
+              throw notTransferable(`transactionIds.${index}`, row.kind);
+            }
+            rows.push(row);
+          }
+          const [one, other] = rows;
+          if (one.amount === 0 || one.amount + other.amount !== 0) {
+            throw amountsNotOpposite();
+          }
+          const stateOf = (row: Transaction) =>
+            accounts.find((account) => account.id === row.accountId)!;
+          const crossing =
+            stateOf(one).isOnBudget !== stateOf(other).isOnBudget;
+          const sides = [one, other].sort((a, b) => a.id.localeCompare(b.id));
+          const linked: Transaction[] = [];
+          for (const [index, side] of sides.entries()) {
+            const counterpart = sides[1 - index];
+            linked.push(
+              await ledger.update(side.id, {
+                kind: 'TRANSFER',
+                payeeId: null,
+                categoryId:
+                  crossing && stateOf(side).isOnBudget ? side.categoryId : null,
+                transferId: counterpart.id,
+              }),
+            );
+          }
+          return [linked[0], linked[1]];
+        },
+      );
+    } catch (error) {
+      if (error instanceof AccountMissingError) {
+        // An account was deleted, with its transactions, meanwhile.
+        const index = error.ids.includes(accountIds[0]) ? 0 : 1;
+        throw unknownReference(
+          `transactionIds.${index}`,
+          'UNKNOWN_TRANSACTION',
+        );
       }
       throw translate(error);
     }

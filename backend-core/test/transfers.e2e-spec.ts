@@ -592,4 +592,212 @@ describe('Transfers (E2E)', () => {
       });
     });
   });
+
+  describe('linking two transactions (POST /transfers/links)', () => {
+    const link = (transactionIds: string[]) =>
+      request(ledger.server)
+        .post(`${TRANSFERS}/links`)
+        .send({ transactionIds });
+
+    const regular = async (
+      body: Record<string, unknown>,
+    ): Promise<TransactionBody> =>
+      (await request(ledger.server).post(TRANSACTIONS).send(body).expect(201))
+        .body as TransactionBody;
+
+    const read = async (id: string): Promise<TransactionBody> =>
+      (await request(ledger.server).get(`${TRANSACTIONS}/${id}`).expect(200))
+        .body as TransactionBody;
+
+    it('TRF-10: links two transactions with opposite amounts, without their categories, keeping their dates', async () => {
+      const checking = await openAccount(ledger, { name: 'Checking' });
+      const deposit = await openAccount(ledger, { name: 'Deposit' });
+      const { categoryId } = await createCategory(ledger, 'Home', 'Other');
+      const payee = await writePayee(ledger, 'Bank transfer');
+      const out = await regular({
+        accountId: checking,
+        date: '2026-10-03',
+        amount: -20000,
+        categoryId,
+        payeeId: payee,
+      });
+      const into = await regular({
+        accountId: deposit,
+        date: '2026-10-04',
+        amount: 20000,
+        categoryId,
+      });
+
+      const res = await link([into.id, out.id]).expect(200);
+
+      const { from, to } = res.body as TransferBody;
+      expect(from).toMatchObject({
+        id: out.id,
+        accountId: checking,
+        kind: 'TRANSFER',
+        date: '2026-10-03',
+        amount: -20000,
+        categoryId: null,
+        payeeId: null,
+        transferId: into.id,
+        transferAccountId: deposit,
+      });
+      expect(to).toMatchObject({
+        id: into.id,
+        accountId: deposit,
+        kind: 'TRANSFER',
+        date: '2026-10-04',
+        amount: 20000,
+        categoryId: null,
+        payeeId: null,
+        transferId: out.id,
+        transferAccountId: checking,
+      });
+    });
+
+    it('TRF-10: refuses amounts that are not opposite, two zeros included, and changes nothing (K-Q10)', async () => {
+      const checking = await openAccount(ledger, { name: 'Checking' });
+      const deposit = await openAccount(ledger, { name: 'Deposit' });
+      const out = await regular({
+        accountId: checking,
+        date: '2026-10-03',
+        amount: -20000,
+      });
+      const into = await regular({
+        accountId: deposit,
+        date: '2026-10-04',
+        amount: 15000,
+      });
+      const zeroOut = await regular({
+        accountId: checking,
+        date: '2026-10-05',
+        amount: 0,
+      });
+      const zeroIn = await regular({
+        accountId: deposit,
+        date: '2026-10-05',
+        amount: 0,
+      });
+
+      for (const pair of [
+        [out.id, into.id],
+        [zeroOut.id, zeroIn.id],
+      ]) {
+        const res = await link(pair).expect(422);
+        expect((res.body as ErrorBody).error).toBe('AMOUNTS_NOT_OPPOSITE');
+      }
+      for (const row of [out, into, zeroOut, zeroIn]) {
+        expect(await read(row.id)).toMatchObject({
+          kind: 'REGULAR',
+          transferId: null,
+        });
+      }
+    });
+
+    it('keeps the category of the on-budget side of a link that crosses the boundary (D-71)', async () => {
+      const checking = await openAccount(ledger, { name: 'Checking' });
+      const brokerage = await openAccount(ledger, {
+        name: 'Brokerage',
+        isOnBudget: false,
+      });
+      const { categoryId } = await createCategory(
+        ledger,
+        'Savings',
+        'Investments',
+      );
+      const out = await regular({
+        accountId: checking,
+        date: '2026-10-15',
+        amount: -30000,
+        categoryId,
+      });
+      const into = await regular({
+        accountId: brokerage,
+        date: '2026-10-15',
+        amount: 30000,
+      });
+
+      const res = await link([out.id, into.id]).expect(200);
+
+      const { from, to } = res.body as TransferBody;
+      expect(from).toMatchObject({ id: out.id, categoryId });
+      expect(to).toMatchObject({ id: into.id, categoryId: null });
+    });
+
+    it('refuses two transactions of one account and what is not a REGULAR transaction (TRF-8, K-Q13)', async () => {
+      const checking = await openAccount(ledger, {
+        name: 'Checking',
+        amount: 100000,
+        date: '2026-10-01',
+      });
+      const deposit = await openAccount(ledger, {
+        name: 'Deposit',
+        amount: -100000,
+        date: '2026-10-01',
+      });
+      const savings = await openAccount(ledger, { name: 'Savings' });
+      const out = await regular({
+        accountId: checking,
+        date: '2026-10-05',
+        amount: -100,
+      });
+      const back = await regular({
+        accountId: checking,
+        date: '2026-10-06',
+        amount: 100,
+      });
+      const into = await regular({
+        accountId: deposit,
+        date: '2026-10-06',
+        amount: 100,
+      });
+      const depositStart = await ledger.db.transaction.findFirstOrThrow({
+        where: { accountId: deposit, kind: 'STARTING_BALANCE' },
+      });
+      const { from } = await transferred({
+        fromAccountId: savings,
+        toAccountId: deposit,
+        amount: 100,
+        date: '2026-10-10',
+      });
+
+      for (const pair of [
+        [out.id, back.id],
+        [out.id, out.id],
+      ]) {
+        const res = await link(pair).expect(422);
+        expect((res.body as ErrorBody).error).toBe('TRANSFER_SAME_ACCOUNT');
+      }
+      // The starting balance of Deposit is −1,000.00, opposite to Checking's.
+      const checkingStart = await ledger.db.transaction.findFirstOrThrow({
+        where: { accountId: checking, kind: 'STARTING_BALANCE' },
+      });
+      for (const pair of [
+        [checkingStart.id, depositStart.id],
+        [out.id, from.id],
+      ]) {
+        const res = await link(pair).expect(422);
+        expect((res.body as ErrorBody).error).toBe('NOT_TRANSFERABLE');
+      }
+      expect(await read(out.id)).toMatchObject({ kind: 'REGULAR' });
+      expect(await read(into.id)).toMatchObject({ kind: 'REGULAR' });
+    });
+
+    it("answers 422 naming the field to a transaction that is not the user's, and 400 to anything but two ids (D-143)", async () => {
+      const checking = await openAccount(ledger, { name: 'Checking' });
+      const out = await regular({
+        accountId: checking,
+        date: '2026-10-05',
+        amount: -100,
+      });
+
+      const res = await link([out.id, MISSING_ID]).expect(422);
+      expect(res.body as ErrorBody).toMatchObject({
+        error: 'UNKNOWN_TRANSACTION',
+        message: expect.stringMatching(/^transactionIds\.1: /) as unknown,
+      });
+      await link([out.id]).expect(400);
+      await link([out.id, MISSING_ID, MISSING_ID]).expect(400);
+    });
+  });
 });

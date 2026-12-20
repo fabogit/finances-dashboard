@@ -159,3 +159,14 @@ export function notTransferable(
     'NOT_TRANSFERABLE',
   );
 }
+
+/**
+ * Two transactions are linked as a transfer only with opposite amounts other
+ * than 0 (TRF-10, K-Q10).
+ */
+export function amountsNotOpposite(): UnprocessableEntityException {
+  return new UnprocessableEntityException(
+    'transactionIds: the two transactions of a transfer have opposite amounts other than 0',
+    'AMOUNTS_NOT_OPPOSITE',
+  );
+}
