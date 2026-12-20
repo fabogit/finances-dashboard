@@ -269,4 +269,110 @@ describe('Swagger (E2E)', () => {
       ]),
     );
   });
+
+  // Every route of the transactions module, transfers included, with its
+  // schemas from Zod and its error codes (#74, ADR-0010).
+  it('/docs-json (GET) - Should document every route of the transactions module', async () => {
+    const res = await request(server).get('/docs-json').expect(200);
+    const { paths, components } = res.body as OpenApiDocument;
+
+    const transactions = 'Transactions';
+    const transfers = 'Transfers';
+    const expected: [string, string, string, string, string[]][] = [
+      [
+        '/api/v1/transactions',
+        'post',
+        transactions,
+        '201',
+        ['400', '422', '503'],
+      ],
+      ['/api/v1/transactions/search', 'post', transactions, '200', ['400']],
+      ['/api/v1/transactions/{id}', 'get', transactions, '200', ['400', '404']],
+      [
+        '/api/v1/transactions/{id}',
+        'patch',
+        transactions,
+        '200',
+        ['400', '404', '409', '422', '503'],
+      ],
+      [
+        '/api/v1/transactions/{id}',
+        'delete',
+        transactions,
+        '204',
+        ['400', '404', '409', '503'],
+      ],
+      ['/api/v1/transfers', 'post', transfers, '201', ['400', '422', '503']],
+      [
+        '/api/v1/transfers/from-transaction',
+        'post',
+        transfers,
+        '201',
+        ['400', '422', '503'],
+      ],
+      [
+        '/api/v1/transfers/links',
+        'post',
+        transfers,
+        '200',
+        ['400', '422', '503'],
+      ],
+    ];
+    for (const [path, method, tag, success, errors] of expected) {
+      const operation = paths[path]?.[method];
+      expect(operation, `${method.toUpperCase()} ${path}`).toBeDefined();
+      expect(operation.tags).toEqual([tag]);
+      expect(Object.keys(operation.responses).sort()).toEqual(
+        [success, ...errors].sort(),
+      );
+      if (success !== '204') {
+        expect(operation.responses[success].content).toBeDefined();
+      }
+      // Every write waits for the account lock: 503 with Retry-After (D-139,
+      // D-140, D-141).
+      if (errors.includes('503')) {
+        const busy = operation.responses['503'];
+        expect(busy.description).toContain('ACCOUNT_BUSY');
+        expect(busy.headers).toHaveProperty('Retry-After');
+      }
+    }
+    expect(
+      paths['/api/v1/transactions/{id}'].patch.responses['409'].description,
+    ).toEqual(
+      expect.stringMatching(
+        /STARTING_BALANCE_READ_ONLY[\s\S]*KIND_NOT_CONVERTIBLE/,
+      ),
+    );
+    expect(
+      paths['/api/v1/transactions'].post.responses['422'].description,
+    ).toEqual(
+      expect.stringMatching(
+        /UNKNOWN_ACCOUNT[\s\S]*UNKNOWN_CATEGORY[\s\S]*UNKNOWN_PAYEE[\s\S]*DATE_BEFORE_STARTING_BALANCE[\s\S]*CATEGORY_NOT_ALLOWED/,
+      ),
+    );
+    expect(
+      paths['/api/v1/transfers/from-transaction'].post.responses['422']
+        .description,
+    ).toEqual(
+      expect.stringMatching(
+        /UNKNOWN_TRANSACTION[\s\S]*NOT_TRANSFERABLE[\s\S]*COUNTERPART_BEFORE_STARTING_BALANCE/,
+      ),
+    );
+    expect(
+      paths['/api/v1/transfers/links'].post.responses['422'].description,
+    ).toContain('AMOUNTS_NOT_OPPOSITE');
+    expect(Object.keys(components.schemas)).toEqual(
+      expect.arrayContaining([
+        'Transaction',
+        'TransactionSearchPage',
+        'TransferPair',
+        'CreateTransaction',
+        'UpdateTransaction',
+        'SearchTransactions',
+        'CreateTransfer',
+        'TransferFromTransaction',
+        'LinkTransfer',
+      ]),
+    );
+  });
 });
