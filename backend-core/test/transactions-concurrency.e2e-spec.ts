@@ -1,6 +1,10 @@
 import { Logger } from '@nestjs/common';
 import request from 'supertest';
 import {
+  BUSY_RETRY_AFTER_SECONDS,
+  ROW_LOCK_TIMEOUT_MS,
+} from '../src/common/row-lock.js';
+import {
   createLedgerApp,
   LedgerApp,
   resetWithFixedUser,
@@ -9,6 +13,7 @@ import { holdRowLock, lockWaiters } from './support/locks.js';
 import {
   ACCOUNTS,
   balanceAt,
+  createCategory,
   ErrorBody,
   openAccount,
   TransactionBody,
@@ -196,4 +201,174 @@ describe('Transactions under concurrent writes (E2E)', () => {
     );
     expect(await ledger.db.transaction.count()).toBe(2);
   });
+
+  /** A REGULAR transaction written through the API; its id. */
+  const regular = async (body: Record<string, unknown>): Promise<string> =>
+    (
+      (await request(ledger.server).post(TRANSACTIONS).send(body).expect(201))
+        .body as TransactionBody
+    ).id;
+
+  /** Expects the 503 of a busy lock, with its Retry-After (D-140). */
+  const expectBusy = (res: request.Response | undefined) => {
+    expect(res?.status).toBe(503);
+    expect(res?.headers['retry-after']).toBe(String(BUSY_RETRY_AFTER_SECONDS));
+    expect(res?.body).toMatchObject({ statusCode: 503, error: 'ACCOUNT_BUSY' });
+  };
+
+  it.each<
+    [string, (checking: string, other: string, row: string) => request.Test]
+  >([
+    [
+      'POST /transactions',
+      (checking) =>
+        request(ledger.server)
+          .post(TRANSACTIONS)
+          .send({ accountId: checking, date: '2026-10-20', amount: -100 }),
+    ],
+    [
+      'POST /transfers',
+      (checking, other) =>
+        request(ledger.server).post(TRANSFERS).send({
+          fromAccountId: other,
+          toAccountId: checking,
+          amount: 100,
+          date: '2026-10-20',
+        }),
+    ],
+    [
+      'DELETE /transactions/:id',
+      (_, __, row) => request(ledger.server).delete(`${TRANSACTIONS}/${row}`),
+    ],
+  ])(
+    'D-139: %s waits for the account lock no longer than the lock timeout, then answers 503 and writes nothing',
+    async (_, write) => {
+      const checking = await openAccount(ledger, { name: 'Checking' });
+      const other = await openAccount(ledger, { name: 'Deposit' });
+      const row = await regular({
+        accountId: checking,
+        date: '2026-10-05',
+        amount: -5000,
+      });
+      const before = await ledger.db.transaction.findMany({
+        orderBy: { id: 'asc' },
+      });
+      let res: request.Response | undefined;
+      let waited = 0;
+
+      await holdRowLock(
+        ledger.db,
+        'Account',
+        checking,
+        async () => {
+          const started = Date.now();
+          res = await send(write(checking, other, row));
+          waited = Date.now() - started;
+        },
+        ROW_LOCK_TIMEOUT_MS * 4,
+      );
+
+      expectBusy(res);
+      expect(waited).toBeGreaterThanOrEqual(ROW_LOCK_TIMEOUT_MS);
+      expect(
+        await ledger.db.transaction.findMany({ orderBy: { id: 'asc' } }),
+      ).toEqual(before);
+    },
+    ROW_LOCK_TIMEOUT_MS * 6,
+  );
+
+  it(
+    'R2: a write that waits past the limit on a category being deleted answers 503 ACCOUNT_BUSY (D-141)',
+    async () => {
+      const checking = await openAccount(ledger, { name: 'Checking' });
+      const { categoryId } = await createCategory(ledger, 'Food', 'Groceries');
+      let res: request.Response | undefined;
+
+      // The test holds the category as its deletion does (#92): the new
+      // transaction's foreign key waits for it.
+      await holdRowLock(
+        ledger.db,
+        'Category',
+        categoryId,
+        async () => {
+          res = await send(
+            request(ledger.server).post(TRANSACTIONS).send({
+              accountId: checking,
+              date: '2026-10-20',
+              amount: -100,
+              categoryId,
+            }),
+          );
+        },
+        ROW_LOCK_TIMEOUT_MS * 4,
+      );
+
+      expectBusy(res);
+      expect(
+        await ledger.db.transaction.count({ where: { kind: 'REGULAR' } }),
+      ).toBe(0);
+    },
+    ROW_LOCK_TIMEOUT_MS * 6,
+  );
+
+  it(
+    'R4: a link the database aborts in a deadlock with a category deletion answers 503 ACCOUNT_BUSY (D-141)',
+    async () => {
+      const checking = await openAccount(ledger, { name: 'Checking' });
+      const deposit = await openAccount(ledger, { name: 'Deposit' });
+      const { categoryId } = await createCategory(ledger, 'Home', 'Other');
+      const ids = [
+        await regular({
+          accountId: checking,
+          date: '2026-10-03',
+          amount: -20000,
+          categoryId,
+        }),
+        await regular({
+          accountId: deposit,
+          date: '2026-10-04',
+          amount: 20000,
+          categoryId,
+        }),
+      ];
+      const [low, high] = [...ids].sort();
+      const before = await ledger.db.transaction.findMany({
+        orderBy: { id: 'asc' },
+      });
+      let link: Promise<request.Response> | undefined;
+
+      // The test does what the deletion of the category does (#92): it holds
+      // the category and moves its transactions, here the one the link
+      // updates last first. The link updates the rows in order of id, so it
+      // takes the lower one and waits for the higher; the test then asks for
+      // the lower one, and the cycle closes. The test waits 10 s before it
+      // looks for a deadlock, the application 1 s: the database aborts the
+      // link, and the test rolls back.
+      const rollback = new Error('rollback');
+      await expect(
+        ledger.db.$transaction(
+          async (tx) => {
+            await tx.$executeRaw`SET LOCAL deadlock_timeout = '10s'`;
+            await tx.$queryRaw`SELECT 1 FROM "Category" WHERE "id" = ${categoryId}::uuid FOR UPDATE`;
+            await tx.$executeRaw`UPDATE "Transaction" SET "notes" = 'moved' WHERE "id" = ${high}::uuid`;
+            link = send(
+              request(ledger.server)
+                .post(`${TRANSFERS}/links`)
+                .send({ transactionIds: ids }),
+            );
+            expect(await lockWaiters(ledger.db, 1)).toBe(1);
+            await tx.$executeRaw`UPDATE "Transaction" SET "notes" = 'moved' WHERE "id" = ${low}::uuid`;
+            throw rollback;
+          },
+          { timeout: ROW_LOCK_TIMEOUT_MS * 4 },
+        ),
+      ).rejects.toBe(rollback);
+
+      expectBusy(await settled(link));
+      expect(
+        await ledger.db.transaction.findMany({ orderBy: { id: 'asc' } }),
+      ).toEqual(before);
+    },
+    ROW_LOCK_TIMEOUT_MS * 6,
+  );
 });
