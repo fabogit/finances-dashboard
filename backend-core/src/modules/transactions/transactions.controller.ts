@@ -17,8 +17,16 @@ import type { CreateTransactionDto } from './dto/create-transaction.dto.js';
 import { transactionIdSchema } from './dto/transaction-fields.js';
 import { updateTransactionSchema } from './dto/update-transaction.dto.js';
 import type { UpdateTransactionDto } from './dto/update-transaction.dto.js';
-import { transactionResponseSchema } from './dto/transaction-response.dto.js';
-import type { TransactionResponse } from './dto/transaction-response.dto.js';
+import {
+  searchPageSchema,
+  transactionResponseSchema,
+} from './dto/transaction-response.dto.js';
+import type {
+  SearchPage,
+  TransactionResponse,
+} from './dto/transaction-response.dto.js';
+import { searchTransactionsSchema } from './dto/search-transactions.dto.js';
+import type { SearchTransactionsDto } from './dto/search-transactions.dto.js';
 import { TransactionsService } from './transactions.service.js';
 
 /** The transactions of the user (balances.md, transfers.md). */
@@ -46,6 +54,22 @@ export class TransactionsController {
     @Body({ schema: createTransactionSchema }) dto: CreateTransactionDto,
   ): Promise<TransactionResponse> {
     return this.transactions.create(dto);
+  }
+
+  @Post('search')
+  @HttpCode(HttpStatus.OK)
+  @SerializeOptions({ schema: searchPageSchema })
+  @ApiResponse({
+    status: HttpStatus.OK,
+    description:
+      'The transactions that match the filters, newest first, a page at a time (D-40); categoryIds [null] is the uncategorised view (CAT-3)',
+    standardSchema: searchPageSchema,
+  })
+  @ApiTransactionErrors()
+  search(
+    @Body({ schema: searchTransactionsSchema }) dto: SearchTransactionsDto,
+  ): Promise<SearchPage> {
+    return this.transactions.search(dto);
   }
 
   @Get(':id')

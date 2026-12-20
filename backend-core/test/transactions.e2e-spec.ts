@@ -566,4 +566,213 @@ describe('Transactions (E2E)', () => {
       expect((res.body as TransactionBody).kind).toBe('REGULAR');
     });
   });
+
+  describe('searching transactions (D-40)', () => {
+    const search = (body: Record<string, unknown>) =>
+      request(ledger.server).post(`${TRANSACTIONS}/search`).send(body);
+
+    interface PageBody {
+      items: TransactionBody[];
+      nextCursor: string | null;
+    }
+
+    /** The ids of every transaction the search finds, following the cursor. */
+    const found = async (body: Record<string, unknown>): Promise<string[]> => {
+      const ids: string[] = [];
+      let cursor: string | null = null;
+      do {
+        const res = await search({
+          ...body,
+          ...(cursor ? { cursor } : {}),
+        }).expect(200);
+        const page = res.body as PageBody;
+        ids.push(...page.items.map((item) => item.id));
+        cursor = page.nextCursor;
+      } while (cursor);
+      return ids;
+    };
+
+    it('filters by account, kind, dates, category, payee, amount and text', async () => {
+      const checking = await openAccount(ledger, {
+        name: 'Checking',
+        amount: 100000,
+        date: '2026-09-01',
+      });
+      const deposit = await openAccount(ledger, {
+        name: 'Deposit',
+        amount: 100000,
+        date: '2026-09-01',
+      });
+      const { categoryId } = await createCategory(ledger, 'Food', 'Groceries');
+      const payee = await writePayee(ledger, 'Esselunga');
+      const groceries = await created({
+        accountId: checking,
+        date: '2026-10-03',
+        amount: -4200,
+        categoryId,
+        payeeId: payee,
+        notes: 'Weekly',
+      });
+      const rent = await created({
+        accountId: checking,
+        date: '2026-10-05',
+        amount: -80000,
+      });
+      const salary = await created({
+        accountId: deposit,
+        date: '2026-10-27',
+        amount: 200000,
+      });
+      const starts = await ledger.db.transaction.findMany({
+        where: { kind: 'STARTING_BALANCE' },
+        orderBy: { createdAt: 'desc' },
+      });
+
+      expect(await found({ accountIds: [deposit] })).toEqual([
+        salary.id,
+        starts.find((row) => row.accountId === deposit)?.id,
+      ]);
+      expect(await found({ kinds: ['REGULAR'] })).toEqual([
+        salary.id,
+        rent.id,
+        groceries.id,
+      ]);
+      expect(
+        await found({ dateFrom: '2026-10-04', dateTo: '2026-10-27' }),
+      ).toEqual([salary.id, rent.id]);
+      expect(await found({ categoryIds: [categoryId] })).toEqual([
+        groceries.id,
+      ]);
+      expect(await found({ payeeIds: [payee] })).toEqual([groceries.id]);
+      expect(
+        await found({ payeeIds: [payee, null], kinds: ['REGULAR'] }),
+      ).toEqual([salary.id, rent.id, groceries.id]);
+      expect(await found({ amountMin: -50000, amountMax: 0 })).toEqual([
+        groceries.id,
+      ]);
+      expect(await found({ text: 'WEEK' })).toEqual([groceries.id]);
+    });
+
+    it('CAT-3: the uncategorised view is the transactions with no category', async () => {
+      const checking = await openAccount(ledger, { name: 'Checking' });
+      const { categoryId } = await createCategory(ledger, 'Home', 'Rent');
+      const uncategorised = await created({
+        accountId: checking,
+        date: '2026-10-05',
+        amount: -2500,
+      });
+      const categorised = await created({
+        accountId: checking,
+        date: '2026-10-06',
+        amount: -80000,
+        categoryId,
+      });
+
+      expect(await found({ categoryIds: [null], kinds: ['REGULAR'] })).toEqual([
+        uncategorised.id,
+      ]);
+      expect(
+        await found({ categoryIds: [categoryId, null], kinds: ['REGULAR'] }),
+      ).toEqual([categorised.id, uncategorised.id]);
+    });
+
+    it('reads % and _ in the text as plain characters', async () => {
+      const checking = await openAccount(ledger, { name: 'Checking' });
+      const percent = await created({
+        accountId: checking,
+        date: '2026-10-05',
+        amount: -100,
+        notes: 'Discount 10% off',
+      });
+      const underscore = await created({
+        accountId: checking,
+        date: '2026-10-06',
+        amount: -100,
+        notes: 'ref_42',
+      });
+      await created({
+        accountId: checking,
+        date: '2026-10-07',
+        amount: -100,
+        notes: 'Discount 10 percent, ref 42',
+      });
+      await ledger.db.transaction.update({
+        where: { id: percent.id },
+        data: { description: 'POS 10%' },
+      });
+
+      expect(await found({ text: '10%' })).toEqual([percent.id]);
+      expect(await found({ text: 'f_4' })).toEqual([underscore.id]);
+      expect(await found({ text: 'pos 10' })).toEqual([percent.id]);
+    });
+
+    it('answers the newest first, a page at a time, without gaps or repeats', async () => {
+      const checking = await openAccount(ledger, {
+        name: 'Checking',
+        date: '2026-09-01',
+      });
+      // Two on the same day: the one entered later comes first.
+      const first = await created({
+        accountId: checking,
+        date: '2026-10-05',
+        amount: -1,
+      });
+      const second = await created({
+        accountId: checking,
+        date: '2026-10-05',
+        amount: -2,
+      });
+      const older = await created({
+        accountId: checking,
+        date: '2026-10-01',
+        amount: -3,
+      });
+      const newer = await created({
+        accountId: checking,
+        date: '2026-10-09',
+        amount: -4,
+      });
+
+      const page1 = (await search({ kinds: ['REGULAR'], limit: 3 }).expect(200))
+        .body as PageBody;
+      expect(page1.items.map((item) => item.id)).toEqual([
+        newer.id,
+        second.id,
+        first.id,
+      ]);
+      expect(page1.nextCursor).toEqual(expect.any(String));
+      const page2 = (
+        await search({
+          kinds: ['REGULAR'],
+          limit: 3,
+          cursor: page1.nextCursor,
+        }).expect(200)
+      ).body as PageBody;
+      expect(page2.items.map((item) => item.id)).toEqual([older.id]);
+      expect(page2.nextCursor).toBeNull();
+      expect(await found({ kinds: ['REGULAR'], limit: 1 })).toEqual([
+        newer.id,
+        second.id,
+        first.id,
+        older.id,
+      ]);
+    });
+
+    it('refuses a cursor it did not write, and dates out of order', async () => {
+      for (const cursor of [
+        'nonsense',
+        Buffer.from('{"d":1}').toString('base64url'),
+      ]) {
+        const res = await search({ cursor }).expect(400);
+        expect((res.body as ErrorBody).message).toMatch(/^cursor: /);
+      }
+      const dates = await search({
+        dateFrom: '2026-10-05',
+        dateTo: '2026-10-01',
+      }).expect(400);
+      expect((dates.body as ErrorBody).message).toMatch(/^dateTo: /);
+      await search({ limit: 0 }).expect(400);
+      await search({ limit: 201 }).expect(400);
+    });
+  });
 });

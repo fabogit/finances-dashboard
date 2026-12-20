@@ -36,3 +36,16 @@ export const transactionResponseSchema = z
   .meta({ id: 'Transaction' });
 
 export type TransactionResponse = z.infer<typeof transactionResponseSchema>;
+
+/** A page of a search, newest first (D-40). */
+export const searchPageSchema = z
+  .object({
+    items: z.array(transactionResponseSchema),
+    nextCursor: z.string().nullable().meta({
+      description:
+        'The cursor of the next page, to send with the same filters; null on the last page',
+    }),
+  })
+  .meta({ id: 'TransactionSearchPage' });
+
+export type SearchPage = z.infer<typeof searchPageSchema>;

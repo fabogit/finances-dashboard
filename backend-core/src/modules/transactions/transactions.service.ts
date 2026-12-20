@@ -1,5 +1,6 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { Transaction } from '@prisma/client';
+import { fromDbDate } from '../../common/calendar-date.js';
 import { fitsInCents } from '../../common/money.schema.js';
 import { AccountState } from '../accounts/account-lock.js';
 import {
@@ -10,7 +11,15 @@ import {
 } from '../accounts/accounts.errors.js';
 import { CreateTransactionDto } from './dto/create-transaction.dto.js';
 import { UpdateTransactionDto } from './dto/update-transaction.dto.js';
-import { TransactionResponse } from './dto/transaction-response.dto.js';
+import {
+  SEARCH_DEFAULT_LIMIT,
+  SearchTransactionsDto,
+} from './dto/search-transactions.dto.js';
+import { decodeCursor, encodeCursor } from './search-cursor.js';
+import {
+  SearchPage,
+  TransactionResponse,
+} from './dto/transaction-response.dto.js';
 import { toTransactionResponse } from './transaction.mapper.js';
 import {
   categoryAllowed,
@@ -49,6 +58,42 @@ export class TransactionsService {
     const row = await this.transactions.findById(id);
     if (!row) throw transactionNotFound();
     return this.respond(row);
+  }
+
+  /**
+   * A page of the transactions that match the filters, newest first, and the
+   * cursor of the next page (D-40). The uncategorised view is
+   * `categoryIds: [null]` (CAT-3).
+   */
+  async search(dto: SearchTransactionsDto): Promise<SearchPage> {
+    const { limit = SEARCH_DEFAULT_LIMIT, cursor, ...filters } = dto;
+    const after = cursor === undefined ? null : decodeCursor(cursor);
+    if (cursor !== undefined && !after) {
+      throw new BadRequestException(
+        'cursor: not a cursor of this search; send the nextCursor of the previous page',
+      );
+    }
+    // One more than the page, to know whether another page follows.
+    const rows = await this.transactions.search(filters, after, limit + 1);
+    const page = rows.slice(0, limit);
+    const others = await this.transactions.transferAccounts(page);
+    const last = page.at(-1);
+    return {
+      items: page.map((row) =>
+        toTransactionResponse(
+          row,
+          row.transferId ? (others.get(row.transferId) ?? null) : null,
+        ),
+      ),
+      nextCursor:
+        rows.length > limit && last
+          ? encodeCursor({
+              date: fromDbDate(last.date),
+              createdAt: last.createdAt,
+              id: last.id,
+            })
+          : null,
+    };
   }
 
   /**

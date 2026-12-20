@@ -1,15 +1,31 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { Transaction, TransactionKind } from '@prisma/client';
+import { Prisma, Transaction, TransactionKind } from '@prisma/client';
 import { ClsService } from 'nestjs-cls';
 import { CalendarDate, toDbDate } from '../../common/calendar-date.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { MissingUserContextError } from '../../prisma/user-scope.js';
 import { RequestContext } from '../../request-context/request-context.js';
+import { SearchPosition } from './search-cursor.js';
 import {
   AccountLock,
   AccountState,
   ScopedTransaction,
 } from '../accounts/account-lock.js';
+
+/** The filters of a search, as the service passes them (D-40). */
+export interface TransactionFilters {
+  accountIds?: string[];
+  kinds?: TransactionKind[];
+  dateFrom?: CalendarDate;
+  dateTo?: CalendarDate;
+  /** `null` among them stands for "no category". */
+  categoryIds?: (string | null)[];
+  /** `null` among them stands for "no payee". */
+  payeeIds?: (string | null)[];
+  amountMin?: number;
+  amountMax?: number;
+  text?: string;
+}
 
 /** A transaction to write. */
 export interface NewTransaction {
@@ -114,6 +130,70 @@ export class TransactionsRepository {
     return other ? [row.accountId, other.accountId] : [row.accountId];
   }
 
+  /**
+   * The transactions that match the filters, newest first (date, then when
+   * they were written, then id), after `after` when given, at most `take`.
+   * The scoped client keeps the search to the user's rows (D-48), the cursor
+   * included, since it carries values and no reference.
+   */
+  async search(
+    filters: TransactionFilters,
+    after: SearchPosition | null,
+    take: number,
+  ): Promise<Transaction[]> {
+    const where: Prisma.TransactionWhereInput[] = [];
+    if (filters.accountIds)
+      where.push({ accountId: { in: filters.accountIds } });
+    if (filters.kinds) where.push({ kind: { in: filters.kinds } });
+    if (filters.dateFrom || filters.dateTo) {
+      where.push({
+        date: {
+          gte: filters.dateFrom ? toDbDate(filters.dateFrom) : undefined,
+          lte: filters.dateTo ? toDbDate(filters.dateTo) : undefined,
+        },
+      });
+    }
+    if (filters.categoryIds) {
+      where.push(oneOf('categoryId', filters.categoryIds));
+    }
+    if (filters.payeeIds) where.push(oneOf('payeeId', filters.payeeIds));
+    if (filters.amountMin !== undefined || filters.amountMax !== undefined) {
+      where.push({
+        amount: { gte: filters.amountMin, lte: filters.amountMax },
+      });
+    }
+    if (filters.text) {
+      // Prisma passes `contains` into a LIKE pattern as it is: escaped here,
+      // `%` and `_` are the characters the user typed, not wildcards.
+      const contains = {
+        contains: filters.text.replace(/[\\%_]/g, '\\$&'),
+        mode: 'insensitive' as const,
+      };
+      where.push({
+        OR: [
+          { notes: contains },
+          { description: contains },
+          { importedPayee: contains },
+        ],
+      });
+    }
+    if (after) {
+      const date = toDbDate(after.date);
+      where.push({
+        OR: [
+          { date: { lt: date } },
+          { date, createdAt: { lt: after.createdAt } },
+          { date, createdAt: after.createdAt, id: { lt: after.id } },
+        ],
+      });
+    }
+    return this.prisma.transaction.findMany({
+      where: { AND: where },
+      orderBy: [{ date: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }],
+      take,
+    });
+  }
+
   /** The transaction, or null if the user has none with the id. */
   async findById(id: string): Promise<Transaction | null> {
     return this.prisma.transaction.findUnique({ where: { id } });
@@ -132,6 +212,21 @@ export class TransactionsRepository {
     });
     return new Map(sides.map((side) => [side.id, side.accountId]));
   }
+}
+
+/**
+ * A filter on a reference that may be absent: any of the ids, or none when
+ * `null` is among them.
+ */
+function oneOf(
+  field: 'categoryId' | 'payeeId',
+  ids: (string | null)[],
+): Prisma.TransactionWhereInput {
+  const present = ids.filter((id): id is string => id !== null);
+  const alternatives: Prisma.TransactionWhereInput[] = [];
+  if (present.length > 0) alternatives.push({ [field]: { in: present } });
+  if (present.length < ids.length) alternatives.push({ [field]: null });
+  return { OR: alternatives };
 }
 
 /** The operations of a LockedLedger, on the transaction that holds the lock. */
