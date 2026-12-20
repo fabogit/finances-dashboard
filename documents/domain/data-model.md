@@ -80,13 +80,13 @@ A dated movement of money or value on one account.
 | --- | --- | --- | --- |
 | `id` | UUID | yes | |
 | `userId` | UUID | yes | |
-| `accountId` | UUID → `Account` | yes | Every transaction belongs to exactly one account: a balance is the sum of its account's transactions (D-11). |
+| `accountId` | UUID → `Account` | yes | Every transaction belongs to exactly one account: a balance is the sum of its account's transactions (D-11). Fixed once written: a transaction does not move to another account (D-145). |
 | `kind` | `TransactionKind` | yes | `REGULAR`, `TRANSFER`, `STARTING_BALANCE` or `ADJUSTMENT` (D-25, [ADR-0008](../adr/0008-transaction-kind.md)). An `ADJUSTMENT` can be converted to `REGULAR` (D-69). |
 | `date` | date | yes | Calendar date, as the bank gives it (D-30). |
 | `time` | time | no | Local time, when the source provides one; used by deduplication (D-16, D-30). |
 | `amount` | money | yes | Signed: positive in, negative out. |
 | `categoryId` | UUID → `Category` | no | `null` means uncategorised (D-28). Only a category, never a group (D-27). Only on a `REGULAR` transaction of an on-budget account, or on the on-budget side of a `TRANSFER` that crosses the on/off-budget boundary (D-69, D-71, D-96). |
-| `payeeId` | UUID → `Payee` | no | Who was paid or who paid (D-12, D-22). Always `null` on a `TRANSFER` (D-72). |
+| `payeeId` | UUID → `Payee` | no | Who was paid or who paid (D-12, D-22). Only on a `REGULAR` transaction: always `null` on a `TRANSFER` (D-72), and on an `ADJUSTMENT`, which is no payment until it is converted ([balances § API](../flows/balances.md#api)). |
 | `notes` | text | no | Plain free text; a rule can set it (D-23, D-78). Advanced notes are post-MVP (D-33). |
 | `transferId` | UUID → `Transaction` | no | The other side of a transfer; set on both sides, only when `kind` is `TRANSFER` (D-24, D-70). |
 | `description` | text | no | The bank's description as imported, kept for rules and deduplication (D-22, D-23). |

@@ -16,7 +16,10 @@ export const SEARCH_MAX_LIMIT = 200;
 /** The most ids a filter takes: more than any account or category list holds. */
 export const SEARCH_MAX_IDS = 100;
 
-/** The longest text to look for. */
+/**
+ * The longest text to look for: a phrase of a description or of the notes
+ * holds in it, and it bounds the pattern the database matches on every row.
+ */
 export const SEARCH_TEXT_MAX_LENGTH = 100;
 
 /** A list of ids, where `null` stands for "none" (uncategorised, no payee). */

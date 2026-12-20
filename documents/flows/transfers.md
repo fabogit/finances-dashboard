@@ -2,7 +2,7 @@
 
 Money moved between two of the user's own accounts: a linked pair of transactions with opposite amounts. When one side is created, the other is generated; when the other account is imported later, the generated side is recognised instead of duplicated. Models and fields are defined in the [data model](../domain/data-model.md).
 
-**Decisions:** D-24 (linked pair, generated counterpart, manual transfers through `POST /transfers`), D-25 (kind `TRANSFER`; only transfers that cross the on/off-budget boundary count as income or spending, [ADR-0008](../adr/0008-transaction-kind.md)), D-28 (transfers between on-budget accounts are uncategorised), D-16 (approximate matching recognises the generated side, [ADR-0007](../adr/0007-layered-deduplication.md)), D-11 (balances derived, so both balances are right at once), D-70 (each side points to the other), D-71 (the category on the on-budget side only), D-72 (no payee on transfers), D-73 (what stays in sync, and linking existing transactions), D-114 (no counterpart before the other account's starting balance), D-115 (a side on a closed account).
+**Decisions:** D-24 (linked pair, generated counterpart, manual transfers through `POST /transfers`), D-25 (kind `TRANSFER`; only transfers that cross the on/off-budget boundary count as income or spending, [ADR-0008](../adr/0008-transaction-kind.md)), D-28 (transfers between on-budget accounts are uncategorised), D-16 (approximate matching recognises the generated side, [ADR-0007](../adr/0007-layered-deduplication.md)), D-11 (balances derived, so both balances are right at once), D-70 (each side points to the other), D-71 (the category on the on-budget side only), D-72 (no payee on transfers), D-73 (what stays in sync, and linking existing transactions), D-114 (no counterpart before the other account's starting balance), D-115 (a side on a closed account), D-139 and D-144 (the account lock of both accounts), D-145 (what becomes a side, zero, no unlinking, no change of account).
 
 ## Behaviour
 
@@ -13,9 +13,10 @@ A transfer is two transactions with `Transaction.kind` = `TRANSFER`, one on each
 ### Creating a transfer
 
 - **By hand:** `POST /transfers` with the source account, the destination account, the amount and the date (D-24). Both sides are created with that date: the source with the negative amount, the destination with the positive one.
-- **From an existing transaction:** the user, a rule or the import preview marks a transaction as a transfer to another account (D-23, D-24). It becomes the first side and keeps its date and amount; the counterpart is generated on the other account with the same date and the opposite amount.
-- **By linking two existing transactions:** two transactions on different accounts of the user, with exactly opposite amounts, can be linked into a transfer (D-73). Both become `TRANSFER`, point to each other and keep their dates; the category follows the [Category](#category) rules. Merging an imported row with a generated side is this same operation.
+- **From an existing transaction:** the user, a rule or the import preview marks a transaction as a transfer to another account (D-23, D-24). It becomes the first side and keeps its date, amount and notes; the counterpart is generated on the other account with the same date, the opposite amount and the same notes. Only a `REGULAR` transaction with an amount other than 0 becomes a side: an adjustment is converted first (D-69), and a starting balance or a side of another transfer never does (D-145).
+- **By linking two existing transactions:** two `REGULAR` transactions on different accounts of the user, with exactly opposite amounts other than 0, can be linked into a transfer (D-73, D-145). Both become `TRANSFER`, point to each other and keep their dates; the category follows the [Category](#category) rules. Merging an imported row with a generated side is this same operation.
 - **Before the other account's starting balance:** a transfer whose counterpart would be dated before the starting balance of the account it is generated on is rejected, whichever way it is created (by hand, from an existing transaction, by a rule, or the closing transfer of an account), with an error that names that account and its opening date. The starting balance already contains every movement before its date ([balances flow](balances.md#opening-an-account), D-65); to record the transfer, the user first moves it back (D-114, TRF-11). In the import preview such a row is flagged as before the starting balance. Linking two existing transactions is not affected: both already exist after their starting balances.
+- **Under the lock of both accounts:** every way of creating a transfer, and every edit or deletion of a side, takes the account lock of both accounts at once, in one query and in order of id, and reads again under it what it decides on, such as the starting balance of the other account ([balances § Concurrent writes](balances.md#concurrent-writes), D-139, D-144).
 - **In the import preview** a transfer is only ever a suggestion, confirmed by the user (D-24): from a rule, or from the heuristic "opposite amount on another of the user's accounts, date within a few days". The details are in the [import flow](import.md#transfer-suggestions).
 
 ### When the other side is imported later
@@ -44,6 +45,8 @@ As in Actual Budget (D-73):
 - **In sync:** the amount and the notes. Changing one side's amount changes the other's to the opposite; changing one side's notes changes the other's.
 - **Independent:** the date, because banks book the two sides on different days, and the category, which only the on-budget side can carry.
 
+A side is edited and deleted through the transaction routes ([API](#api)). Its amount cannot become 0, its account never changes, and it does not turn back into a `REGULAR` transaction: there is no unlinking, so a transfer recorded by mistake is deleted, which deletes both sides, and the transactions are recorded again (D-145).
+
 ### Deleting a transfer
 
 Deleting either side deletes both, in one database transaction (D-24, as in Actual Budget).
@@ -62,14 +65,30 @@ Deleting either side deletes both, in one database transaction (D-24, as in Actu
 - **The two sides booked on different days** (−500 on 5 October, +500 on 6 October): the pair stays linked; each balance moves on its own date (TRF-4).
 - **The other side never imported** (cash, an off-budget account updated by hand): the generated side stays as it is and keeps the destination balance right (TRF-3).
 - **The generated side not recognised at import** (the bank date falls outside the window): the row appears in the preview as a new transaction, not as a duplicate; the user can still merge it by hand or discard it. Nothing is merged or dropped silently (D-16).
-- **Source and destination are the same account:** rejected (TRF-8).
-- **A side on a closed account:** follows the rules for closed accounts in the [balances flow](balances.md#closing-and-deleting-an-account): no new transfer to or from it; the amount and the deletion of an existing pair are rejected from either side, while the notes and the category of the on-budget side can change (D-115, BAL-16).
+- **Source and destination are the same account:** rejected (TRF-8), whichever way the transfer is created.
+- **An amount of 0:** a transfer moves something. A transfer by hand of 0 is refused by the schema, a side edited to 0 answers `422 TRANSFER_AMOUNT_ZERO`, a transaction of 0 does not become a side, and two transactions of 0 are not linked (D-145).
+- **What becomes a side:** only a `REGULAR` transaction (D-145). An adjustment is converted into a `REGULAR` transaction first (D-69); a starting balance never becomes one, and a side of a transfer is not linked to a third transaction.
+- **Unlinking a transfer, or moving a side to another account:** not available; the transfer is deleted and recorded again (D-145).
+- **A side on a closed account:** follows the rules for closed accounts in the [balances flow](balances.md#closing-and-deleting-an-account): no new transfer to or from it; the amount and the deletion of an existing pair are rejected from either side, while the notes and the category of the on-budget side can change (D-115, BAL-16). Enforced by #134, which brings closing an account; until then no account can be closed.
 - **A counterpart before the other account's starting balance:** rejected (D-114, TRF-11).
 
 ## Divergences from Actual Budget
 
 1. **Transaction kind.** Actual Budget recognises a transfer by its transfer payee; here a transfer has its own kind, `TRANSFER`, which the analytics rule reads directly (D-25, [ADR-0008](../adr/0008-transaction-kind.md)).
 2. **No transfer payees.** In Actual Budget the payee of a transfer *is* the other account, through one transfer payee per account. Here a transfer has no payee: the link is the other transaction, and rules use a "transfer to account" action (D-23, D-72).
+
+## API
+
+The routes of the core, under `/api/v1`; Swagger (`/docs`) has every schema. Amounts are in cents, dates are `YYYY-MM-DD`. Errors use the format of the exception filter, with the code in `error`; a failed validation is a `400` whose message starts with the field. A creation answers both sides, `{ from, to }`, `from` being the side with the negative amount.
+
+| Route | What | Errors |
+| --- | --- | --- |
+| `POST /transfers` | `{ fromAccountId, toAccountId, amount, date, categoryId?, notes? }`: records a transfer by hand; `amount` is positive, the source gets it negative (TRF-1) | `422 UNKNOWN_ACCOUNT`, `422 UNKNOWN_CATEGORY`, `422 TRANSFER_SAME_ACCOUNT`, `422 DATE_BEFORE_STARTING_BALANCE`, `422 COUNTERPART_BEFORE_STARTING_BALANCE`, `422 CATEGORY_NOT_ALLOWED`, `503 ACCOUNT_BUSY` |
+| `POST /transfers/from-transaction` | `{ transactionId, accountId, categoryId? }`: the transaction becomes the first side, the counterpart is generated on `accountId` | `422 UNKNOWN_TRANSACTION`, `422 UNKNOWN_ACCOUNT`, `422 UNKNOWN_CATEGORY`, `422 NOT_TRANSFERABLE`, `422 TRANSFER_SAME_ACCOUNT`, `422 TRANSFER_AMOUNT_ZERO`, `422 TRANSFER_AMOUNT_OUT_OF_RANGE`, `422 COUNTERPART_BEFORE_STARTING_BALANCE`, `422 CATEGORY_NOT_ALLOWED`, `503 ACCOUNT_BUSY` |
+| `POST /transfers/links` | `{ transactionIds: [a, b] }`: links two transactions into a transfer; answers `200` (TRF-10) | `422 UNKNOWN_TRANSACTION`, `422 NOT_TRANSFERABLE`, `422 TRANSFER_SAME_ACCOUNT`, `422 AMOUNTS_NOT_OPPOSITE`, `503 ACCOUNT_BUSY` |
+| `PATCH /transactions/:id`, `DELETE /transactions/:id` | Edit or delete a side ([balances § API](balances.md#api)): the amount and the notes change on both sides, the deletion deletes both (TRF-5, TRF-9) | on a side also `422 PAYEE_NOT_ALLOWED`, `422 TRANSFER_AMOUNT_ZERO`, `422 TRANSFER_AMOUNT_OUT_OF_RANGE`, and `409 KIND_NOT_CONVERTIBLE` for `kind: 'REGULAR'` |
+
+`categoryId` in a creation is allowed only when the transfer crosses the on/off-budget boundary, and goes on its on-budget side; without it, a transaction that becomes a side keeps its category only if it is that side, and linking keeps a category only there ([Category](#category)). `TRANSFER_AMOUNT_OUT_OF_RANGE` answers the one amount whose opposite does not fit in an amount, −21,474,836.48 (D-59). An account, a category or a transaction of another user in a body answers the `422` of an id that does not exist, naming the field (D-143); a side of another user answers `404 TRANSACTION_NOT_FOUND`, as one that does not exist (D-48). A `503 ACCOUNT_BUSY` carries `Retry-After`; nothing was written, and the same request can be sent again. The statuses follow the convention of [architecture § Backend core modules](../architecture/overview.md#backend-core-modules) (D-140).
 
 ## Examples
 

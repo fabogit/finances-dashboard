@@ -58,7 +58,7 @@ const rows = await this.prisma.$queryRaw<Row[]>`
 `;
 ```
 
-   **The account lock** (D-139) is such a raw query: a write that reads the balance of an account, or the dates of its transactions, before writing one locks the account row first, inside its database transaction, and filters it on the user like any raw query. Every flow that writes transactions on an account takes it (`AccountsRepository.withLockedAccount`, or `withLockedAccounts` for several accounts, all in one query in order of id, [architecture § Backend core modules](../../documents/architecture/overview.md#backend-core-modules)). Another user's account is then neither found nor waited for, and answers like one that does not exist; with several, one missing makes the write fail:
+   **The account lock** (D-139) is such a raw query: a write that reads the balance of an account, or the dates of its transactions, before writing one locks the account row first, inside its database transaction, and filters it on the user like any raw query. Every flow that writes transactions on an account takes it through `AccountLock`, exported by the accounts module (`run(ids, work)`, all the accounts in one query in order of id, [architecture § Backend core modules](../../documents/architecture/overview.md#backend-core-modules), D-144). Another user's account is then neither found nor waited for, and answers like one that does not exist; with several, one missing makes the write fail:
 
 ```typescript
 await this.prisma.$transaction(async (tx) => {
