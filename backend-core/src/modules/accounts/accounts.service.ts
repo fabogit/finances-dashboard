@@ -249,6 +249,24 @@ export class AccountsService {
   }
 
   /**
+   * Reopens a closed account (D-81): `closedAt` goes back to null, its
+   * history is untouched, and it accepts transactions again. Under the
+   * account lock, like the closure. An account that is open is answered as
+   * it is, not even `updatedAt` changes: there is nothing different to ask,
+   * while a second closure may name another account (balances.md).
+   */
+  async reopen(id: string): Promise<AccountResponse> {
+    try {
+      await this.accounts.withLockedAccount(id, async (account) => {
+        if (account.closedAt) await account.reopen();
+      });
+    } catch (error) {
+      throw translate(error);
+    }
+    return this.get(id);
+  }
+
+  /**
    * Deletes an account that has no transaction but a starting balance of 0,
    * with that starting balance, unless a savings goal uses it (D-106), under
    * the account lock, so that a

@@ -62,6 +62,8 @@ export interface LockedAccount {
   pairWriter: PairWriter;
   /** Sets `closedAt` (D-63). */
   close(date: CalendarDate): Promise<void>;
+  /** Sets `closedAt` back to null (D-81). */
+  reopen(): Promise<void>;
   /**
    * The names of the savings goals on the account, archived ones included,
    * by name (D-106): read under the lock, so a goal written meanwhile waits
@@ -405,6 +407,9 @@ function lockedAccount(
         where: { id },
         data: { closedAt: toDbDate(date) },
       });
+    },
+    reopen: async () => {
+      await tx.account.update({ where: { id }, data: { closedAt: null } });
     },
     hasTransactions: async () =>
       (await tx.transaction.count({

@@ -159,6 +159,22 @@ export class AccountsController {
     return this.accounts.close(id, dto);
   }
 
+  @Post(':id/reopen')
+  @HttpCode(HttpStatus.OK)
+  @SerializeOptions({ schema: accountResponseSchema })
+  @ApiResponse({
+    status: HttpStatus.OK,
+    description:
+      'The account, open again with its history untouched (D-81); an open account is answered as it is',
+    standardSchema: accountResponseSchema,
+  })
+  @ApiAccountErrors('ACCOUNT_NOT_FOUND', 'ACCOUNT_BUSY')
+  reopen(
+    @Param('id', { schema: accountIdSchema }) id: string,
+  ): Promise<AccountResponse> {
+    return this.accounts.reopen(id);
+  }
+
   @Delete(':id')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiResponse({

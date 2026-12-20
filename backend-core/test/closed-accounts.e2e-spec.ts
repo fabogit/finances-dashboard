@@ -154,6 +154,13 @@ describe('Transactions of a closed account (E2E)', () => {
     );
     expectClosed(await remove(checkingSide, 409), 'Old savings');
     expect(await balanceAt(ledger, oldSavings, '2026-11-01')).toBe(0);
+
+    // Reopened, the account accepts the change.
+    await post(`${ACCOUNTS}/${oldSavings}/reopen`, {}, 200);
+    await patch(bookshop, { amount: -4500 }, 200);
+    expect(await balanceAt(ledger, oldSavings, '2026-09-11')).toBe(10000);
+    expect(await balanceAt(ledger, oldSavings, '2026-09-12')).toBe(5500);
+    expect(await balanceAt(ledger, oldSavings, '2026-11-01')).toBe(-500);
   });
 
   it('BAL-9: a transaction added to a closed account is rejected', async () => {

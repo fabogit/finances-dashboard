@@ -15,6 +15,7 @@ import {
   openAccount,
   TRANSACTIONS,
   TransferBody,
+  TRANSFERS,
 } from './support/transactions.js';
 
 /** Today in the examples: 2026-11-01, in the user's time zone (Europe/Rome). */
@@ -446,6 +447,64 @@ describe('Account lifecycle (E2E)', () => {
 
     it('answers 400 for an id that is not a uuid', async () => {
       await request(ledger.server).delete(`${ACCOUNTS}/not-an-id`).expect(400);
+    });
+  });
+
+  describe('POST /accounts/:id/reopen', () => {
+    const reopen = async (id: string, status = 200) =>
+      (
+        await request(ledger.server)
+          .post(`${ACCOUNTS}/${id}/reopen`)
+          .expect(status)
+      ).body as unknown;
+
+    it('BAL-14: reopening a closed account', async () => {
+      const oldSavings = await openAccount(ledger, {
+        name: 'Old savings',
+        amount: 30000,
+      });
+      const checking = await openAccount(ledger, {
+        name: 'Checking',
+        amount: 100000,
+      });
+      await close(oldSavings, { transferAccountId: checking });
+      const history = await request(ledger.server)
+        .get(`${ACCOUNTS}/${oldSavings}/balance-history`)
+        .expect(200);
+
+      const account = (await reopen(oldSavings)) as AccountBody;
+
+      expect(account.closedAt).toBeNull();
+      const after = await request(ledger.server)
+        .get(`${ACCOUNTS}/${oldSavings}/balance-history`)
+        .expect(200);
+      expect(after.body).toEqual(history.body);
+
+      await request(ledger.server)
+        .post(TRANSFERS)
+        .send({
+          fromAccountId: checking,
+          toAccountId: oldSavings,
+          amount: 20000,
+          date: '2026-12-01',
+        })
+        .expect(201);
+      expect(await balanceAt(ledger, oldSavings, '2026-12-01')).toBe(20000);
+    });
+
+    it('reopening an account that is open changes nothing, not even updatedAt', async () => {
+      const deposit = await openAccount(ledger, { name: 'Deposit' });
+      const before = await request(ledger.server)
+        .get(`${ACCOUNTS}/${deposit}`)
+        .expect(200);
+
+      expect(await reopen(deposit)).toEqual(before.body);
+    });
+
+    it('answers 404 for an account that does not exist', async () => {
+      expect(refusal(await reopen(MISSING_ID, 404)).error).toBe(
+        'ACCOUNT_NOT_FOUND',
+      );
     });
   });
 

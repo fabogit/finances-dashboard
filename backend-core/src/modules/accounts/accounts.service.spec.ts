@@ -47,6 +47,7 @@ function fakeRepository(overrides: Partial<LockedAccount> = {}) {
       accountName: () => Promise.resolve('Fineco'),
     },
     close: () => Promise.resolve(),
+    reopen: () => Promise.resolve(),
     goalNames: () => Promise.resolve([]),
     remove: () => Promise.resolve(),
     ...overrides,
