@@ -3,7 +3,8 @@ import request from 'supertest';
 import { toNameKey } from '../src/common/name-key.js';
 import { AccountMissingError } from '../src/modules/accounts/accounts.errors.js';
 import { AccountsRepository } from '../src/modules/accounts/accounts.repository.js';
-import { createUser } from './support/database.js';
+import { createCategory, createGroup, createUser } from './support/database.js';
+import { writeGoal } from './support/lifecycle.js';
 import {
   asUser,
   createLedgerApp,
@@ -65,6 +66,23 @@ describe('Accounts isolation (E2E)', () => {
         },
       ],
     });
+    // Its goal and its rule on the account: a deletion would take them too.
+    await writeGoal(
+      ledger,
+      { name: 'Holidays', accountId: othersAccount },
+      otherUser,
+    );
+    const rule = await ledger.db.rule.create({
+      data: { userId: otherUser, position: 1, conditionsOp: 'ALL' },
+    });
+    await ledger.db.ruleAction.create({
+      data: {
+        userId: otherUser,
+        ruleId: rule.id,
+        type: 'TRANSFER_TO',
+        accountId: othersAccount,
+      },
+    });
     vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
   });
 
@@ -85,6 +103,12 @@ describe('Accounts isolation (E2E)', () => {
     transactions: await ledger.db.transaction.findMany({
       where: { accountId: othersAccount },
       orderBy: { date: 'asc' },
+    }),
+    goals: await ledger.db.savingsGoal.findMany({
+      where: { userId: otherUser },
+    }),
+    ruleActions: await ledger.db.ruleAction.findMany({
+      where: { userId: otherUser },
     }),
   });
 
@@ -136,6 +160,36 @@ describe('Accounts isolation (E2E)', () => {
             .post(`${ACCOUNTS}/${othersAccount}/balance-adjustments`)
             .send({ balance: 0, date: '2026-03-31' }),
       ],
+      [
+        'POST /accounts/:id/close',
+        () =>
+          request(ledger.server)
+            .post(`${ACCOUNTS}/${othersAccount}/close`)
+            .send({}),
+      ],
+      [
+        'POST /accounts/:id/reopen',
+        () =>
+          request(ledger.server).post(`${ACCOUNTS}/${othersAccount}/reopen`),
+      ],
+      [
+        'DELETE /accounts/:id',
+        () => request(ledger.server).delete(`${ACCOUNTS}/${othersAccount}`),
+      ],
+      [
+        'POST /accounts/:id/forced-deletion/preview',
+        () =>
+          request(ledger.server).post(
+            `${ACCOUNTS}/${othersAccount}/forced-deletion/preview`,
+          ),
+      ],
+      [
+        'POST /accounts/:id/forced-deletion',
+        () =>
+          request(ledger.server).post(
+            `${ACCOUNTS}/${othersAccount}/forced-deletion`,
+          ),
+      ],
     ];
 
     it.each(routes)('%s', async (_, call) => {
@@ -150,6 +204,56 @@ describe('Accounts isolation (E2E)', () => {
       });
       expect(await othersState()).toEqual(before);
     });
+  });
+
+  describe("a closure that names another user's account or category (D-143)", () => {
+    it.each(['transferAccountId', 'categoryId'] as const)(
+      'answers 422 for %s, as an id that does not exist, and writes nothing',
+      async (field) => {
+        const mine = await request(ledger.server)
+          .post(ACCOUNTS)
+          .send({
+            name: 'Old savings',
+            type: 'SAVINGS',
+            isOnBudget: true,
+            startingBalance: { amount: 30000, date: '2026-03-01' },
+          })
+          .expect(201);
+        const myAccount = (mine.body as { id: string }).id;
+        const group = await createGroup(ledger.db, otherUser, 'Savings');
+        const othersCategory = await createCategory(
+          ledger.db,
+          otherUser,
+          group,
+          'Investments',
+        );
+        const body =
+          field === 'transferAccountId'
+            ? { transferAccountId: othersAccount }
+            : { categoryId: othersCategory };
+        const before = await othersState();
+
+        const res = await request(ledger.server)
+          .post(`${ACCOUNTS}/${myAccount}/close`)
+          .send(body)
+          .expect(422);
+
+        expect(res.body).toMatchObject({
+          error:
+            field === 'transferAccountId'
+              ? 'UNKNOWN_ACCOUNT'
+              : 'UNKNOWN_CATEGORY',
+        });
+        expect((res.body as { message: string }).message).toMatch(
+          new RegExp(`^${field}:`),
+        );
+        expect(await othersState()).toEqual(before);
+        const after = await request(ledger.server)
+          .get(`${ACCOUNTS}/${myAccount}`)
+          .expect(200);
+        expect(after.body).toMatchObject({ closedAt: null, balance: 30000 });
+      },
+    );
   });
 
   it("lists only the user's accounts, with their own balances", async () => {
