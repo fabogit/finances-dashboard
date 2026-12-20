@@ -18,7 +18,7 @@ Groups and categories are listed by name, ignoring case: the groups, and the cat
 
 ### Uncategorised
 
-A transaction without a category has `Transaction.categoryId` = `null` (D-28). There is no special "Uncategorized" category to create, protect or translate; analytics show `null` as a separate entry, and uncategorised transactions have a view of their own. A category the user names "Uncategorized" is allowed: it is a name like any other, and `null` stays the only uncategorised. Transfers between two on-budget accounts are always uncategorised (D-28, [transfers](transfers.md#category)).
+A transaction without a category has `Transaction.categoryId` = `null` (D-28). There is no special "Uncategorized" category to create, protect or translate; analytics show `null` as a separate entry, and uncategorised transactions have a view of their own: the transaction search with `categoryIds: [null]` ([balances § API](balances.md#api)). A category the user names "Uncategorized" is allowed: it is a name like any other, and `null` stays the only uncategorised. Transfers between two on-budget accounts are always uncategorised (D-28, [transfers](transfers.md#category)).
 
 ### Bootstrap categories
 

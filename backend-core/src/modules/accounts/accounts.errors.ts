@@ -20,9 +20,13 @@ export class AccountNameTakenError extends Error {
   }
 }
 
-/** The repository found no account of the user with the id. */
+/**
+ * The repository found no account of the user with the id; `ids` lists the
+ * ones missing when the lock was asked for several (AccountLock), so that a
+ * caller can name the field that referenced them.
+ */
 export class AccountMissingError extends Error {
-  constructor() {
+  constructor(readonly ids: string[] = []) {
     super('Account not found');
     this.name = 'AccountMissingError';
   }

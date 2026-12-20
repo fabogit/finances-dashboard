@@ -9,6 +9,7 @@ import { RequestContextModule } from './request-context/request-context.module.j
 import { AccountsModule } from './modules/accounts/accounts.module.js';
 import { CategoriesModule } from './modules/categories/categories.module.js';
 import { ScienceModule } from './modules/science/science.module.js';
+import { TransactionsModule } from './modules/transactions/transactions.module.js';
 
 @Module({
   imports: [
@@ -28,6 +29,7 @@ import { ScienceModule } from './modules/science/science.module.js';
     ScienceModule,
     AccountsModule,
     CategoriesModule,
+    TransactionsModule,
   ],
   controllers: [],
   providers: [],

@@ -8,25 +8,19 @@ import {
 } from '../../common/calendar-date.js';
 import { sumToCents } from '../../common/money.schema.js';
 import { uniqueFieldsOf } from '../../common/prisma-errors.js';
-import {
-  isRowLockBusy,
-  ROW_LOCK_TRANSACTION_OPTIONS,
-  setLockTimeout,
-} from '../../common/row-lock.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { MissingUserContextError } from '../../prisma/user-scope.js';
 import { RequestContext } from '../../request-context/request-context.js';
 import { StartingBalance } from './account.mapper.js';
 import {
-  AccountBusyError,
+  AccountLock,
+  AccountState,
+  ScopedTransaction,
+} from './account-lock.js';
+import {
   AccountMissingError,
   AccountNameTakenError,
 } from './accounts.errors.js';
-
-/** The scoped client inside an interactive `$transaction`. */
-type ScopedTransaction = Parameters<
-  Parameters<PrismaService['$transaction']>[0]
->[0];
 
 /** An account with its starting balance. */
 export interface AccountWithStart {
@@ -85,10 +79,15 @@ export interface NewAccount {
  */
 @Injectable()
 export class AccountsRepository {
+  /** The account lock, the same that AccountsModule exports (stateless). */
+  private readonly lock: AccountLock;
+
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
     private readonly cls: ClsService<RequestContext>,
-  ) {}
+  ) {
+    this.lock = new AccountLock(prisma, cls);
+  }
 
   /** The user of the request context (D-128). */
   private userId(operation: string): string {
@@ -204,67 +203,19 @@ export class AccountsRepository {
   }
 
   /**
-   * Runs `work` in a database transaction that first locks the rows of every
-   * account in `ids`, in one query and in order of id (D-139): a write that
-   * changes several accounts, such as a transfer, takes them all at once, so
-   * two writes that name the same accounts in different orders queue on the
-   * first of them instead of deadlocking. `work` gets the accounts in the
-   * order of `ids`, a repeated id once per mention. The lock is raw SQL, which
-   * the extension does not see: it filters on the user of the context itself,
-   * so another user's account is never locked nor waited for, and is missing
-   * like one that does not exist (AccountMissingError, when any is missing).
-   * A wait for the lock is bounded: past ROW_LOCK_TIMEOUT_MS, or when the
-   * transaction cannot start or finish in time, nothing is written and it
-   * throws AccountBusyError (src/common/row-lock.ts).
+   * Runs `work` under the lock of every account in `ids`, in one query and in
+   * order of id (D-139), through AccountLock: `work` gets the accounts in the
+   * order of `ids`, with the operations of this module. AccountMissingError
+   * when any is missing, AccountBusyError when the lock is not taken in time.
    */
   async withLockedAccounts<T>(
     ids: string[],
     work: (accounts: LockedAccount[]) => Promise<T>,
   ): Promise<T> {
     const userId = this.userId('lock');
-    // PostgreSQL answers a uuid in lower case, whatever case it was given in.
-    const wanted = ids.map((id) => id.toLowerCase());
-    const unique = [...new Set(wanted)];
-    try {
-      return await this.prisma.$transaction(async (tx) => {
-        // A wait for the lock past ROW_LOCK_TIMEOUT_MS fails, rather than
-        // holding a connection until the holder lets go (D-139).
-        await tx.$queryRaw(setLockTimeout());
-        // One query, in order of id: two writes that lock the same accounts
-        // queue on the first of them and cannot deadlock (D-139).
-        const rows = await tx.$queryRaw<
-          { id: string; closedAt: Date | null }[]
-        >`
-        SELECT "id", "closedAt" FROM "Account"
-        WHERE "id" = ANY(${unique}::uuid[]) AND "userId" = ${userId}::uuid
-        ORDER BY "id"
-        FOR UPDATE`;
-        if (rows.length !== unique.length) throw new AccountMissingError();
-        const closedAt = new Map(rows.map((row) => [row.id, row.closedAt]));
-        const starts = await tx.transaction.findMany({
-          where: { accountId: { in: unique }, kind: 'STARTING_BALANCE' },
-          select: { id: true, accountId: true, amount: true, date: true },
-        });
-        const startOf = new Map(
-          starts.map((start) => [start.accountId, start]),
-        );
-        const locked = new Map(
-          unique.map((id) => {
-            const start = startOf.get(id);
-            if (!start)
-              throw new Error(`Account ${id} has no starting balance`);
-            return [
-              id,
-              lockedAccount(tx, userId, id, closedAt.get(id) ?? null, start),
-            ];
-          }),
-        );
-        return work(wanted.map((id) => locked.get(id) as LockedAccount));
-      }, ROW_LOCK_TRANSACTION_OPTIONS);
-    } catch (error) {
-      if (isRowLockBusy(error)) throw new AccountBusyError();
-      throw error;
-    }
+    return this.lock.run(ids, (tx, accounts) =>
+      work(accounts.map((account) => lockedAccount(tx, userId, account))),
+    );
   }
 
   /** Every account of the user, by name ignoring case, with its starting balance. */
@@ -382,14 +333,13 @@ function isRecordMissing(error: unknown): boolean {
 function lockedAccount(
   tx: ScopedTransaction,
   userId: string,
-  id: string,
-  closedAt: Date | null,
-  start: { id: string; amount: number; date: Date },
+  account: AccountState,
 ): LockedAccount {
+  const { id, startingBalance: start } = account;
   return {
     id,
-    closedAt: closedAt ? fromDbDate(closedAt) : null,
-    startingBalance: { amount: start.amount, date: fromDbDate(start.date) },
+    closedAt: account.closedAt,
+    startingBalance: { amount: start.amount, date: start.date },
     balanceAt: async (date) => {
       const result = await tx.transaction.aggregate({
         where: { accountId: id, date: { lte: toDbDate(date) } },
