@@ -11,6 +11,8 @@ import { createTransferSchema } from './dto/create-transfer.dto.js';
 import type { CreateTransferDto } from './dto/create-transfer.dto.js';
 import { transferPairSchema } from './dto/transaction-response.dto.js';
 import type { TransferPair } from './dto/transaction-response.dto.js';
+import { transferFromTransactionSchema } from './dto/transfer-from-transaction.dto.js';
+import type { TransferFromTransactionDto } from './dto/transfer-from-transaction.dto.js';
 import { TransfersService } from './transfers.service.js';
 
 /**
@@ -43,5 +45,32 @@ export class TransfersController {
     @Body({ schema: createTransferSchema }) dto: CreateTransferDto,
   ): Promise<TransferPair> {
     return this.transfers.create(dto);
+  }
+
+  @Post('from-transaction')
+  @SerializeOptions({ schema: transferPairSchema })
+  @ApiResponse({
+    status: HttpStatus.CREATED,
+    description:
+      'The transaction, now a side of the transfer, and the counterpart generated on accountId: from has the negative amount',
+    standardSchema: transferPairSchema,
+  })
+  @ApiTransactionErrors(
+    'UNKNOWN_TRANSACTION',
+    'UNKNOWN_ACCOUNT',
+    'UNKNOWN_CATEGORY',
+    'NOT_TRANSFERABLE',
+    'TRANSFER_SAME_ACCOUNT',
+    'TRANSFER_AMOUNT_ZERO',
+    'TRANSFER_AMOUNT_OUT_OF_RANGE',
+    'COUNTERPART_BEFORE_STARTING_BALANCE',
+    'CATEGORY_NOT_ALLOWED',
+    'ACCOUNT_BUSY',
+  )
+  fromTransaction(
+    @Body({ schema: transferFromTransactionSchema })
+    dto: TransferFromTransactionDto,
+  ): Promise<TransferPair> {
+    return this.transfers.fromTransaction(dto);
   }
 }

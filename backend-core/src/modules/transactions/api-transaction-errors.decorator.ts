@@ -38,6 +38,16 @@ export const TRANSACTION_ERRORS = {
     description:
       'payeeId is not a payee of the user: it does not exist or belongs to another user (D-143)',
   },
+  UNKNOWN_TRANSACTION: {
+    status: HttpStatus.UNPROCESSABLE_ENTITY,
+    description:
+      'A transaction in the body is not one of the user: it does not exist or belongs to another user (D-143)',
+  },
+  NOT_TRANSFERABLE: {
+    status: HttpStatus.UNPROCESSABLE_ENTITY,
+    description:
+      'Only a REGULAR transaction becomes a side of a transfer: not a starting balance, an adjustment or a side of another transfer',
+  },
   DATE_BEFORE_STARTING_BALANCE: {
     status: HttpStatus.UNPROCESSABLE_ENTITY,
     description:

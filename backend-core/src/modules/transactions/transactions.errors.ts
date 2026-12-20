@@ -145,3 +145,17 @@ export function counterpartBeforeStartingBalance(
     'COUNTERPART_BEFORE_STARTING_BALANCE',
   );
 }
+
+/**
+ * Only a REGULAR transaction becomes a side of a transfer: a starting
+ * balance, an adjustment or a side of another transfer does not (K-Q13).
+ */
+export function notTransferable(
+  field: string,
+  kind: string,
+): UnprocessableEntityException {
+  return new UnprocessableEntityException(
+    `${field}: a ${kind} cannot become a side of a transfer; only a REGULAR transaction does`,
+    'NOT_TRANSFERABLE',
+  );
+}

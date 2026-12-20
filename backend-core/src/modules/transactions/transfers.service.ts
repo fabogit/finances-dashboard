@@ -1,16 +1,22 @@
 import { Injectable } from '@nestjs/common';
 import { Transaction } from '@prisma/client';
+import { fromDbDate } from '../../common/calendar-date.js';
 import { AccountState } from '../accounts/account-lock.js';
 import {
   AccountMissingError,
   dateBeforeStartingBalance,
 } from '../accounts/accounts.errors.js';
+import { fitsInCents } from '../../common/money.schema.js';
 import { CreateTransferDto } from './dto/create-transfer.dto.js';
+import { TransferFromTransactionDto } from './dto/transfer-from-transaction.dto.js';
 import { TransferPair } from './dto/transaction-response.dto.js';
 import { toTransactionResponse } from './transaction.mapper.js';
 import {
   categoryNotAllowed,
   counterpartBeforeStartingBalance,
+  notTransferable,
+  transferAmountOutOfRange,
+  transferAmountZero,
   transferSameAccount,
   unknownReference,
 } from './transactions.errors.js';
@@ -86,6 +92,85 @@ export class TransfersService {
           ? 'fromAccountId'
           : 'toAccountId';
         throw unknownReference(field, 'UNKNOWN_ACCOUNT');
+      }
+      throw translate(error);
+    }
+    return toPair(pair[0], pair[1]);
+  }
+
+  /**
+   * Turns a REGULAR transaction into the first side of a transfer (R7): it
+   * loses its payee (D-72) and keeps its category only on the on-budget side
+   * of a crossing (D-71); the counterpart gets the opposite amount, the same
+   * date and the same notes on `accountId`, which must not open after that
+   * date (D-114).
+   */
+  async fromTransaction(
+    dto: TransferFromTransactionDto,
+  ): Promise<TransferPair> {
+    const accountIds = await this.transactions.accountsOf(dto.transactionId);
+    if (!accountIds) {
+      throw unknownReference('transactionId', 'UNKNOWN_TRANSACTION');
+    }
+    const [sourceAccountId] = accountIds;
+    const targetId = dto.accountId.toLowerCase();
+    if (sourceAccountId === targetId) {
+      throw transferSameAccount('accountId');
+    }
+    let pair: [Transaction, Transaction];
+    try {
+      pair = await this.transactions.withLocked(
+        [sourceAccountId, targetId],
+        async (ledger, accounts) => {
+          const row = await ledger.find(dto.transactionId);
+          // Deleted, or moved to another account, while the lock was awaited.
+          if (!row || row.accountId !== sourceAccountId) {
+            throw unknownReference('transactionId', 'UNKNOWN_TRANSACTION');
+          }
+          if (row.kind !== 'REGULAR') {
+            throw notTransferable('transactionId', row.kind);
+          }
+          if (row.amount === 0) throw transferAmountZero();
+          if (!fitsInCents(-row.amount)) throw transferAmountOutOfRange();
+          const source = accounts.find((a) => a.id === sourceAccountId)!;
+          const target = accounts.find((a) => a.id === targetId)!;
+          const date = fromDbDate(row.date);
+          await checkCounterpartDate(ledger, target, date);
+          const crossing = source.isOnBudget !== target.isOnBudget;
+          let sourceCategory =
+            crossing && source.isOnBudget ? row.categoryId : null;
+          let targetCategory: string | null = null;
+          if (dto.categoryId !== undefined) {
+            assertCrossing(source, target);
+            await checkCategory(ledger, dto.categoryId);
+            if (source.isOnBudget) sourceCategory = dto.categoryId;
+            else targetCategory = dto.categoryId;
+          }
+          const counterpart = await ledger.create({
+            accountId: target.id,
+            kind: 'TRANSFER',
+            date,
+            amount: -row.amount,
+            categoryId: targetCategory,
+            notes: row.notes,
+            transferId: row.id,
+          });
+          const side = await ledger.update(row.id, {
+            kind: 'TRANSFER',
+            payeeId: null,
+            categoryId: sourceCategory,
+            transferId: counterpart.id,
+          });
+          return [side, counterpart];
+        },
+      );
+    } catch (error) {
+      if (error instanceof AccountMissingError) {
+        if (error.ids.includes(targetId)) {
+          throw unknownReference('accountId', 'UNKNOWN_ACCOUNT');
+        }
+        // The transaction's account was deleted, with it, meanwhile.
+        throw unknownReference('transactionId', 'UNKNOWN_TRANSACTION');
       }
       throw translate(error);
     }

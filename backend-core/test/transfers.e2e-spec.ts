@@ -14,7 +14,10 @@ import {
   netWorth,
   openAccount,
   TRANSFERS,
+  TransactionBody,
+  TRANSACTIONS,
   TransferBody,
+  writePayee,
 } from './support/transactions.js';
 
 // The examples of the transfers flow (documents/flows/transfers.md) and the
@@ -352,6 +355,241 @@ describe('Transfers (E2E)', () => {
       });
       expect(from.notes).toBe('Savings');
       expect(to.notes).toBe('Savings');
+    });
+  });
+
+  describe('from an existing transaction (POST /transfers/from-transaction)', () => {
+    const fromTransaction = (body: Record<string, unknown>) =>
+      request(ledger.server).post(`${TRANSFERS}/from-transaction`).send(body);
+
+    /** Creates a REGULAR transaction through the API and answers it. */
+    const regular = async (
+      body: Record<string, unknown>,
+    ): Promise<TransactionBody> =>
+      (await request(ledger.server).post(TRANSACTIONS).send(body).expect(201))
+        .body as TransactionBody;
+
+    it('turns a transaction into the first side and generates the counterpart', async () => {
+      const checking = await openAccount(ledger, { name: 'Checking' });
+      const deposit = await openAccount(ledger, { name: 'Deposit' });
+      const { categoryId } = await createCategory(ledger, 'Home', 'Other');
+      const payee = await writePayee(ledger, 'Bank transfer');
+      const row = await regular({
+        accountId: checking,
+        date: '2026-10-05',
+        amount: -8000,
+        categoryId,
+        payeeId: payee,
+        notes: 'To savings',
+      });
+
+      const res = await fromTransaction({
+        transactionId: row.id,
+        accountId: deposit,
+      }).expect(201);
+
+      const { from, to } = res.body as TransferBody;
+      expect(from).toMatchObject({
+        id: row.id,
+        accountId: checking,
+        kind: 'TRANSFER',
+        amount: -8000,
+        date: '2026-10-05',
+        // Between two on-budget accounts: no category (D-28), no payee (D-72).
+        categoryId: null,
+        payeeId: null,
+        notes: 'To savings',
+        transferId: to.id,
+      });
+      expect(to).toMatchObject({
+        accountId: deposit,
+        kind: 'TRANSFER',
+        amount: 8000,
+        date: '2026-10-05',
+        categoryId: null,
+        payeeId: null,
+        notes: 'To savings',
+        transferId: row.id,
+      });
+    });
+
+    it('keeps the category of the on-budget side of a transfer that crosses the boundary (D-71)', async () => {
+      const checking = await openAccount(ledger, { name: 'Checking' });
+      const brokerage = await openAccount(ledger, {
+        name: 'Brokerage',
+        isOnBudget: false,
+      });
+      const { categoryId } = await createCategory(
+        ledger,
+        'Savings',
+        'Investments',
+      );
+      const row = await regular({
+        accountId: checking,
+        date: '2026-10-15',
+        amount: -30000,
+        categoryId,
+      });
+
+      const res = await fromTransaction({
+        transactionId: row.id,
+        accountId: brokerage,
+      }).expect(201);
+
+      const { from, to } = res.body as TransferBody;
+      expect(from.categoryId).toBe(categoryId);
+      expect(to.categoryId).toBeNull();
+    });
+
+    it('puts the category of the body on the on-budget side, and only across the boundary', async () => {
+      const brokerage = await openAccount(ledger, {
+        name: 'Brokerage',
+        isOnBudget: false,
+      });
+      const checking = await openAccount(ledger, { name: 'Checking' });
+      const deposit = await openAccount(ledger, { name: 'Deposit' });
+      const { categoryId } = await createCategory(
+        ledger,
+        'Income',
+        'Investment income',
+        true,
+      );
+      const sale = await regular({
+        accountId: brokerage,
+        date: '2026-10-20',
+        amount: -100000,
+      });
+      const toSavings = await regular({
+        accountId: checking,
+        date: '2026-10-20',
+        amount: -100,
+      });
+
+      const res = await fromTransaction({
+        transactionId: sale.id,
+        accountId: checking,
+        categoryId,
+      }).expect(201);
+      const { from, to } = res.body as TransferBody;
+      expect(to).toMatchObject({ accountId: checking, categoryId });
+      expect(from.categoryId).toBeNull();
+
+      const refused = await fromTransaction({
+        transactionId: toSavings.id,
+        accountId: deposit,
+        categoryId,
+      }).expect(422);
+      expect((refused.body as ErrorBody).error).toBe('CATEGORY_NOT_ALLOWED');
+    });
+
+    it("D-114: rejects a counterpart before the other account's starting balance", async () => {
+      const checking = await openAccount(ledger, {
+        name: 'Checking',
+        date: '2026-01-01',
+      });
+      const deposit = await openAccount(ledger, {
+        name: 'Deposit',
+        date: '2026-06-01',
+      });
+      const row = await regular({
+        accountId: checking,
+        date: '2026-03-01',
+        amount: -30000,
+      });
+
+      const res = await fromTransaction({
+        transactionId: row.id,
+        accountId: deposit,
+      }).expect(422);
+
+      expect((res.body as ErrorBody).error).toBe(
+        'COUNTERPART_BEFORE_STARTING_BALANCE',
+      );
+      expect((res.body as ErrorBody).message).toContain('Deposit');
+      const read = await request(ledger.server)
+        .get(`${TRANSACTIONS}/${row.id}`)
+        .expect(200);
+      expect((read.body as TransactionBody).kind).toBe('REGULAR');
+    });
+
+    it('refuses the same account, what is not a REGULAR transaction, and 0 (TRF-8, K-Q10, K-Q13)', async () => {
+      const checking = await openAccount(ledger, {
+        name: 'Checking',
+        amount: 100000,
+        date: '2026-10-01',
+      });
+      const deposit = await openAccount(ledger, { name: 'Deposit' });
+      const row = await regular({
+        accountId: checking,
+        date: '2026-10-05',
+        amount: -100,
+      });
+      const zero = await regular({
+        accountId: checking,
+        date: '2026-10-05',
+        amount: 0,
+      });
+      const start = await ledger.db.transaction.findFirstOrThrow({
+        where: { accountId: checking, kind: 'STARTING_BALANCE' },
+      });
+      const adjustment = (
+        (
+          await request(ledger.server)
+            .post(`/api/v1/accounts/${checking}/balance-adjustments`)
+            .send({ balance: 50000, date: '2026-10-31' })
+            .expect(200)
+        ).body as { adjustment: { id: string } }
+      ).adjustment.id;
+      const { from } = await transferred({
+        fromAccountId: checking,
+        toAccountId: deposit,
+        amount: 100,
+        date: '2026-10-10',
+      });
+
+      const same = await fromTransaction({
+        transactionId: row.id,
+        accountId: checking,
+      }).expect(422);
+      expect((same.body as ErrorBody).error).toBe('TRANSFER_SAME_ACCOUNT');
+      for (const id of [start.id, adjustment, from.id]) {
+        const res = await fromTransaction({
+          transactionId: id,
+          accountId: deposit,
+        }).expect(422);
+        expect((res.body as ErrorBody).error).toBe('NOT_TRANSFERABLE');
+      }
+      const nothing = await fromTransaction({
+        transactionId: zero.id,
+        accountId: deposit,
+      }).expect(422);
+      expect((nothing.body as ErrorBody).error).toBe('TRANSFER_AMOUNT_ZERO');
+    });
+
+    it("answers 422 naming the field to a transaction or an account that is not the user's (D-143)", async () => {
+      const checking = await openAccount(ledger, { name: 'Checking' });
+      const row = await regular({
+        accountId: checking,
+        date: '2026-10-05',
+        amount: -100,
+      });
+
+      const transaction = await fromTransaction({
+        transactionId: MISSING_ID,
+        accountId: checking,
+      }).expect(422);
+      expect(transaction.body as ErrorBody).toMatchObject({
+        error: 'UNKNOWN_TRANSACTION',
+        message: expect.stringMatching(/^transactionId: /) as unknown,
+      });
+      const account = await fromTransaction({
+        transactionId: row.id,
+        accountId: MISSING_ID,
+      }).expect(422);
+      expect(account.body as ErrorBody).toMatchObject({
+        error: 'UNKNOWN_ACCOUNT',
+        message: expect.stringMatching(/^accountId: /) as unknown,
+      });
     });
   });
 });
