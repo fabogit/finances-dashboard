@@ -37,6 +37,12 @@ export interface LockedLedger {
   payeeExists(id: string): Promise<boolean>;
   create(row: NewTransaction): Promise<Transaction>;
   update(id: string, change: TransactionChange): Promise<Transaction>;
+  /**
+   * Deletes the transactions, the two sides of a transfer together (D-24):
+   * their `transferId` first, since each side's foreign key restricts the
+   * deletion of the other (D-127).
+   */
+  remove(ids: string[]): Promise<void>;
 }
 
 /** What an edit changes; a field left undefined stays as it is. */
@@ -165,5 +171,12 @@ function lockedLedger(tx: ScopedTransaction, userId: string): LockedLedger {
           notes: change.notes,
         },
       }),
+    remove: async (ids) => {
+      await tx.transaction.updateMany({
+        where: { id: { in: ids }, transferId: { not: null } },
+        data: { transferId: null },
+      });
+      await tx.transaction.deleteMany({ where: { id: { in: ids } } });
+    },
   };
 }

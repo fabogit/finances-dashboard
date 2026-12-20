@@ -159,6 +159,18 @@ export class TransactionsService {
   }
 
   /**
+   * Deletes a transaction under the lock of its accounts; a side of a
+   * transfer with the other side (D-24, TRF-5). A starting balance is deleted
+   * only with its account (D-65).
+   */
+  async remove(id: string): Promise<void> {
+    await this.onTransaction(id, async (ledger, { row, counterpart }) => {
+      if (row.kind === 'STARTING_BALANCE') throw startingBalanceReadOnly();
+      await ledger.remove(counterpart ? [row.id, counterpart.id] : [row.id]);
+    });
+  }
+
+  /**
    * Runs `work` on a transaction of the user under the lock of its accounts,
    * its own and, for a side of a transfer, the other side's, in order of id
    * (D-139). The accounts to lock are read first; under the lock the

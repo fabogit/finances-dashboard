@@ -1,7 +1,9 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
+  HttpCode,
   HttpStatus,
   Param,
   Patch,
@@ -86,5 +88,23 @@ export class TransactionsController {
     @Body({ schema: updateTransactionSchema }) dto: UpdateTransactionDto,
   ): Promise<TransactionResponse> {
     return this.transactions.update(id, dto);
+  }
+
+  @Delete(':id')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiResponse({
+    status: HttpStatus.NO_CONTENT,
+    description:
+      'The transaction is deleted; a side of a transfer with the other side (D-24)',
+  })
+  @ApiTransactionErrors(
+    'TRANSACTION_NOT_FOUND',
+    'STARTING_BALANCE_READ_ONLY',
+    'ACCOUNT_BUSY',
+  )
+  remove(
+    @Param('id', { schema: transactionIdSchema }) id: string,
+  ): Promise<void> {
+    return this.transactions.remove(id);
   }
 }

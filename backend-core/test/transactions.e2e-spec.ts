@@ -383,4 +383,82 @@ describe('Transactions (E2E)', () => {
       expect((res.body as ErrorBody).error).toBe('TRANSACTION_NOT_FOUND');
     });
   });
+
+  describe('deleting a transaction', () => {
+    it('deletes it, and the balance is as before', async () => {
+      const checking = await openAccount(ledger, {
+        name: 'Checking',
+        amount: 100000,
+        date: '2026-10-01',
+      });
+      const row = await created({
+        accountId: checking,
+        date: '2026-10-05',
+        amount: -2500,
+      });
+
+      await request(ledger.server)
+        .delete(`${TRANSACTIONS}/${row.id}`)
+        .expect(204);
+
+      await request(ledger.server).get(`${TRANSACTIONS}/${row.id}`).expect(404);
+      expect(await balanceAt(ledger, checking, '2026-10-31')).toBe(100000);
+    });
+
+    it('answers 404 to an id no transaction has', async () => {
+      const res = await request(ledger.server)
+        .delete(`${TRANSACTIONS}/${MISSING_ID}`)
+        .expect(404);
+      expect((res.body as ErrorBody).error).toBe('TRANSACTION_NOT_FOUND');
+    });
+  });
+
+  describe('the starting balance is never written by these routes (D-65, D-69)', () => {
+    it('refuses to edit or delete a starting balance, or to change a kind to it', async () => {
+      const checking = await openAccount(ledger, {
+        name: 'Checking',
+        amount: 100000,
+        date: '2026-10-01',
+      });
+      const { categoryId } = await createCategory(ledger, 'Home', 'Rent');
+      const start = await ledger.db.transaction.findFirstOrThrow({
+        where: { accountId: checking, kind: 'STARTING_BALANCE' },
+      });
+      const regular = await created({
+        accountId: checking,
+        date: '2026-10-05',
+        amount: -100,
+      });
+
+      for (const body of [
+        { notes: 'Opening' },
+        { amount: 1 },
+        { categoryId },
+        { kind: 'REGULAR' },
+      ]) {
+        const res = await request(ledger.server)
+          .patch(`${TRANSACTIONS}/${start.id}`)
+          .send(body)
+          .expect(409);
+        expect((res.body as ErrorBody).error).toBe(
+          'STARTING_BALANCE_READ_ONLY',
+        );
+      }
+      const deleted = await request(ledger.server)
+        .delete(`${TRANSACTIONS}/${start.id}`)
+        .expect(409);
+      expect((deleted.body as ErrorBody).error).toBe(
+        'STARTING_BALANCE_READ_ONLY',
+      );
+      await request(ledger.server)
+        .patch(`${TRANSACTIONS}/${regular.id}`)
+        .send({ kind: 'STARTING_BALANCE' })
+        .expect(400);
+
+      const starts = await ledger.db.transaction.findMany({
+        where: { kind: 'STARTING_BALANCE' },
+      });
+      expect(starts).toEqual([start]);
+    });
+  });
 });
