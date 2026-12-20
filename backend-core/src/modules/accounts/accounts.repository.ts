@@ -48,6 +48,13 @@ export interface LockedAccount {
   }): Promise<void>;
   /** Writes an `ADJUSTMENT`, with no category and no payee (D-69). */
   addAdjustment(amount: number, date: CalendarDate): Promise<Adjustment>;
+  /** Whether the account has a transaction other than its starting balance. */
+  hasTransactions(): Promise<boolean>;
+  /**
+   * Deletes the account with its transactions; the rules that reference it
+   * lose those references by the cascade of their foreign keys (D-91).
+   */
+  remove(): Promise<void>;
 }
 
 /** An `ADJUSTMENT` transaction as written. */
@@ -367,6 +374,17 @@ function lockedAccount(
         },
       });
       return { id: row.id, amount: row.amount, date: fromDbDate(row.date) };
+    },
+    hasTransactions: async () =>
+      (await tx.transaction.count({
+        where: { accountId: id, kind: { not: 'STARTING_BALANCE' } },
+        take: 1,
+      })) > 0,
+    remove: async () => {
+      // The foreign key of a transaction to its account restricts the
+      // deletion: the transactions go first (D-80).
+      await tx.transaction.deleteMany({ where: { accountId: id } });
+      await tx.account.delete({ where: { id } });
     },
     updateStartingBalance: async (change) => {
       await tx.transaction.update({

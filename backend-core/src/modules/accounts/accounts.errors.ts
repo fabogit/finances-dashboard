@@ -63,6 +63,18 @@ export function accountClosed(): ConflictException {
 }
 
 /**
+ * The account has transactions other than its starting balance, or a starting
+ * balance other than 0, so deleting it would change past balances and the past
+ * Net Worth: it is closed instead, or deleted by force (D-63, D-80).
+ */
+export function accountHasTransactions(): ConflictException {
+  return new ConflictException(
+    'The account has transactions, or a starting balance other than 0: close it, or delete it with its transactions by a forced deletion (D-63, D-80)',
+    'ACCOUNT_HAS_TRANSACTIONS',
+  );
+}
+
+/**
  * The new date of the starting balance falls after a transaction of the
  * account, which would then be dated before it (D-65).
  */

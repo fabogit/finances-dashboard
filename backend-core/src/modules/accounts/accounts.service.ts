@@ -11,6 +11,7 @@ import { toAccountResponse } from './account.mapper.js';
 import {
   accountClosed,
   accountBusy,
+  accountHasTransactions,
   AccountBusyError,
   AccountMissingError,
   AccountNameTakenError,
@@ -146,6 +147,27 @@ export class AccountsService {
       throw translate(error);
     }
     return this.get(id);
+  }
+
+  /**
+   * Deletes an account that has no transaction but a starting balance of 0,
+   * with that starting balance, under the account lock, so that a
+   * transaction written at the same time is either seen here or refused after
+   * (D-63, D-139). Any other account is closed, or deleted by force: as in
+   * Actual Budget, where a starting balance other than 0 is a transaction.
+   */
+  async remove(id: string): Promise<void> {
+    try {
+      await this.accounts.withLockedAccount(id, async (account) => {
+        if (account.startingBalance.amount !== 0) {
+          throw accountHasTransactions();
+        }
+        if (await account.hasTransactions()) throw accountHasTransactions();
+        await account.remove();
+      });
+    } catch (error) {
+      throw translate(error);
+    }
   }
 
   /**

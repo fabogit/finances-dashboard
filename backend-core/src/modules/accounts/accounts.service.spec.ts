@@ -32,6 +32,8 @@ function fakeRepository(overrides: Partial<LockedAccount> = {}) {
     updateStartingBalance: () => Promise.resolve(),
     addAdjustment: (amount, date) =>
       Promise.resolve({ id: 'adjustment', amount, date }),
+    hasTransactions: () => Promise.resolve(false),
+    remove: () => Promise.resolve(),
     ...overrides,
   };
   const repository = {

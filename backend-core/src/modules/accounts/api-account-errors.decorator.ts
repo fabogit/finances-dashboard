@@ -22,6 +22,11 @@ export const ACCOUNT_ERRORS = {
     description:
       'The account is closed: nothing that moves its balance is accepted until it is reopened (D-115)',
   },
+  ACCOUNT_HAS_TRANSACTIONS: {
+    status: HttpStatus.CONFLICT,
+    description:
+      'The account has transactions other than its starting balance, or a starting balance other than 0: close it, or delete it by force (D-63, D-80)',
+  },
   STARTING_BALANCE_AFTER_TRANSACTION: {
     status: HttpStatus.UNPROCESSABLE_ENTITY,
     description:

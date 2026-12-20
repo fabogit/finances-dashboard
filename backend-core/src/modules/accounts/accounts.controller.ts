@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   HttpStatus,
@@ -123,6 +124,22 @@ export class AccountsController {
     dto: UpdateStartingBalanceDto,
   ): Promise<AccountResponse> {
     return this.accounts.updateStartingBalance(id, dto);
+  }
+
+  @Delete(':id')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiResponse({
+    status: HttpStatus.NO_CONTENT,
+    description:
+      'The account is deleted with its starting balance; it had no other transaction, and a starting balance of 0 (D-63)',
+  })
+  @ApiAccountErrors(
+    'ACCOUNT_NOT_FOUND',
+    'ACCOUNT_HAS_TRANSACTIONS',
+    'ACCOUNT_BUSY',
+  )
+  remove(@Param('id', { schema: accountIdSchema }) id: string): Promise<void> {
+    return this.accounts.remove(id);
   }
 
   @Get(':id/balance')
