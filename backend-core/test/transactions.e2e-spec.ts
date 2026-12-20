@@ -461,4 +461,109 @@ describe('Transactions (E2E)', () => {
       expect(starts).toEqual([start]);
     });
   });
+
+  describe('adjustments (D-69)', () => {
+    /** "Checking" reconciled as in BAL-3: an ADJUSTMENT of −4.50 at 2026-10-31. */
+    const reconciled = async (isOnBudget = true) => {
+      const checking = await openAccount(ledger, {
+        name: 'Checking',
+        isOnBudget,
+        amount: 123450,
+        date: '2026-10-01',
+      });
+      const res = await request(ledger.server)
+        .post(`/api/v1/accounts/${checking}/balance-adjustments`)
+        .send({ balance: 123000, date: '2026-10-31' })
+        .expect(200);
+      const adjustment = (res.body as { adjustment: { id: string } })
+        .adjustment;
+      return { checking, adjustment: adjustment.id };
+    };
+
+    it('BAL-11: an adjustment converted into a regular transaction', async () => {
+      const { checking, adjustment } = await reconciled();
+      const { categoryId } = await createCategory(ledger, 'Bank', 'Fees');
+
+      const refused = await request(ledger.server)
+        .patch(`${TRANSACTIONS}/${adjustment}`)
+        .send({ categoryId })
+        .expect(422);
+      expect((refused.body as ErrorBody).error).toBe('CATEGORY_NOT_ALLOWED');
+
+      const converted = await request(ledger.server)
+        .patch(`${TRANSACTIONS}/${adjustment}`)
+        .send({ kind: 'REGULAR', categoryId })
+        .expect(200);
+      expect(converted.body).toMatchObject({
+        id: adjustment,
+        kind: 'REGULAR',
+        amount: -450,
+        date: '2026-10-31',
+        categoryId,
+      });
+      // "October's spending includes 4.50 in Bank › Fees" is read by the
+      // analytics of #95 from this REGULAR transaction and its category.
+      expect(await balanceAt(ledger, checking, '2026-10-31')).toBe(123000);
+    });
+
+    it('converts on an off-budget account without a category (D-96)', async () => {
+      const { adjustment } = await reconciled(false);
+      const { categoryId } = await createCategory(ledger, 'Bank', 'Fees');
+
+      const refused = await request(ledger.server)
+        .patch(`${TRANSACTIONS}/${adjustment}`)
+        .send({ kind: 'REGULAR', categoryId })
+        .expect(422);
+      expect((refused.body as ErrorBody).error).toBe('CATEGORY_NOT_ALLOWED');
+      const converted = await request(ledger.server)
+        .patch(`${TRANSACTIONS}/${adjustment}`)
+        .send({ kind: 'REGULAR' })
+        .expect(200);
+      expect(converted.body).toMatchObject({
+        kind: 'REGULAR',
+        categoryId: null,
+      });
+    });
+
+    it('edits and deletes an adjustment like a regular transaction, with no payee (K-Q12, K-Q19)', async () => {
+      const { checking, adjustment } = await reconciled();
+      const payee = await writePayee(ledger, 'Bank');
+
+      const noPayee = await request(ledger.server)
+        .patch(`${TRANSACTIONS}/${adjustment}`)
+        .send({ payeeId: payee })
+        .expect(422);
+      expect((noPayee.body as ErrorBody).error).toBe('PAYEE_NOT_ALLOWED');
+
+      const edited = await request(ledger.server)
+        .patch(`${TRANSACTIONS}/${adjustment}`)
+        .send({ amount: -500, date: '2026-10-30', notes: 'Fees' })
+        .expect(200);
+      expect(edited.body).toMatchObject({
+        kind: 'ADJUSTMENT',
+        amount: -500,
+        date: '2026-10-30',
+        notes: 'Fees',
+      });
+
+      await request(ledger.server)
+        .delete(`${TRANSACTIONS}/${adjustment}`)
+        .expect(204);
+      expect(await balanceAt(ledger, checking, '2026-10-31')).toBe(123450);
+    });
+
+    it('leaves a REGULAR transaction as it is when asked to become REGULAR', async () => {
+      const checking = await openAccount(ledger, { name: 'Checking' });
+      const row = await created({
+        accountId: checking,
+        date: '2026-10-05',
+        amount: -100,
+      });
+      const res = await request(ledger.server)
+        .patch(`${TRANSACTIONS}/${row.id}`)
+        .send({ kind: 'REGULAR' })
+        .expect(200);
+      expect((res.body as TransactionBody).kind).toBe('REGULAR');
+    });
+  });
 });
