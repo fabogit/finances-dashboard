@@ -21,6 +21,7 @@ import {
   AccountMissingError,
   AccountNameTakenError,
 } from './accounts.errors.js';
+import type { PairWriter } from '../transactions/transfer-pair.js';
 
 /** An account with its starting balance. */
 export interface AccountWithStart {
@@ -38,6 +39,8 @@ export interface LockedAccount {
   id: string;
   closedAt: CalendarDate | null;
   startingBalance: StartingBalance;
+  /** The state AccountLock read, for the rules of a transfer (transfer-pair.ts). */
+  state: AccountState;
   /** The balance at a date, as `AccountsRepository.balanceAt`. */
   balanceAt(date: CalendarDate): Promise<number>;
   /** The earliest date of a transaction other than the starting balance before `date`. */
@@ -50,6 +53,15 @@ export interface LockedAccount {
   addAdjustment(amount: number, date: CalendarDate): Promise<Adjustment>;
   /** Whether the account has a transaction other than its starting balance. */
   hasTransactions(): Promise<boolean>;
+  /** Whether the account has a transaction dated after `date`, of any kind. */
+  hasTransactionsAfter(date: CalendarDate): Promise<boolean>;
+  /**
+   * The writes of a transfer on the transaction that holds the lock, for the
+   * closing transfer (writeTransferPair, D-70); its accounts must be locked.
+   */
+  pairWriter: PairWriter;
+  /** Sets `closedAt` (D-63). */
+  close(date: CalendarDate): Promise<void>;
   /**
    * The names of the savings goals on the account, archived ones included,
    * by name (D-106): read under the lock, so a goal written meanwhile waits
@@ -350,6 +362,7 @@ function lockedAccount(
     id,
     closedAt: account.closedAt,
     startingBalance: { amount: start.amount, date: start.date },
+    state: account,
     balanceAt: async (date) => {
       const result = await tx.transaction.aggregate({
         where: { accountId: id, date: { lte: toDbDate(date) } },
@@ -381,6 +394,18 @@ function lockedAccount(
       });
       return { id: row.id, amount: row.amount, date: fromDbDate(row.date) };
     },
+    hasTransactionsAfter: async (date) =>
+      (await tx.transaction.count({
+        where: { accountId: id, date: { gt: toDbDate(date) } },
+        take: 1,
+      })) > 0,
+    pairWriter: pairWriter(tx, userId),
+    close: async (date) => {
+      await tx.account.update({
+        where: { id },
+        data: { closedAt: toDbDate(date) },
+      });
+    },
     hasTransactions: async () =>
       (await tx.transaction.count({
         where: { accountId: id, kind: { not: 'STARTING_BALANCE' } },
@@ -409,5 +434,53 @@ function lockedAccount(
         },
       });
     },
+  };
+}
+
+/**
+ * The writes and reads of a transfer, on the transaction that holds the lock
+ * of both its accounts: what writeTransferPair needs (transfer-pair.ts).
+ */
+function pairWriter(tx: ScopedTransaction, userId: string): PairWriter {
+  return {
+    create: (row) =>
+      tx.transaction.create({
+        data: {
+          userId,
+          accountId: row.accountId,
+          kind: row.kind,
+          date: toDbDate(row.date),
+          amount: row.amount,
+          categoryId: row.categoryId ?? null,
+          payeeId: row.payeeId ?? null,
+          notes: row.notes ?? null,
+          transferId: row.transferId ?? null,
+        },
+      }),
+    update: (id, change) =>
+      tx.transaction.update({
+        where: { id },
+        data: {
+          kind: change.kind,
+          date: change.date === undefined ? undefined : toDbDate(change.date),
+          amount: change.amount,
+          categoryId: change.categoryId,
+          payeeId: change.payeeId,
+          notes: change.notes,
+          transferId: change.transferId,
+        },
+      }),
+    categoryExists: async (id) =>
+      (await tx.category.findUnique({
+        where: { id },
+        select: { id: true },
+      })) !== null,
+    accountName: async (id) =>
+      (
+        await tx.account.findUniqueOrThrow({
+          where: { id },
+          select: { name: true },
+        })
+      ).name,
   };
 }

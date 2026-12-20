@@ -55,10 +55,44 @@ export function accountNotFound(): NotFoundException {
  * The account is closed: nothing that moves its balance is accepted until it
  * is reopened (D-115).
  */
-export function accountClosed(): ConflictException {
+export function accountClosed(name?: string): ConflictException {
+  const account = name === undefined ? 'The account' : `The account "${name}"`;
   return new ConflictException(
-    'The account is closed: reopen it first (D-115)',
+    `${account} is closed: reopen it first (D-115)`,
     'ACCOUNT_CLOSED',
+  );
+}
+
+/**
+ * The account has a transaction dated after today, its starting balance
+ * included: closing it now would leave a balance that moves later on a
+ * closed account. The user moves or deletes that transaction first.
+ */
+export function accountHasFutureTransactions(today: string): ConflictException {
+  return new ConflictException(
+    `The account has a transaction dated after today, ${today}: move it to today or earlier, or delete it, then close the account`,
+    'ACCOUNT_HAS_FUTURE_TRANSACTIONS',
+  );
+}
+
+/** A balance other than 0 is moved to another account, which the body must name (D-63). */
+export function transferAccountRequired(
+  balance: number,
+): UnprocessableEntityException {
+  return new UnprocessableEntityException(
+    `transferAccountId: the account has a balance of ${balance} cents to move to another account (D-63)`,
+    'TRANSFER_ACCOUNT_REQUIRED',
+  );
+}
+
+/**
+ * The balance to move does not fit in the amount of a transaction (D-59), so
+ * no closing transfer can carry it; no value of the body changes that.
+ */
+export function closingBalanceOutOfRange(balance: number): ConflictException {
+  return new ConflictException(
+    `The balance of ${balance} cents does not fit in the amount of a transaction (D-59): it cannot be moved by one closing transfer`,
+    'CLOSING_BALANCE_OUT_OF_RANGE',
   );
 }
 

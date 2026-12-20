@@ -8,11 +8,30 @@ import {
 import { moveGoal, writeGoal } from './support/lifecycle.js';
 import {
   ACCOUNTS,
+  balanceAt,
+  createCategory,
   ErrorBody,
   MISSING_ID,
   openAccount,
   TRANSACTIONS,
+  TransferBody,
 } from './support/transactions.js';
+
+/** Today in the examples: 2026-11-01, in the user's time zone (Europe/Rome). */
+const NOW = new Date('2026-11-01T12:00:00.000Z');
+
+/** An account as the API answers it, the fields these tests read. */
+interface AccountBody {
+  id: string;
+  closedAt: string | null;
+  balance: number;
+}
+
+/** What closing an account answers. */
+interface ClosureBody {
+  account: AccountBody;
+  closingTransfer: TransferBody | null;
+}
 
 /*
  * Closing, reopening and deleting an account (#134, balances.md § Closing
@@ -27,11 +46,12 @@ describe('Account lifecycle (E2E)', () => {
     ledger.db.transaction.count({ where: { accountId } });
 
   beforeAll(async () => {
-    ledger = await createLedgerApp(new Date('2026-11-01T12:00:00.000Z'));
+    ledger = await createLedgerApp(NOW);
   });
 
   beforeEach(async () => {
     await resetWithFixedUser(ledger.db);
+    ledger.clock.set(NOW);
     vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
   });
 
@@ -42,6 +62,340 @@ describe('Account lifecycle (E2E)', () => {
   afterAll(async () => {
     await ledger.app.close();
     await ledger.db.$disconnect();
+  });
+
+  /** Closes an account, expecting `status`; answers the body. */
+  const close = async (
+    id: string,
+    body: { transferAccountId?: string; categoryId?: string },
+    status = 200,
+  ) =>
+    (
+      await request(ledger.server)
+        .post(`${ACCOUNTS}/${id}/close`)
+        .send(body)
+        .expect(status)
+    ).body as unknown;
+
+  /** The error code and message of a refused request. */
+  const refusal = (body: unknown) => body as ErrorBody;
+
+  describe('POST /accounts/:id/close', () => {
+    it('BAL-9: closing an account with a balance moves it by a transfer dated today', async () => {
+      const oldSavings = await openAccount(ledger, {
+        name: 'Old savings',
+        amount: 30000,
+      });
+      const checking = await openAccount(ledger, {
+        name: 'Checking',
+        amount: 100000,
+      });
+      const before = [
+        await balanceAt(ledger, oldSavings, '2026-10-31'),
+        await balanceAt(ledger, checking, '2026-10-31'),
+      ];
+
+      const { account, closingTransfer } = (await close(oldSavings, {
+        transferAccountId: checking,
+      })) as ClosureBody;
+
+      expect(closingTransfer).toMatchObject({
+        from: {
+          accountId: oldSavings,
+          kind: 'TRANSFER',
+          date: '2026-11-01',
+          amount: -30000,
+          notes: 'Closing account',
+          categoryId: null,
+          payeeId: null,
+          transferAccountId: checking,
+        },
+        to: {
+          accountId: checking,
+          kind: 'TRANSFER',
+          date: '2026-11-01',
+          amount: 30000,
+          notes: 'Closing account',
+          categoryId: null,
+          payeeId: null,
+          transferAccountId: oldSavings,
+        },
+      });
+      expect(account).toMatchObject({
+        id: oldSavings,
+        closedAt: '2026-11-01',
+        balance: 0,
+      });
+      // The past balances, and so the past Net Worth, are unchanged.
+      expect([
+        await balanceAt(ledger, oldSavings, '2026-10-31'),
+        await balanceAt(ledger, checking, '2026-10-31'),
+      ]).toEqual(before);
+      expect(await balanceAt(ledger, checking, '2026-11-01')).toBe(130000);
+    });
+
+    it("BAL-9: today is the date in the user's time zone, not the server's", async () => {
+      // 02:00 UTC: 31 October in New York (the process), 1 November in Rome (the user).
+      ledger.clock.set(new Date('2026-11-01T02:00:00.000Z'));
+      const oldSavings = await openAccount(ledger, {
+        name: 'Old savings',
+        amount: 30000,
+      });
+      const checking = await openAccount(ledger, { name: 'Checking' });
+
+      const { account, closingTransfer } = (await close(oldSavings, {
+        transferAccountId: checking,
+      })) as ClosureBody;
+
+      expect(closingTransfer?.from.date).toBe('2026-11-01');
+      expect(account.closedAt).toBe('2026-11-01');
+    });
+
+    it('BAL-9: a negative balance is moved too, the positive side on the account being closed', async () => {
+      const card = await openAccount(ledger, {
+        name: 'Old card',
+        type: 'CREDIT_CARD',
+        amount: -12000,
+      });
+      const checking = await openAccount(ledger, {
+        name: 'Checking',
+        amount: 100000,
+      });
+
+      const { account, closingTransfer } = (await close(card, {
+        transferAccountId: checking,
+      })) as ClosureBody;
+
+      expect(closingTransfer).toMatchObject({
+        from: { accountId: checking, amount: -12000 },
+        to: { accountId: card, amount: 12000 },
+      });
+      expect(account.balance).toBe(0);
+      expect(await balanceAt(ledger, checking, '2026-11-01')).toBe(88000);
+    });
+
+    it('BAL-15: closing an account into an off-budget account, with a category on the on-budget side', async () => {
+      const oldChecking = await openAccount(ledger, {
+        name: 'Old checking',
+        amount: 30000,
+      });
+      const brokerage = await openAccount(ledger, {
+        name: 'Brokerage',
+        type: 'INVESTMENT',
+        isOnBudget: false,
+      });
+      const { categoryId } = await createCategory(
+        ledger,
+        'Savings',
+        'Investments',
+      );
+
+      const { closingTransfer } = (await close(oldChecking, {
+        transferAccountId: brokerage,
+        categoryId,
+      })) as ClosureBody;
+
+      expect(closingTransfer).toMatchObject({
+        from: { accountId: oldChecking, amount: -30000, categoryId },
+        to: { accountId: brokerage, amount: 30000, categoryId: null },
+      });
+      // "November's spending includes 300.00": analytics (#95) reads this category.
+    });
+
+    it('a category on a closing transfer that does not cross the boundary is refused, and nothing is written', async () => {
+      const oldChecking = await openAccount(ledger, {
+        name: 'Old checking',
+        amount: 30000,
+      });
+      const checking = await openAccount(ledger, { name: 'Checking' });
+      const { categoryId } = await createCategory(ledger, 'Savings', 'Other');
+
+      const body = await close(
+        oldChecking,
+        { transferAccountId: checking, categoryId },
+        422,
+      );
+
+      expect(refusal(body).error).toBe('CATEGORY_NOT_ALLOWED');
+      expect(await transactionsOf(oldChecking)).toBe(1);
+      const res = await request(ledger.server)
+        .get(`${ACCOUNTS}/${oldChecking}`)
+        .expect(200);
+      expect((res.body as AccountBody).closedAt).toBeNull();
+    });
+
+    it('D-114: the closing transfer into an account that opens after today is rejected', async () => {
+      const oldSavings = await openAccount(ledger, {
+        name: 'Old savings',
+        amount: 30000,
+      });
+      const newBank = await openAccount(ledger, {
+        name: 'New bank',
+        date: '2026-12-01',
+      });
+
+      const body = refusal(
+        await close(oldSavings, { transferAccountId: newBank }, 422),
+      );
+
+      expect(body.error).toBe('COUNTERPART_BEFORE_STARTING_BALANCE');
+      expect(body.message).toContain('New bank');
+      expect(body.message).toContain('2026-12-01');
+      expect(await transactionsOf(oldSavings)).toBe(1);
+    });
+
+    it('an account with a transaction dated after today is not closed until it is moved or deleted', async () => {
+      const oldSavings = await openAccount(ledger, {
+        name: 'Old savings',
+        amount: 30000,
+      });
+      const checking = await openAccount(ledger, { name: 'Checking' });
+      await request(ledger.server)
+        .post(TRANSACTIONS)
+        .send({ accountId: oldSavings, date: '2026-11-15', amount: -5000 })
+        .expect(201);
+
+      const body = refusal(
+        await close(oldSavings, { transferAccountId: checking }, 409),
+      );
+
+      expect(body.error).toBe('ACCOUNT_HAS_FUTURE_TRANSACTIONS');
+      expect(await transactionsOf(checking)).toBe(1);
+    });
+
+    it('an account whose starting balance is dated after today is not closed either', async () => {
+      const later = await openAccount(ledger, {
+        name: 'Later',
+        amount: 30000,
+        date: '2026-12-01',
+      });
+      const checking = await openAccount(ledger, { name: 'Checking' });
+
+      const body = refusal(
+        await close(later, { transferAccountId: checking }, 409),
+      );
+
+      expect(body.error).toBe('ACCOUNT_HAS_FUTURE_TRANSACTIONS');
+    });
+
+    it('a balance of 0 is closed with no transfer, the account and category given checked but not used', async () => {
+      const oldSavings = await openAccount(ledger, {
+        name: 'Old savings',
+        amount: 5000,
+      });
+      const checking = await openAccount(ledger, { name: 'Checking' });
+      const { categoryId } = await createCategory(ledger, 'Savings', 'Other');
+      await request(ledger.server)
+        .post(TRANSACTIONS)
+        .send({ accountId: oldSavings, date: '2026-10-10', amount: -5000 })
+        .expect(201);
+
+      const { account, closingTransfer } = (await close(oldSavings, {
+        transferAccountId: checking,
+        categoryId,
+      })) as ClosureBody;
+
+      expect(closingTransfer).toBeNull();
+      expect(account).toMatchObject({ closedAt: '2026-11-01', balance: 0 });
+      expect(await transactionsOf(checking)).toBe(1);
+    });
+
+    it('an account with no transaction but its starting balance can be closed too', async () => {
+      const spare = await openAccount(ledger, { name: 'Spare' });
+
+      const { account, closingTransfer } = (await close(
+        spare,
+        {},
+      )) as ClosureBody;
+
+      expect(closingTransfer).toBeNull();
+      expect(account.closedAt).toBe('2026-11-01');
+    });
+
+    it('a closed account is not closed again', async () => {
+      const spare = await openAccount(ledger, { name: 'Spare' });
+      await close(spare, {});
+
+      expect(refusal(await close(spare, {}, 409)).error).toBe('ACCOUNT_CLOSED');
+    });
+
+    it('the balance is not moved into a closed account', async () => {
+      const oldSavings = await openAccount(ledger, {
+        name: 'Old savings',
+        amount: 30000,
+      });
+      const closedCard = await openAccount(ledger, { name: 'Closed card' });
+      await close(closedCard, {});
+
+      const body = refusal(
+        await close(oldSavings, { transferAccountId: closedCard }, 409),
+      );
+
+      expect(body.error).toBe('ACCOUNT_CLOSED');
+      expect(body.message).toContain('Closed card');
+      expect(await transactionsOf(oldSavings)).toBe(1);
+    });
+
+    it('a balance to move needs the account to move it to', async () => {
+      const oldSavings = await openAccount(ledger, {
+        name: 'Old savings',
+        amount: 30000,
+      });
+
+      const body = refusal(await close(oldSavings, {}, 422));
+
+      expect(body.error).toBe('TRANSFER_ACCOUNT_REQUIRED');
+      expect(body.message).toMatch(/^transferAccountId: /);
+    });
+
+    it('the balance is not moved to the account being closed', async () => {
+      const oldSavings = await openAccount(ledger, {
+        name: 'Old savings',
+        amount: 30000,
+      });
+
+      const body = refusal(
+        await close(oldSavings, { transferAccountId: oldSavings }, 422),
+      );
+
+      expect(body.error).toBe('TRANSFER_SAME_ACCOUNT');
+    });
+
+    it('answers 422 naming the field for an account or a category the user does not have', async () => {
+      const oldSavings = await openAccount(ledger, {
+        name: 'Old savings',
+        amount: 30000,
+      });
+      const brokerage = await openAccount(ledger, {
+        name: 'Brokerage',
+        isOnBudget: false,
+      });
+
+      const account = refusal(
+        await close(oldSavings, { transferAccountId: MISSING_ID }, 422),
+      );
+      expect(account.error).toBe('UNKNOWN_ACCOUNT');
+      expect(account.message).toMatch(/^transferAccountId: /);
+
+      const category = refusal(
+        await close(
+          oldSavings,
+          { transferAccountId: brokerage, categoryId: MISSING_ID },
+          422,
+        ),
+      );
+      expect(category.error).toBe('UNKNOWN_CATEGORY');
+      expect(category.message).toMatch(/^categoryId: /);
+      expect(await transactionsOf(oldSavings)).toBe(1);
+    });
+
+    it('answers 404 for an account that does not exist, and 400 for a body of the wrong shape', async () => {
+      expect(refusal(await close(MISSING_ID, {}, 404)).error).toBe(
+        'ACCOUNT_NOT_FOUND',
+      );
+      const spare = await openAccount(ledger, { name: 'Spare' });
+      await close(spare, { transferAccountId: 'not-an-id' }, 400);
+    });
   });
 
   describe('DELETE /accounts/:id', () => {

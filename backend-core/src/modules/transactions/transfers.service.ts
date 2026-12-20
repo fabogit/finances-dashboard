@@ -10,7 +10,6 @@ import { CreateTransferDto } from './dto/create-transfer.dto.js';
 import { LinkTransferDto } from './dto/link-transfer.dto.js';
 import { TransferFromTransactionDto } from './dto/transfer-from-transaction.dto.js';
 import { TransferPair } from './dto/transaction-response.dto.js';
-import { toTransactionResponse } from './transaction.mapper.js';
 import {
   amountsNotOpposite,
   notesDiffer,
@@ -26,6 +25,7 @@ import {
   assertCrossing,
   checkCategory,
   checkCounterpartDate,
+  toTransferPair,
   writeTransferPair,
 } from './transfer-pair.js';
 
@@ -75,7 +75,7 @@ export class TransfersService {
       }
       throw translate(error);
     }
-    return toPair(pair[0], pair[1]);
+    return toTransferPair(pair[0], pair[1]);
   }
 
   /**
@@ -154,7 +154,7 @@ export class TransfersService {
       }
       throw translate(error);
     }
-    return toPair(pair[0], pair[1]);
+    return toTransferPair(pair[0], pair[1]);
   }
 
   /**
@@ -245,15 +245,6 @@ export class TransfersService {
       }
       throw translate(error);
     }
-    return toPair(pair[0], pair[1]);
+    return toTransferPair(pair[0], pair[1]);
   }
-}
-
-/** The response of a pair: `from` is the side with the negative amount. */
-function toPair(one: Transaction, other: Transaction): TransferPair {
-  const [from, to] = one.amount < 0 ? [one, other] : [other, one];
-  return {
-    from: toTransactionResponse(from, to.accountId),
-    to: toTransactionResponse(to, from.accountId),
-  };
 }

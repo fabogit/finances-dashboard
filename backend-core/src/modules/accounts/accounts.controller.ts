@@ -16,6 +16,7 @@ import { ApiAccountErrors } from './api-account-errors.decorator.js';
 import { AccountsService } from './accounts.service.js';
 import { accountIdSchema } from './dto/account-fields.js';
 import {
+  accountClosureSchema,
   accountResponseSchema,
   balanceAdjustmentResultSchema,
   balanceHistorySchema,
@@ -23,6 +24,7 @@ import {
   balanceResponseSchema,
 } from './dto/account-response.dto.js';
 import type {
+  AccountClosure,
   AccountResponse,
   BalanceAdjustmentResult,
   BalanceHistory,
@@ -35,6 +37,8 @@ import { setBalanceSchema } from './dto/set-balance.dto.js';
 import type { SetBalanceDto } from './dto/set-balance.dto.js';
 import { balanceQuerySchema } from './dto/balance-query.dto.js';
 import type { BalanceQueryDto } from './dto/balance-query.dto.js';
+import { closeAccountSchema } from './dto/close-account.dto.js';
+import type { CloseAccountDto } from './dto/close-account.dto.js';
 import { createAccountSchema } from './dto/create-account.dto.js';
 import type { CreateAccountDto } from './dto/create-account.dto.js';
 import { updateAccountSchema } from './dto/update-account.dto.js';
@@ -124,6 +128,35 @@ export class AccountsController {
     dto: UpdateStartingBalanceDto,
   ): Promise<AccountResponse> {
     return this.accounts.updateStartingBalance(id, dto);
+  }
+
+  @Post(':id/close')
+  @HttpCode(HttpStatus.OK)
+  @SerializeOptions({ schema: accountClosureSchema })
+  @ApiResponse({
+    status: HttpStatus.OK,
+    description:
+      'The account, closed today with a balance of 0, and the transfer dated today that moved its balance, or null when it was 0 (D-63, D-115)',
+    standardSchema: accountClosureSchema,
+  })
+  @ApiAccountErrors(
+    'ACCOUNT_NOT_FOUND',
+    'ACCOUNT_CLOSED',
+    'ACCOUNT_HAS_FUTURE_TRANSACTIONS',
+    'CLOSING_BALANCE_OUT_OF_RANGE',
+    'TRANSFER_ACCOUNT_REQUIRED',
+    'TRANSFER_SAME_ACCOUNT',
+    'UNKNOWN_ACCOUNT',
+    'UNKNOWN_CATEGORY',
+    'COUNTERPART_BEFORE_STARTING_BALANCE',
+    'CATEGORY_NOT_ALLOWED',
+    'ACCOUNT_BUSY',
+  )
+  close(
+    @Param('id', { schema: accountIdSchema }) id: string,
+    @Body({ schema: closeAccountSchema }) dto: CloseAccountDto,
+  ): Promise<AccountClosure> {
+    return this.accounts.close(id, dto);
   }
 
   @Delete(':id')

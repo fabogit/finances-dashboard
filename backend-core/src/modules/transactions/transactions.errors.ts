@@ -139,9 +139,10 @@ export function counterpartBeforeStartingBalance(
   date: string,
   account: string,
   start: string,
+  field = 'date',
 ): UnprocessableEntityException {
   return new UnprocessableEntityException(
-    `date: ${date} is before the starting balance of "${account}", which opens on ${start}; move that starting balance back first (D-114)`,
+    `${field}: ${date} is before the starting balance of "${account}", which opens on ${start}; move that starting balance back first (D-114)`,
     'COUNTERPART_BEFORE_STARTING_BALANCE',
   );
 }

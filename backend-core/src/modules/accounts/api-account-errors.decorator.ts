@@ -22,6 +22,45 @@ export const ACCOUNT_ERRORS = {
     description:
       'The account is closed: nothing that moves its balance is accepted until it is reopened (D-115)',
   },
+  ACCOUNT_HAS_FUTURE_TRANSACTIONS: {
+    status: HttpStatus.CONFLICT,
+    description:
+      'The account has a transaction dated after today, its starting balance included: move or delete it before closing the account',
+  },
+  CLOSING_BALANCE_OUT_OF_RANGE: {
+    status: HttpStatus.CONFLICT,
+    description:
+      'The balance to move does not fit in the amount of a transaction (D-59)',
+  },
+  TRANSFER_ACCOUNT_REQUIRED: {
+    status: HttpStatus.UNPROCESSABLE_ENTITY,
+    description:
+      'The account has a balance other than 0: transferAccountId names the account it moves to (D-63)',
+  },
+  TRANSFER_SAME_ACCOUNT: {
+    status: HttpStatus.UNPROCESSABLE_ENTITY,
+    description: 'transferAccountId is the account being closed',
+  },
+  UNKNOWN_ACCOUNT: {
+    status: HttpStatus.UNPROCESSABLE_ENTITY,
+    description:
+      'transferAccountId names no account of the user; the same answer for an account of another user (D-143)',
+  },
+  UNKNOWN_CATEGORY: {
+    status: HttpStatus.UNPROCESSABLE_ENTITY,
+    description:
+      'categoryId names no category of the user; the same answer for a category of another user, or a group (D-143)',
+  },
+  COUNTERPART_BEFORE_STARTING_BALANCE: {
+    status: HttpStatus.UNPROCESSABLE_ENTITY,
+    description:
+      'The account the balance moves to opens after today: its side of the closing transfer would fall before its starting balance (D-114)',
+  },
+  CATEGORY_NOT_ALLOWED: {
+    status: HttpStatus.UNPROCESSABLE_ENTITY,
+    description:
+      'A category only on a closing transfer that crosses the on/off-budget boundary, on its on-budget side (D-71)',
+  },
   ACCOUNT_HAS_GOAL: {
     status: HttpStatus.CONFLICT,
     description:

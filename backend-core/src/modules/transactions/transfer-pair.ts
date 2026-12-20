@@ -1,6 +1,8 @@
 import { Transaction } from '@prisma/client';
 import { CalendarDate } from '../../common/calendar-date.js';
 import type { AccountState } from '../accounts/account-lock.js';
+import { TransferPair } from './dto/transaction-response.dto.js';
+import { toTransactionResponse } from './transaction.mapper.js';
 import {
   categoryNotAllowed,
   counterpartBeforeStartingBalance,
@@ -18,8 +20,19 @@ import type {
  * transfer of an account (#134, AccountsService). The accounts module imports
  * this file, not the transactions module, so the module graph stays one-way:
  * from accounts it imports only types and errors, never a service or a
- * repository (architecture § Backend core modules).
+ * repository (architecture § Backend core modules). What the closing
+ * transfer answers with, and the errors it shares with a transfer by hand,
+ * are re-exported here, so that this file stays the one way in.
  */
+
+export {
+  transferPairSchema,
+  type TransferPair,
+} from './dto/transaction-response.dto.js';
+export {
+  transferSameAccount,
+  unknownReference,
+} from './transactions.errors.js';
 
 /**
  * The writes and reads a transfer needs, bound to the database transaction
@@ -110,6 +123,8 @@ export async function checkCounterpartDate(
   writer: Pick<PairWriter, 'accountName'>,
   account: AccountState,
   date: CalendarDate,
+  /** The field the message names: the date given, or the account chosen. */
+  field = 'date',
 ): Promise<void> {
   const start = account.startingBalance.date;
   if (date < start) {
@@ -117,8 +132,21 @@ export async function checkCounterpartDate(
       date,
       await writer.accountName(account.id),
       start,
+      field,
     );
   }
+}
+
+/** The response of a pair: `from` is the side with the negative amount. */
+export function toTransferPair(
+  one: Transaction,
+  other: Transaction,
+): TransferPair {
+  const [from, to] = one.amount < 0 ? [one, other] : [other, one];
+  return {
+    from: toTransactionResponse(from, to.accountId),
+    to: toTransactionResponse(to, from.accountId),
+  };
 }
 
 /**

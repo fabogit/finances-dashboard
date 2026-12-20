@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { calendarDateSchema } from '../../../common/calendar-date.js';
 import { balanceSchema, centsSchema } from '../../../common/money.schema.js';
+import { transferPairSchema } from '../../transactions/transfer-pair.js';
 import { accountTypeSchema } from './account-fields.js';
 import { startingBalanceSchema } from './create-account.dto.js';
 
@@ -96,3 +97,16 @@ export const balanceHistorySchema = z
   .meta({ id: 'BalanceHistory' });
 
 export type BalanceHistory = z.infer<typeof balanceHistorySchema>;
+
+/** A closed account, and the transfer that moved its balance (D-63). */
+export const accountClosureSchema = z
+  .object({
+    account: accountResponseSchema,
+    closingTransfer: transferPairSchema.nullable().meta({
+      description:
+        'The transfer dated today that moved the balance, with the notes "Closing account"; null when the balance was 0',
+    }),
+  })
+  .meta({ id: 'AccountClosure' });
+
+export type AccountClosure = z.infer<typeof accountClosureSchema>;

@@ -3,16 +3,28 @@ import {
   ConflictException,
   Injectable,
 } from '@nestjs/common';
+import { Transaction } from '@prisma/client';
 import { CalendarDate, todayInTimeZone } from '../../common/calendar-date.js';
 import { Clock } from '../../common/clock.js';
 import { fitsInCents } from '../../common/money.schema.js';
+import {
+  checkCategory,
+  checkCounterpartDate,
+  toTransferPair,
+  transferSameAccount,
+  unknownReference,
+  writeTransferPair,
+} from '../transactions/transfer-pair.js';
 import { toNameKey } from '../../common/name-key.js';
 import { toAccountResponse } from './account.mapper.js';
 import {
   accountClosed,
   accountBusy,
+  accountHasFutureTransactions,
   accountHasGoal,
   accountHasTransactions,
+  closingBalanceOutOfRange,
+  transferAccountRequired,
   AccountBusyError,
   AccountMissingError,
   AccountNameTakenError,
@@ -23,6 +35,7 @@ import {
 } from './accounts.errors.js';
 import { AccountsRepository, AccountWithStart } from './accounts.repository.js';
 import {
+  AccountClosure,
   AccountResponse,
   BalanceAdjustmentResult,
   BalanceHistory,
@@ -30,6 +43,7 @@ import {
   BalanceResponse,
 } from './dto/account-response.dto.js';
 import { BalanceHistoryQueryDto } from './dto/balance-history-query.dto.js';
+import { CloseAccountDto } from './dto/close-account.dto.js';
 import { SetBalanceDto } from './dto/set-balance.dto.js';
 import { CreateAccountDto } from './dto/create-account.dto.js';
 import { UpdateAccountDto } from './dto/update-account.dto.js';
@@ -40,6 +54,12 @@ import { UpdateStartingBalanceDto } from './dto/update-starting-balance.dto.js';
  * Not asked in the request, so it is set here.
  */
 export const ACCOUNT_CURRENCY = 'EUR';
+
+/**
+ * The notes of the transfer that moves the balance of an account being
+ * closed: the text Actual Budget writes, which the balances flow names (D-63).
+ */
+export const CLOSING_TRANSFER_NOTES = 'Closing account';
 
 /**
  * The rules of accounts and balances (balances.md): what opening, editing and
@@ -148,6 +168,84 @@ export class AccountsService {
       throw translate(error);
     }
     return this.get(id);
+  }
+
+  /**
+   * Closes an account (D-63, balances.md § Closing and deleting an account):
+   * under the lock of the account and of the one its balance moves to, in one
+   * query in order of id (D-139), so a transaction written meanwhile is either
+   * in the balance moved or refused after the closure (D-115). A balance
+   * other than 0 moves by a transfer dated today in the user's time zone,
+   * with the notes "Closing account" and a category only on the on-budget
+   * side of a crossing (D-71); the account it moves to must not open after
+   * today (D-114). Refused for an account with a transaction after today,
+   * whose balance would move again once closed. The references of the body
+   * are checked even when there is nothing to move (D-143).
+   */
+  async close(id: string, dto: CloseAccountDto): Promise<AccountClosure> {
+    const targetId = dto.transferAccountId?.toLowerCase();
+    if (targetId === id.toLowerCase()) {
+      throw transferSameAccount('transferAccountId');
+    }
+    const today = await this.today();
+    let pair: Awaited<ReturnType<typeof writeTransferPair>> | null;
+    try {
+      pair = await this.accounts.withLockedAccounts(
+        targetId === undefined ? [id] : [id, targetId],
+        async ([account, target]) => {
+          if (account.closedAt) throw accountClosed();
+          if (await account.hasTransactionsAfter(today)) {
+            throw accountHasFutureTransactions(today);
+          }
+          const writer = account.pairWriter;
+          if (dto.categoryId !== undefined) {
+            await checkCategory(writer, dto.categoryId);
+          }
+          // No transaction after today: the balance today is the balance.
+          const balance = await account.balanceAt(today);
+          let written: [Transaction, Transaction] | null = null;
+          if (balance !== 0) {
+            if (!target) throw transferAccountRequired(balance);
+            if (target.closedAt) {
+              throw accountClosed(await writer.accountName(target.id));
+            }
+            if (!fitsInCents(balance) || !fitsInCents(-balance)) {
+              throw closingBalanceOutOfRange(balance);
+            }
+            await checkCounterpartDate(
+              writer,
+              target.state,
+              today,
+              'transferAccountId',
+            );
+            // The side on the account being closed takes the opposite of its
+            // balance: a negative balance makes it the positive side.
+            const [from, to] =
+              balance > 0
+                ? [account.state, target.state]
+                : [target.state, account.state];
+            written = await writeTransferPair(writer, from, to, {
+              amount: Math.abs(balance),
+              date: today,
+              categoryId: dto.categoryId,
+              notes: CLOSING_TRANSFER_NOTES,
+            });
+          }
+          await account.close(today);
+          return written;
+        },
+      );
+    } catch (error) {
+      if (error instanceof AccountMissingError) {
+        if (error.ids.includes(id.toLowerCase())) throw accountNotFound();
+        throw unknownReference('transferAccountId', 'UNKNOWN_ACCOUNT');
+      }
+      throw translate(error);
+    }
+    return {
+      account: await this.get(id),
+      closingTransfer: pair && toTransferPair(pair[0], pair[1]),
+    };
   }
 
   /**
