@@ -13,6 +13,16 @@ export const TRANSACTION_ERRORS = {
     description:
       'No transaction of the user has this id; the same answer for a transaction of another user',
   },
+  STARTING_BALANCE_READ_ONLY: {
+    status: HttpStatus.CONFLICT,
+    description:
+      'The transaction is a starting balance: it changes through PATCH /accounts/:id/starting-balance and is deleted only with its account (D-65)',
+  },
+  KIND_NOT_CONVERTIBLE: {
+    status: HttpStatus.CONFLICT,
+    description:
+      'Only an ADJUSTMENT converts into a REGULAR transaction (D-69); a transfer or a starting balance does not',
+  },
   UNKNOWN_ACCOUNT: {
     status: HttpStatus.UNPROCESSABLE_ENTITY,
     description:
@@ -42,6 +52,15 @@ export const TRANSACTION_ERRORS = {
     status: HttpStatus.UNPROCESSABLE_ENTITY,
     description:
       'Only a REGULAR transaction has a payee: never a transfer (D-72) nor an adjustment',
+  },
+  TRANSFER_AMOUNT_ZERO: {
+    status: HttpStatus.UNPROCESSABLE_ENTITY,
+    description: 'A side of a transfer cannot be 0',
+  },
+  TRANSFER_AMOUNT_OUT_OF_RANGE: {
+    status: HttpStatus.UNPROCESSABLE_ENTITY,
+    description:
+      'The other side of the transfer would get the opposite amount, which does not fit in an amount (D-59)',
   },
   ACCOUNT_BUSY: {
     status: HttpStatus.SERVICE_UNAVAILABLE,

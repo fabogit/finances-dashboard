@@ -1,5 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { Transaction } from '@prisma/client';
+import { fitsInCents } from '../../common/money.schema.js';
+import { AccountState } from '../accounts/account-lock.js';
 import {
   AccountBusyError,
   AccountMissingError,
@@ -7,6 +9,7 @@ import {
   dateBeforeStartingBalance,
 } from '../accounts/accounts.errors.js';
 import { CreateTransactionDto } from './dto/create-transaction.dto.js';
+import { UpdateTransactionDto } from './dto/update-transaction.dto.js';
 import { TransactionResponse } from './dto/transaction-response.dto.js';
 import { toTransactionResponse } from './transaction.mapper.js';
 import {
@@ -16,8 +19,13 @@ import {
 } from './transaction-rules.js';
 import {
   categoryNotAllowed,
+  kindNotConvertible,
+  LockedAccountsChangedError,
   payeeNotAllowed,
+  startingBalanceReadOnly,
   transactionNotFound,
+  transferAmountOutOfRange,
+  transferAmountZero,
   unknownReference,
 } from './transactions.errors.js';
 import {
@@ -86,6 +94,122 @@ export class TransactionsService {
     return this.respond(row);
   }
 
+  /**
+   * Edits a transaction under the lock of its accounts. A starting balance is
+   * not edited here (D-65); `kind: REGULAR` converts an adjustment (D-69). On
+   * a side of a transfer the amount and the notes change on both sides, the
+   * date and the category on this one only (D-73, TRF-9).
+   */
+  async update(
+    id: string,
+    dto: UpdateTransactionDto,
+  ): Promise<TransactionResponse> {
+    // An empty body changes nothing, not even updatedAt.
+    if (Object.keys(dto).length === 0) return this.get(id);
+    const row = await this.onTransaction(
+      id,
+      async (ledger, { row, account, counterpart, other }) => {
+        if (row.kind === 'STARTING_BALANCE') throw startingBalanceReadOnly();
+        let kind = row.kind;
+        if (dto.kind === 'REGULAR' && row.kind !== 'REGULAR') {
+          if (row.kind !== 'ADJUSTMENT') throw kindNotConvertible(row.kind);
+          kind = 'REGULAR';
+        }
+        const start = account.startingBalance.date;
+        if (dto.date !== undefined && dto.date < start) {
+          throw dateBeforeStartingBalance(dto.date, start);
+        }
+        if (kind === 'TRANSFER' && dto.amount !== undefined) {
+          if (dto.amount === 0) throw transferAmountZero();
+          if (!fitsInCents(-dto.amount)) throw transferAmountOutOfRange();
+        }
+        if (dto.categoryId) {
+          const otherOnBudget = other?.isOnBudget ?? null;
+          if (!categoryAllowed(kind, account.isOnBudget, otherOnBudget)) {
+            throw categoryNotAllowed(categoryRefusal(kind, account.isOnBudget));
+          }
+          await checkCategory(ledger, dto.categoryId);
+        }
+        if (dto.payeeId) {
+          assertPayeeAllowed(kind);
+          await checkPayee(ledger, dto.payeeId);
+        }
+        const updated = await ledger.update(row.id, {
+          kind,
+          date: dto.date,
+          amount: dto.amount,
+          categoryId: dto.categoryId,
+          payeeId: dto.payeeId,
+          notes: dto.notes,
+        });
+        if (
+          counterpart &&
+          (dto.amount !== undefined || dto.notes !== undefined)
+        ) {
+          // In sync on both sides (D-73).
+          await ledger.update(counterpart.id, {
+            amount: dto.amount === undefined ? undefined : -dto.amount,
+            notes: dto.notes,
+          });
+        }
+        return updated;
+      },
+    );
+    return this.respond(row);
+  }
+
+  /**
+   * Runs `work` on a transaction of the user under the lock of its accounts,
+   * its own and, for a side of a transfer, the other side's, in order of id
+   * (D-139). The accounts to lock are read first; under the lock the
+   * transaction and its other side are read again, and if their accounts are
+   * no longer the ones locked (it became a side of a transfer, or stopped
+   * being one, meanwhile) the write starts again once, then answers
+   * ACCOUNT_BUSY (C2 of the plan, R3).
+   */
+  private async onTransaction<T>(
+    id: string,
+    work: (ledger: LockedLedger, locked: LockedTransaction) => Promise<T>,
+  ): Promise<T> {
+    for (let attempt = 0; ; attempt++) {
+      const accountIds = await this.transactions.accountsOf(id);
+      if (!accountIds) throw transactionNotFound();
+      try {
+        return await this.transactions.withLocked(
+          accountIds,
+          async (ledger, accounts) => {
+            const row = await ledger.find(id);
+            if (!row) throw transactionNotFound();
+            const counterpart = row.transferId
+              ? await ledger.find(row.transferId)
+              : null;
+            const now = counterpart
+              ? [row.accountId, counterpart.accountId]
+              : [row.accountId];
+            if (now.join() !== accountIds.join()) {
+              throw new LockedAccountsChangedError();
+            }
+            const [account, other] = accounts;
+            return work(ledger, {
+              row,
+              account,
+              counterpart,
+              other: counterpart ? other : null,
+            });
+          },
+        );
+      } catch (error) {
+        if (error instanceof LockedAccountsChangedError) {
+          if (attempt === 0) continue;
+          throw accountBusy();
+        }
+        // The account went with its transactions (a forced deletion, #134).
+        if (error instanceof AccountMissingError) throw transactionNotFound();
+        throw translate(error);
+      }
+    }
+  }
+
   private async respond(row: Transaction): Promise<TransactionResponse> {
     const others = await this.transactions.transferAccounts([row]);
     return toTransactionResponse(
@@ -93,6 +217,17 @@ export class TransactionsService {
       row.transferId ? (others.get(row.transferId) ?? null) : null,
     );
   }
+}
+
+/** A transaction read again under the lock of its accounts. */
+export interface LockedTransaction {
+  row: Transaction;
+  /** The account of the transaction. */
+  account: AccountState;
+  /** The other side, for a transfer. */
+  counterpart: Transaction | null;
+  /** The account of the other side, for a transfer. */
+  other: AccountState | null;
 }
 
 /** 422 UNKNOWN_CATEGORY unless the user has the category (D-143, CAT-1). */

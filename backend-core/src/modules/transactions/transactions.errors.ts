@@ -1,4 +1,5 @@
 import {
+  ConflictException,
   NotFoundException,
   UnprocessableEntityException,
 } from '@nestjs/common';
@@ -66,5 +67,55 @@ export function payeeNotAllowed(reason: string): UnprocessableEntityException {
   return new UnprocessableEntityException(
     `payeeId: ${reason}`,
     'PAYEE_NOT_ALLOWED',
+  );
+}
+
+/**
+ * The set of accounts of a transaction changed between the read that chose
+ * the locks and the read under them: it became a side of a transfer, or
+ * stopped being one. The write starts again once, then answers ACCOUNT_BUSY.
+ */
+export class LockedAccountsChangedError extends Error {
+  constructor() {
+    super('The accounts of the transaction changed while it was being locked');
+    this.name = 'LockedAccountsChangedError';
+  }
+}
+
+/**
+ * A starting balance is changed only through its account, and never deleted
+ * on its own (D-65): no route of this module writes one.
+ */
+export function startingBalanceReadOnly(): ConflictException {
+  return new ConflictException(
+    'A starting balance is changed through PATCH /accounts/:id/starting-balance and deleted only with its account (D-65)',
+    'STARTING_BALANCE_READ_ONLY',
+  );
+}
+
+/** Only an ADJUSTMENT converts into a REGULAR transaction (D-69). */
+export function kindNotConvertible(kind: string): ConflictException {
+  return new ConflictException(
+    `kind: a ${kind} cannot become REGULAR; only an ADJUSTMENT converts (D-69)`,
+    'KIND_NOT_CONVERTIBLE',
+  );
+}
+
+/** A side of a transfer cannot be 0: there would be nothing to move (K-Q10). */
+export function transferAmountZero(): UnprocessableEntityException {
+  return new UnprocessableEntityException(
+    'amount: a transfer moves an amount other than 0',
+    'TRANSFER_AMOUNT_ZERO',
+  );
+}
+
+/**
+ * The opposite of the amount, which the other side of the transfer would
+ * get, does not fit in an amount (D-59): only −21,474,836.48.
+ */
+export function transferAmountOutOfRange(): UnprocessableEntityException {
+  return new UnprocessableEntityException(
+    'amount: the other side of the transfer would get the opposite, which does not fit in an amount (D-59)',
+    'TRANSFER_AMOUNT_OUT_OF_RANGE',
   );
 }

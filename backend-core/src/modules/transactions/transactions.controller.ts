@@ -4,6 +4,7 @@ import {
   Get,
   HttpStatus,
   Param,
+  Patch,
   Post,
   SerializeOptions,
 } from '@nestjs/common';
@@ -12,6 +13,8 @@ import { ApiTransactionErrors } from './api-transaction-errors.decorator.js';
 import { createTransactionSchema } from './dto/create-transaction.dto.js';
 import type { CreateTransactionDto } from './dto/create-transaction.dto.js';
 import { transactionIdSchema } from './dto/transaction-fields.js';
+import { updateTransactionSchema } from './dto/update-transaction.dto.js';
+import type { UpdateTransactionDto } from './dto/update-transaction.dto.js';
 import { transactionResponseSchema } from './dto/transaction-response.dto.js';
 import type { TransactionResponse } from './dto/transaction-response.dto.js';
 import { TransactionsService } from './transactions.service.js';
@@ -55,5 +58,33 @@ export class TransactionsController {
     @Param('id', { schema: transactionIdSchema }) id: string,
   ): Promise<TransactionResponse> {
     return this.transactions.get(id);
+  }
+
+  @Patch(':id')
+  @SerializeOptions({ schema: transactionResponseSchema })
+  @ApiResponse({
+    status: HttpStatus.OK,
+    description:
+      'The transaction as edited. On a side of a transfer the amount and the notes change on both sides, the date and the category on this one (D-73); kind REGULAR converts an ADJUSTMENT (D-69)',
+    standardSchema: transactionResponseSchema,
+  })
+  @ApiTransactionErrors(
+    'TRANSACTION_NOT_FOUND',
+    'STARTING_BALANCE_READ_ONLY',
+    'KIND_NOT_CONVERTIBLE',
+    'UNKNOWN_CATEGORY',
+    'UNKNOWN_PAYEE',
+    'DATE_BEFORE_STARTING_BALANCE',
+    'CATEGORY_NOT_ALLOWED',
+    'PAYEE_NOT_ALLOWED',
+    'TRANSFER_AMOUNT_ZERO',
+    'TRANSFER_AMOUNT_OUT_OF_RANGE',
+    'ACCOUNT_BUSY',
+  )
+  update(
+    @Param('id', { schema: transactionIdSchema }) id: string,
+    @Body({ schema: updateTransactionSchema }) dto: UpdateTransactionDto,
+  ): Promise<TransactionResponse> {
+    return this.transactions.update(id, dto);
   }
 }

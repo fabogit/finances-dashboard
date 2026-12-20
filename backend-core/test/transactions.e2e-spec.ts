@@ -257,4 +257,130 @@ describe('Transactions (E2E)', () => {
       }
     });
   });
+
+  describe('editing a transaction', () => {
+    const patch = (id: string, body: Record<string, unknown>) =>
+      request(ledger.server).patch(`${TRANSACTIONS}/${id}`).send(body);
+
+    it('changes the date, the amount, the category, the payee and the notes, and null clears them', async () => {
+      const checking = await openAccount(ledger, { name: 'Checking' });
+      const { categoryId } = await createCategory(ledger, 'Home', 'Rent');
+      const payee = await writePayee(ledger, 'Landlord');
+      const rent = await created({
+        accountId: checking,
+        date: '2026-10-01',
+        amount: -80000,
+      });
+
+      const changed = await patch(rent.id, {
+        date: '2026-10-02',
+        amount: -85000,
+        categoryId,
+        payeeId: payee,
+        notes: 'October',
+      }).expect(200);
+      expect(changed.body).toMatchObject({
+        id: rent.id,
+        kind: 'REGULAR',
+        date: '2026-10-02',
+        amount: -85000,
+        categoryId,
+        payeeId: payee,
+        notes: 'October',
+      });
+
+      const cleared = await patch(rent.id, {
+        categoryId: null,
+        payeeId: null,
+        notes: null,
+      }).expect(200);
+      expect(cleared.body).toMatchObject({
+        categoryId: null,
+        payeeId: null,
+        notes: null,
+        amount: -85000,
+      });
+    });
+
+    it('changes nothing for an empty body, not even updatedAt', async () => {
+      const checking = await openAccount(ledger, { name: 'Checking' });
+      const row = await created({
+        accountId: checking,
+        date: '2026-10-01',
+        amount: -100,
+      });
+      const res = await patch(row.id, {}).expect(200);
+      expect(res.body).toEqual(row);
+    });
+
+    it('BAL-6: moving a transaction before the opening date is rejected', async () => {
+      const fineco = await openAccount(ledger, {
+        name: 'Fineco',
+        amount: 100000,
+        date: '2026-03-01',
+      });
+      const row = await created({
+        accountId: fineco,
+        date: '2026-03-10',
+        amount: -5000,
+      });
+
+      const res = await patch(row.id, { date: '2026-02-20' }).expect(422);
+
+      expect((res.body as ErrorBody).error).toBe(
+        'DATE_BEFORE_STARTING_BALANCE',
+      );
+      const read = await request(ledger.server)
+        .get(`${TRANSACTIONS}/${row.id}`)
+        .expect(200);
+      expect((read.body as TransactionBody).date).toBe('2026-03-10');
+    });
+
+    it('refuses to move a transaction to another account (K-Q9)', async () => {
+      const checking = await openAccount(ledger, { name: 'Checking' });
+      const deposit = await openAccount(ledger, { name: 'Deposit' });
+      const row = await created({
+        accountId: checking,
+        date: '2026-10-01',
+        amount: -100,
+      });
+      const res = await patch(row.id, { accountId: deposit }).expect(400);
+      expect((res.body as ErrorBody).message).toMatch(/^accountId: /);
+    });
+
+    it('refuses a group as the category, and a category on an off-budget account (CAT-1, D-96)', async () => {
+      const checking = await openAccount(ledger, { name: 'Checking' });
+      const brokerage = await openAccount(ledger, {
+        name: 'Brokerage',
+        isOnBudget: false,
+      });
+      const { groupId, categoryId } = await createCategory(
+        ledger,
+        'Home',
+        'Utilities',
+      );
+      const onBudget = await created({
+        accountId: checking,
+        date: '2026-10-01',
+        amount: -100,
+      });
+      const offBudget = await created({
+        accountId: brokerage,
+        date: '2026-10-01',
+        amount: -100,
+      });
+
+      const group = await patch(onBudget.id, { categoryId: groupId }).expect(
+        422,
+      );
+      expect((group.body as ErrorBody).error).toBe('UNKNOWN_CATEGORY');
+      const off = await patch(offBudget.id, { categoryId }).expect(422);
+      expect((off.body as ErrorBody).error).toBe('CATEGORY_NOT_ALLOWED');
+    });
+
+    it('answers 404 to an id no transaction has', async () => {
+      const res = await patch(MISSING_ID, { notes: 'x' }).expect(404);
+      expect((res.body as ErrorBody).error).toBe('TRANSACTION_NOT_FOUND');
+    });
+  });
 });

@@ -36,6 +36,17 @@ export interface LockedLedger {
   /** Whether the user has a payee with the id. */
   payeeExists(id: string): Promise<boolean>;
   create(row: NewTransaction): Promise<Transaction>;
+  update(id: string, change: TransactionChange): Promise<Transaction>;
+}
+
+/** What an edit changes; a field left undefined stays as it is. */
+export interface TransactionChange {
+  kind?: TransactionKind;
+  date?: CalendarDate;
+  amount?: number;
+  categoryId?: string | null;
+  payeeId?: string | null;
+  notes?: string | null;
 }
 
 /**
@@ -76,6 +87,25 @@ export class TransactionsRepository {
     return this.lock.run(accountIds, (tx, accounts) =>
       work(lockedLedger(tx, userId), accounts),
     );
+  }
+
+  /**
+   * The accounts a write on the transaction locks: its own, then that of the
+   * other side when it is a transfer; null if the user has no such
+   * transaction. Read before the lock, so the write reads them again under it.
+   */
+  async accountsOf(id: string): Promise<string[] | null> {
+    const row = await this.prisma.transaction.findUnique({
+      where: { id },
+      select: { accountId: true, transferId: true },
+    });
+    if (!row) return null;
+    if (!row.transferId) return [row.accountId];
+    const other = await this.prisma.transaction.findUnique({
+      where: { id: row.transferId },
+      select: { accountId: true },
+    });
+    return other ? [row.accountId, other.accountId] : [row.accountId];
   }
 
   /** The transaction, or null if the user has none with the id. */
@@ -121,6 +151,18 @@ function lockedLedger(tx: ScopedTransaction, userId: string): LockedLedger {
           categoryId: row.categoryId ?? null,
           payeeId: row.payeeId ?? null,
           notes: row.notes ?? null,
+        },
+      }),
+    update: (id, change) =>
+      tx.transaction.update({
+        where: { id },
+        data: {
+          kind: change.kind,
+          date: change.date === undefined ? undefined : toDbDate(change.date),
+          amount: change.amount,
+          categoryId: change.categoryId,
+          payeeId: change.payeeId,
+          notes: change.notes,
         },
       }),
   };
