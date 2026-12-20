@@ -761,12 +761,15 @@ describe('Transfers (E2E)', () => {
         date: '2026-10-10',
       });
 
+      const same = await link([out.id, back.id]).expect(422);
+      expect((same.body as ErrorBody).error).toBe('TRANSFER_SAME_ACCOUNT');
+      // One transaction twice is a body of the wrong shape.
       for (const pair of [
-        [out.id, back.id],
         [out.id, out.id],
+        [out.id, out.id.toUpperCase()],
       ]) {
-        const res = await link(pair).expect(422);
-        expect((res.body as ErrorBody).error).toBe('TRANSFER_SAME_ACCOUNT');
+        const res = await link(pair).expect(400);
+        expect((res.body as ErrorBody).message).toMatch(/^transactionIds: /);
       }
       // The starting balance of Deposit is −1,000.00, opposite to Checking's.
       const checkingStart = await ledger.db.transaction.findFirstOrThrow({

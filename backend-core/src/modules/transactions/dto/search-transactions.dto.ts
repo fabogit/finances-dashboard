@@ -33,7 +33,11 @@ const idsOrNone = z.array(z.uuid().nullable()).min(1).max(SEARCH_MAX_IDS);
 export const searchTransactionsSchema = z
   .object({
     accountIds: z.array(z.uuid()).min(1).max(SEARCH_MAX_IDS).optional(),
-    kinds: z.array(transactionKindSchema).min(1).optional(),
+    kinds: z
+      .array(transactionKindSchema)
+      .min(1)
+      .max(transactionKindSchema.options.length)
+      .optional(),
     dateFrom: calendarDateSchema.optional().meta({ description: 'Included' }),
     dateTo: calendarDateSchema.optional().meta({ description: 'Included' }),
     categoryIds: idsOrNone.optional().meta({

@@ -1,7 +1,9 @@
 import { Logger } from '@nestjs/common';
 import request from 'supertest';
+import { toDbDate } from '../src/common/calendar-date.js';
 import {
   createLedgerApp,
+  FIXED_USER_ID,
   LedgerApp,
   resetWithFixedUser,
 } from './support/ledger.js';
@@ -773,6 +775,41 @@ describe('Transactions (E2E)', () => {
       expect((dates.body as ErrorBody).message).toMatch(/^dateTo: /);
       await search({ limit: 0 }).expect(400);
       await search({ limit: 201 }).expect(400);
+      // Four kinds at most: a list of them repeated is no wider a filter.
+      const kinds = await search({ kinds: Array(5).fill('REGULAR') }).expect(
+        400,
+      );
+      expect((kinds.body as ErrorBody).message).toMatch(/^kinds: /);
+    });
+
+    it('orders by id the rows of one day written at the same instant, without gaps or repeats', async () => {
+      const checking = await openAccount(ledger, {
+        name: 'Checking',
+        date: '2026-09-01',
+      });
+      // Written together, as an import (#93) does: the same createdAt.
+      const createdAt = new Date('2026-11-01T08:00:00.000Z');
+      await ledger.db.transaction.createMany({
+        data: [1, 2, 3, 4, 5].map((n) => ({
+          userId: FIXED_USER_ID,
+          accountId: checking,
+          kind: 'REGULAR' as const,
+          date: toDbDate('2026-10-05'),
+          amount: -n,
+          createdAt,
+        })),
+      });
+      const ids = (
+        await ledger.db.transaction.findMany({
+          where: { accountId: checking, kind: 'REGULAR' },
+          select: { id: true },
+        })
+      )
+        .map((row) => row.id)
+        .sort()
+        .reverse();
+
+      expect(await found({ kinds: ['REGULAR'], limit: 2 })).toEqual(ids);
     });
   });
 });
