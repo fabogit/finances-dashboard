@@ -79,15 +79,12 @@ export interface NewAccount {
  */
 @Injectable()
 export class AccountsRepository {
-  /** The account lock, the same that AccountsModule exports (stateless). */
-  private readonly lock: AccountLock;
-
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
     private readonly cls: ClsService<RequestContext>,
-  ) {
-    this.lock = new AccountLock(prisma, cls);
-  }
+    /** The account lock, the provider AccountsModule exports (D-144). */
+    private readonly lock: AccountLock,
+  ) {}
 
   /** The user of the request context (D-128). */
   private userId(operation: string): string {
