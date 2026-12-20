@@ -159,4 +159,99 @@ describe('Account lifecycle under concurrent writes (E2E)', () => {
       expect(await balanceAt(ledger, oldSavings, '2026-11-01')).toBe(0);
     },
   );
+
+  describe('forced deletion', () => {
+    /** An account with one REGULAR transaction and no transfer, and Checking. */
+    const openTwo = async () => {
+      const oldCard = await openAccount(ledger, { name: 'Old card' });
+      const checking = await openAccount(ledger, {
+        name: 'Checking',
+        amount: 100000,
+      });
+      await request(ledger.server)
+        .post(TRANSACTIONS)
+        .send({ accountId: oldCard, date: '2026-06-01', amount: -2500 })
+        .expect(201);
+      return { oldCard, checking };
+    };
+    const transferRequest = (from: string, to: string) =>
+      request(ledger.server).post(TRANSFERS).send({
+        fromAccountId: from,
+        toAccountId: to,
+        amount: 10000,
+        date: '2026-10-20',
+      });
+    const forceRequest = (id: string) =>
+      request(ledger.server).post(`${ACCOUNTS}/${id}/forced-deletion`);
+
+    it('takes the lock of the accounts of the other sides of its transfers too', async () => {
+      const { oldCard, checking } = await openTwo();
+      await transferRequest(checking, oldCard).expect(201);
+
+      let force: Promise<request.Response> | undefined;
+      await holdRowLock(ledger.db, 'Account', checking, async () => {
+        force = send(forceRequest(oldCard));
+        // It waits for Checking, where the other side of its transfer is.
+        expect(await lockWaiters(ledger.db, 1)).toBe(1);
+      });
+
+      expect((await settled(force)).status).toBe(200);
+    });
+
+    it('a transfer written into the account before the deletion is converted with the others: the deletion reads the accounts again and starts once more', async () => {
+      const { oldCard, checking } = await openTwo();
+
+      let transfer: Promise<request.Response> | undefined;
+      let force: Promise<request.Response> | undefined;
+      await holdRowLock(ledger.db, 'Account', oldCard, async () => {
+        transfer = send(transferRequest(checking, oldCard));
+        expect(await lockWaiters(ledger.db, 1)).toBe(1);
+        // Read before the lock: no other side yet, so it locks Old card alone.
+        force = send(forceRequest(oldCard));
+        expect(await lockWaiters(ledger.db, 2)).toBe(2);
+      });
+
+      const written = await settled(transfer);
+      expect(written.status).toBe(201);
+      const deleted = await settled(force);
+      expect(deleted.status).toBe(200);
+      expect(deleted.body).toEqual({
+        transactions: 3,
+        counterparts: 1,
+        counterpartAccountIds: [checking],
+      });
+      const side = await ledger.db.transaction.findUniqueOrThrow({
+        where: { id: (written.body as TransferBody).from.id },
+      });
+      expect(side).toMatchObject({
+        accountId: checking,
+        kind: 'REGULAR',
+        transferId: null,
+        amount: -10000,
+      });
+      expect(await balanceAt(ledger, checking, '2026-11-01')).toBe(90000);
+    });
+
+    it('a transfer into the account after the deletion finds no account', async () => {
+      const { oldCard, checking } = await openTwo();
+
+      let force: Promise<request.Response> | undefined;
+      let transfer: Promise<request.Response> | undefined;
+      await holdRowLock(ledger.db, 'Account', oldCard, async () => {
+        force = send(forceRequest(oldCard));
+        expect(await lockWaiters(ledger.db, 1)).toBe(1);
+        transfer = send(transferRequest(checking, oldCard));
+        expect(await lockWaiters(ledger.db, 2)).toBe(2);
+      });
+
+      expect((await settled(force)).status).toBe(200);
+      const refused = await settled(transfer);
+      expect(refused.status).toBe(422);
+      expect(refused.body).toMatchObject({ error: 'UNKNOWN_ACCOUNT' });
+      expect((refused.body as ErrorBody).message).toMatch(/^toAccountId:/);
+      expect(
+        await ledger.db.transaction.count({ where: { accountId: checking } }),
+      ).toBe(1);
+    });
+  });
 });

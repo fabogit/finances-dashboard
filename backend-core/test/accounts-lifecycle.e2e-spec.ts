@@ -14,6 +14,7 @@ import {
   MISSING_ID,
   openAccount,
   TRANSACTIONS,
+  TransactionBody,
   TransferBody,
   TRANSFERS,
 } from './support/transactions.js';
@@ -26,6 +27,13 @@ interface AccountBody {
   id: string;
   closedAt: string | null;
   balance: number;
+}
+
+/** What a forced deletion answers, and its preview (L-Q14). */
+interface ForcedDeletionBody {
+  transactions: number;
+  counterparts: number;
+  counterpartAccountIds: string[];
 }
 
 /** What closing an account answers. */
@@ -450,6 +458,156 @@ describe('Account lifecycle (E2E)', () => {
     });
   });
 
+  describe('forced deletion (D-80)', () => {
+    /** Previews, then confirms, the forced deletion of an account. */
+    const preview = async (id: string, status = 200) =>
+      (
+        await request(ledger.server)
+          .post(`${ACCOUNTS}/${id}/forced-deletion/preview`)
+          .expect(status)
+      ).body as unknown;
+    const force = async (id: string, status = 200) =>
+      (
+        await request(ledger.server)
+          .post(`${ACCOUNTS}/${id}/forced-deletion`)
+          .expect(status)
+      ).body as unknown;
+    /** A transaction as the API answers it now. */
+    const transaction = async (id: string) =>
+      (await request(ledger.server).get(`${TRANSACTIONS}/${id}`).expect(200))
+        .body as TransactionBody;
+    /** A transfer between two accounts through the API. */
+    const transfer = async (
+      fromAccountId: string,
+      toAccountId: string,
+      amount: number,
+      date: string,
+      categoryId?: string,
+    ) =>
+      (
+        await request(ledger.server)
+          .post(TRANSFERS)
+          .send({ fromAccountId, toAccountId, amount, date, categoryId })
+          .expect(201)
+      ).body as TransferBody;
+
+    it('BAL-12: deleted by force, the account goes with its transactions, and the other sides of its transfers become regular', async () => {
+      const card = await openAccount(ledger, { name: 'Old card' });
+      const checking = await openAccount(ledger, {
+        name: 'Checking',
+        amount: 100000,
+      });
+      const { from } = await transfer(checking, card, 10000, '2026-06-01');
+      const expected: ForcedDeletionBody = {
+        transactions: 2,
+        counterparts: 1,
+        counterpartAccountIds: [checking],
+      };
+
+      // "shown with its warning": the preview writes nothing.
+      expect(await preview(card)).toEqual(expected);
+      expect(await transactionsOf(card)).toBe(2);
+      expect((await transaction(from.id)).kind).toBe('TRANSFER');
+
+      expect(await force(card)).toEqual(expected);
+
+      await request(ledger.server).get(`${ACCOUNTS}/${card}`).expect(404);
+      expect(await transactionsOf(card)).toBe(0);
+      // An ex-transfer between two on-budget accounts has no category: it is
+      // uncategorised now, as in Actual Budget.
+      expect(await transaction(from.id)).toMatchObject({
+        kind: 'REGULAR',
+        amount: -10000,
+        date: '2026-06-01',
+        categoryId: null,
+        payeeId: null,
+        transferId: null,
+        transferAccountId: null,
+      });
+      expect(await balanceAt(ledger, checking, '2026-11-01')).toBe(90000);
+    });
+
+    it('the other side of a transfer that crossed the boundary keeps its category', async () => {
+      const checking = await openAccount(ledger, {
+        name: 'Checking',
+        amount: 100000,
+      });
+      const brokerage = await openAccount(ledger, {
+        name: 'Brokerage',
+        type: 'INVESTMENT',
+        isOnBudget: false,
+      });
+      const { categoryId } = await createCategory(
+        ledger,
+        'Savings',
+        'Investments',
+      );
+      const { from } = await transfer(
+        checking,
+        brokerage,
+        30000,
+        '2026-06-01',
+        categoryId,
+      );
+
+      await force(brokerage);
+
+      expect(await transaction(from.id)).toMatchObject({
+        kind: 'REGULAR',
+        amount: -30000,
+        categoryId,
+        transferId: null,
+      });
+    });
+
+    it('L-Q11: a closed account is deleted by force, and its counterparts on a closed account are converted too, the accounts in order of id', async () => {
+      const oldSavings = await openAccount(ledger, {
+        name: 'Old savings',
+        amount: 30000,
+      });
+      const oldCard = await openAccount(ledger, { name: 'Old card' });
+      const checking = await openAccount(ledger, { name: 'Checking' });
+      await transfer(checking, oldSavings, 5000, '2026-06-01');
+      await close(oldSavings, { transferAccountId: oldCard });
+      await close(oldCard, { transferAccountId: checking });
+      const before = await request(ledger.server).get(ACCOUNTS).expect(200);
+
+      expect(await force(oldSavings)).toEqual({
+        transactions: 3,
+        counterparts: 2,
+        counterpartAccountIds: [oldCard, checking].sort(),
+      });
+
+      const after = await request(ledger.server).get(ACCOUNTS).expect(200);
+      const others = (body: unknown) =>
+        (body as AccountBody[]).filter((a) => a.id !== oldSavings);
+      // Only kinds and links changed: no balance moved, "Old card" still closed.
+      expect(others(after.body)).toEqual(others(before.body));
+    });
+
+    it('an account with no transaction but its starting balance is deleted by force too', async () => {
+      const spare = await openAccount(ledger, { name: 'Spare' });
+
+      expect(await force(spare)).toEqual({
+        transactions: 1,
+        counterparts: 0,
+        counterpartAccountIds: [],
+      });
+      await request(ledger.server).get(`${ACCOUNTS}/${spare}`).expect(404);
+    });
+
+    it('answers 404 for an account that does not exist, and 400 for an id that is not a uuid', async () => {
+      expect(refusal(await preview(MISSING_ID, 404)).error).toBe(
+        'ACCOUNT_NOT_FOUND',
+      );
+      expect(refusal(await force(MISSING_ID, 404)).error).toBe(
+        'ACCOUNT_NOT_FOUND',
+      );
+      await preview('not-an-id', 400);
+      await force('not-an-id', 400);
+    });
+  });
+
   describe('POST /accounts/:id/reopen', () => {
     const reopen = async (id: string, status = 200) =>
       (
@@ -533,6 +691,23 @@ describe('Account lifecycle (E2E)', () => {
         where: { id: goal },
       });
       expect(moved.accountId).toBe(deposit);
+    });
+
+    it('GOL-8: not even by force, and the preview says so first', async () => {
+      const holidays = await openAccount(ledger, {
+        name: 'Holidays',
+        amount: 20000,
+      });
+      await writeGoal(ledger, { name: 'Holidays 2027', accountId: holidays });
+
+      for (const path of ['forced-deletion/preview', 'forced-deletion']) {
+        const res = await request(ledger.server)
+          .post(`${ACCOUNTS}/${holidays}/${path}`)
+          .expect(409);
+        expect((res.body as ErrorBody).error).toBe('ACCOUNT_HAS_GOAL');
+        expect((res.body as ErrorBody).message).toContain('"Holidays 2027"');
+      }
+      expect(await transactionsOf(holidays)).toBe(1);
     });
 
     it('an archived goal stops the deletion too, and every goal of the account is named, by name', async () => {

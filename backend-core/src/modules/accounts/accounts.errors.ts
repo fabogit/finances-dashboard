@@ -33,6 +33,19 @@ export class AccountMissingError extends Error {
 }
 
 /**
+ * The accounts of the other sides of an account's transfers changed between
+ * the read that chose the locks of a forced deletion and the read under them:
+ * a transfer was written or deleted meanwhile. The deletion starts again
+ * once, then answers ACCOUNT_BUSY (D-144).
+ */
+export class CounterpartAccountsChangedError extends Error {
+  constructor() {
+    super('The accounts of the other sides of the transfers changed');
+    this.name = 'CounterpartAccountsChangedError';
+  }
+}
+
+/**
  * The account lock could not be taken in time: another write held it past
  * ROW_LOCK_TIMEOUT_MS, or the transaction could not start or finish (D-139).
  */

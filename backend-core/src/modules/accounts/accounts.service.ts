@@ -27,6 +27,7 @@ import {
   transferAccountRequired,
   AccountBusyError,
   AccountMissingError,
+  CounterpartAccountsChangedError,
   AccountNameTakenError,
   accountNotFound,
   adjustmentOutOfRange,
@@ -41,6 +42,7 @@ import {
   BalanceHistory,
   BalancePreview,
   BalanceResponse,
+  ForcedDeletion,
 } from './dto/account-response.dto.js';
 import { BalanceHistoryQueryDto } from './dto/balance-history-query.dto.js';
 import { CloseAccountDto } from './dto/close-account.dto.js';
@@ -287,6 +289,56 @@ export class AccountsService {
       });
     } catch (error) {
       throw translate(error);
+    }
+  }
+
+  /**
+   * What a forced deletion would do (D-80, L-Q14), for the warning the client
+   * shows first (BAL-12): read without the lock, it writes nothing. Refused,
+   * like the deletion, for an account a savings goal uses (D-106).
+   */
+  async previewForcedDeletion(id: string): Promise<ForcedDeletion> {
+    await this.find(id);
+    const goals = await this.accounts.goalNames(id);
+    if (goals.length > 0) throw accountHasGoal(goals);
+    return this.accounts.forcedDeletion(id);
+  }
+
+  /**
+   * Deletes an account with its transactions (D-80): the other sides of its
+   * transfers become REGULAR transactions on their accounts, open or closed
+   * (L-Q11), and no balance moves. Under the lock of the account and of the
+   * accounts of those other sides, in order of id (D-139): they are read
+   * first, then again under the lock, and if they changed meanwhile (a
+   * transfer written or deleted, an account gone) the deletion starts again
+   * once, then answers ACCOUNT_BUSY, as a write on a transaction (D-144).
+   * Never for an account a savings goal uses (D-106).
+   */
+  async removeForced(id: string): Promise<ForcedDeletion> {
+    for (let attempt = 0; ; attempt++) {
+      const others = await this.accounts.counterpartAccountIds(id);
+      try {
+        return await this.accounts.withLockedAccounts(
+          [id, ...others],
+          async ([account]) => {
+            const goals = await account.goalNames();
+            if (goals.length > 0) throw accountHasGoal(goals);
+            const deletion = await account.forcedDeletion();
+            if (deletion.counterpartAccountIds.join() !== others.join()) {
+              throw new CounterpartAccountsChangedError();
+            }
+            await account.removeForced();
+            return deletion;
+          },
+        );
+      } catch (error) {
+        const changed =
+          error instanceof CounterpartAccountsChangedError ||
+          (error instanceof AccountMissingError &&
+            !error.ids.includes(id.toLowerCase()));
+        if (!changed) throw translate(error);
+        if (attempt > 0) throw accountBusy();
+      }
     }
   }
 

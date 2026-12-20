@@ -22,6 +22,7 @@ import {
   balanceHistorySchema,
   balancePreviewSchema,
   balanceResponseSchema,
+  forcedDeletionSchema,
 } from './dto/account-response.dto.js';
 import type {
   AccountClosure,
@@ -30,6 +31,7 @@ import type {
   BalanceHistory,
   BalancePreview,
   BalanceResponse,
+  ForcedDeletion,
 } from './dto/account-response.dto.js';
 import { balanceHistoryQuerySchema } from './dto/balance-history-query.dto.js';
 import type { BalanceHistoryQueryDto } from './dto/balance-history-query.dto.js';
@@ -157,6 +159,38 @@ export class AccountsController {
     @Body({ schema: closeAccountSchema }) dto: CloseAccountDto,
   ): Promise<AccountClosure> {
     return this.accounts.close(id, dto);
+  }
+
+  @Post(':id/forced-deletion/preview')
+  @HttpCode(HttpStatus.OK)
+  @SerializeOptions({ schema: forcedDeletionSchema })
+  @ApiResponse({
+    status: HttpStatus.OK,
+    description:
+      'What a forced deletion would delete and convert, for the warning shown before it; nothing is written (D-80)',
+    standardSchema: forcedDeletionSchema,
+  })
+  @ApiAccountErrors('ACCOUNT_NOT_FOUND', 'ACCOUNT_HAS_GOAL')
+  previewForcedDeletion(
+    @Param('id', { schema: accountIdSchema }) id: string,
+  ): Promise<ForcedDeletion> {
+    return this.accounts.previewForcedDeletion(id);
+  }
+
+  @Post(':id/forced-deletion')
+  @HttpCode(HttpStatus.OK)
+  @SerializeOptions({ schema: forcedDeletionSchema })
+  @ApiResponse({
+    status: HttpStatus.OK,
+    description:
+      'The account was deleted with its transactions; the other sides of its transfers are REGULAR transactions now, and no balance moved (D-80)',
+    standardSchema: forcedDeletionSchema,
+  })
+  @ApiAccountErrors('ACCOUNT_NOT_FOUND', 'ACCOUNT_HAS_GOAL', 'ACCOUNT_BUSY')
+  removeForced(
+    @Param('id', { schema: accountIdSchema }) id: string,
+  ): Promise<ForcedDeletion> {
+    return this.accounts.removeForced(id);
   }
 
   @Post(':id/reopen')
