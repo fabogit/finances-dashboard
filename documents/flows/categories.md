@@ -2,7 +2,7 @@
 
 How transactions and budget amounts are classified: category groups that contain categories, exactly two levels, and "uncategorised" as the absence of a category. Deleting a category moves everything that pointed to it. Models and fields are defined in the [data model](../domain/data-model.md).
 
-**Decisions:** D-27 (groups and categories as two models; transactions and budgets only on categories; exactly two levels), D-28 (uncategorised is `null`; `systemKey` only to recognise bootstrap categories; no protected categories), D-29 (deletion moves transactions, payee defaults and rule actions to a chosen category or to `null`, deletes monthly budgets with a warning, and previews the counts first), D-48 (every query scoped to the user), D-62 (optional 50/30/20 classification), D-74 (income groups), D-75 (category names unique per group, case-insensitive), D-76 (a rule action with no target is removed), D-77 (deleting a group), D-79 (names ignore case and surrounding spaces), D-95 (template category mappings follow a category deletion), D-97 (uncategorised transactions count by sign).
+**Decisions:** D-27 (groups and categories as two models; transactions and budgets only on categories; exactly two levels), D-28 (uncategorised is `null`; `systemKey` only to recognise bootstrap categories; no protected categories), D-29 (deletion moves transactions, payee defaults and rule actions to a chosen category or to `null`, deletes monthly budgets with a warning, and previews the counts first), D-48 (every query scoped to the user), D-62 (optional 50/30/20 classification), D-74 (income groups), D-75 (category names unique per group, case-insensitive), D-76 (a rule action with no target is removed), D-77 (deleting a group), D-79 (names ignore case and surrounding spaces), D-95 (template category mappings follow a category deletion), D-97 (uncategorised transactions count by sign), D-140 (error statuses), D-141 (the category lock), D-142 (a group's side is fixed; the 50/30/20 classification only on spending), D-143 (a reference in the body answers `422`).
 
 ## Behaviour
 
@@ -12,11 +12,13 @@ A `CategoryGroup` is a container, such as "Home". A `Category` belongs to exactl
 
 A category can move to another group; its transactions, budget amounts, payee defaults and rules follow it unchanged. It cannot move between an income group and a spending group ([Income categories](#income-categories)).
 
-A category can carry a 50/30/20 classification, `Category.expenseType`: `NEEDS`, `WANTS` or `SAVINGS`, or `null` when not classified (D-62). The view that reads it is defined in the analytics and budget flows.
+A category can carry a 50/30/20 classification, `Category.expenseType`: `NEEDS`, `WANTS` or `SAVINGS`, or `null` when not classified (D-62). It classifies spending, so only a category of a spending group can carry one: setting it on a category of an income group is refused (D-142). The view that reads it is defined in the analytics and budget flows.
+
+Groups and categories are listed by name, ignoring case: the groups, and the categories within each group ([Divergences](#divergences-from-actual-budget)).
 
 ### Uncategorised
 
-A transaction without a category has `Transaction.categoryId` = `null` (D-28). There is no special "Uncategorized" category to create, protect or translate; analytics show `null` as a separate entry, and uncategorised transactions have a view of their own. Transfers between two on-budget accounts are always uncategorised (D-28, [transfers](transfers.md#category)).
+A transaction without a category has `Transaction.categoryId` = `null` (D-28). There is no special "Uncategorized" category to create, protect or translate; analytics show `null` as a separate entry, and uncategorised transactions have a view of their own. A category the user names "Uncategorized" is allowed: it is a name like any other, and `null` stays the only uncategorised. Transfers between two on-budget accounts are always uncategorised (D-28, [transfers](transfers.md#category)).
 
 ### Bootstrap categories
 
@@ -24,14 +26,14 @@ A new user starts with a set of groups and categories created by the bootstrap; 
 
 ### Income categories
 
-A group is either an income group or a spending group (`CategoryGroup.isIncome`). Income, for the budget's percentage of income and for the analytics, is the transactions in the categories of income groups, not the positive amounts: a refund of +30.00 on "Shopping" reduces Shopping's spending and is not income (D-74). Only an uncategorised transaction counts by its sign, under an "Uncategorized" entry of its own (D-97, [analytics](analytics.md#income-or-spending)).
+A group is either an income group or a spending group (`CategoryGroup.isIncome`), chosen when it is created and fixed from then on: changing the side of a group with transactions would turn past income into spending, which the rules below forbid for a move and a deletion (D-142, as `isOnBudget` for an account, D-64). Income, for the budget's percentage of income and for the analytics, is the transactions in the categories of income groups, not the positive amounts: a refund of +30.00 on "Shopping" reduces Shopping's spending and is not income (D-74). Only an uncategorised transaction counts by its sign, under an "Uncategorized" entry of its own (D-97, [analytics](analytics.md#income-or-spending)).
 
 - A user can have several income groups, such as "Work" and "Investments", and can delete any of them.
 - A category never moves between an income group and a spending group, and a deletion never moves an income category's contents to a spending category, or the reverse: past income would become spending (D-74, as in Actual Budget).
 
 ### Names
 
-Names are stored without leading and trailing spaces and compared ignoring case (D-79). Group names are unique per user (D-27, D-48): "Home" and "home" cannot both be groups. Category names are unique within their group: "Other" can exist in "Home" and in "Car", but "Home" cannot hold both "Other" and "other" (D-75). Because a name alone can be ambiguous, categories are shown as "Group › Category", and mappings refer to them by ID.
+Names are stored without leading and trailing spaces, from 1 to 100 characters, and compared ignoring case (D-79). Group names are unique per user (D-27, D-48): "Home" and "home" cannot both be groups. Category names are unique within their group: "Other" can exist in "Home" and in "Car", but "Home" cannot hold both "Other" and "other" (D-75). Because a name alone can be ambiguous, categories are shown as "Group › Category", and mappings refer to them by ID.
 
 ### Deleting a category
 
@@ -44,13 +46,28 @@ Names are stored without leading and trailing spaces and compared ignoring case 
    - the category's monthly budgets are deleted; the warning was in the preview;
    - the category is deleted.
 
-The target belongs to the same user, is not the category being deleted, and is on the same side of the income/spending line (D-74).
+The writes run in that order, because each foreign key to the category must be gone before the category is. The confirmation does not reuse the counts of the preview: it checks the target again and answers the counts of what it actually moved, removed or deleted, which differ from the preview's if something was written in between (D-29).
+
+The target belongs to the same user, is not the category being deleted, and is on the same side of the income/spending line (D-74). The preview and the confirmation refuse a target that breaks a rule, before anything is written.
 
 With no target, a rule action "set category" that pointed to the deleted category is removed, not turned into "set uncategorised": since the first rule that sets a field wins (D-23), an action that sets `null` would silently stop later rules from setting the category. A rule left without actions is kept and shown as having none, so the user can fix or delete it (D-76).
 
 ### Deleting a group
 
-As in Actual Budget (D-77): an empty group is deleted directly. A group with categories is deleted as one deletion of all its categories, following the steps above, with one target category (or none) for all of them and one preview that adds up their counts. The target is outside the group being deleted.
+As in Actual Budget (D-77): an empty group is deleted directly. A group with categories is deleted as one deletion of all its categories, following the steps above, with one target category (or none) for all of them and one preview that adds up their counts. The target is outside the group being deleted. The target of an empty group is checked by the same rules, though nothing would move: one path for every group. The answer gives the counts of each category and their sum. The confirmation gives each category's counts as read under the lock, and as total what the deletion did, as for a category: it can be lower than the sum, never higher, if another write took a row away from one of the categories meanwhile.
+
+### Concurrent writes
+
+The confirmation of a deletion first takes the **category lock**: in its database transaction it locks the rows of the categories it deletes (and of the group, for a group) in `FOR UPDATE`, and the target's row in `FOR KEY SHARE`, which is enough to stop the target from being deleted (D-141). Every write that points to a category already reads the category's row through its foreign key, which conflicts with `FOR UPDATE`, so a transaction, payee default, rule action or template mapping written on the category while it is being deleted is handled in one of two ways:
+
+- written before the lock, or still running when the lock is asked: the deletion waits for it, then sees it and moves it with the rest;
+- written after the lock: it waits for the deletion to finish, then fails, since the category no longer exists.
+
+Without the lock, a transaction written in between would make the whole deletion fail, and a rule action or template mapping written in between would be removed by the cascade instead of moved to the target.
+
+The target only in `FOR KEY SHARE`: a transaction written on the target, or a change of its 50/30/20 classification, does not wait for the deletion. Renaming or moving the target does wait, because its name and group are part of a unique key, and so does deleting it.
+
+The rows are locked in order of id, each in its own mode, so two deletions that take each other's category as target queue one behind the other instead of deadlocking: the second finds its target, or its category, gone and answers `422 UNKNOWN_DELETION_TARGET`, or `404`. The order rules out a deadlock only between deletions. Another write can still take the same rows in the other order, such as a move of the target into the group being deleted, which holds the target and then waits for the group; the database then breaks the cycle by aborting one of the two, which writes nothing and answers `503 CATEGORY_BUSY` with `Retry-After`, and the same request can be sent again. A group is locked before its categories, so a category moved into it meanwhile cannot be left out. The wait is bounded as for the account lock: a deletion that waits more than three seconds for any one lock, one of its own or one its writes meet, writes nothing and answers `503 CATEGORY_BUSY` with `Retry-After`, and the same request can be sent again (D-139, D-140). The previews take no lock.
 
 ## Invariants
 
@@ -70,6 +87,9 @@ As in Actual Budget (D-77): an empty group is deleted directly. A group with cat
 - **A crossing transfer in the deleted category** moves like any transaction; with no target it becomes an uncategorised transfer that still crosses the boundary.
 - **Budget amounts of the target** are not changed by the deletion: the deleted category's amounts are dropped, never added to the target's (D-29).
 - **A renamed bootstrap category** keeps its `systemKey` (CAT-8).
+- **A rename that changes only the case** ("Home" to "home"), or a move to the group the category is already in, succeeds: the name does not collide with the row itself.
+- **The target of a deletion is a group**, or the group being deleted: a group is not a category (D-27), so it answers as a target that does not exist.
+- **A deletion that waits too long** for another write answers `503 CATEGORY_BUSY` and writes nothing ([Concurrent writes](#concurrent-writes)).
 - **A rule whose only action set the deleted category** stays, with no actions, and is shown as such (CAT-6).
 - **The last income group deleted:** allowed; until a new one exists, income for the budget's percentages and the analytics comes only from uncategorised positive amounts (D-74, D-97).
 
@@ -79,6 +99,25 @@ As in Actual Budget (D-77): an empty group is deleted directly. A group with cat
 2. **Payee defaults and rule actions move too.** Actual Budget asks for a target only for the transactions and the budget; here everything that points to the category follows the same target, template mappings included, so no rule, payee or mapping is left pointing nowhere (D-29, D-95).
 3. **A deletion preview with counts** before anything changes (D-29).
 4. **Several income groups, none protected.** Actual Budget has exactly one income group, which cannot be deleted; here any group can be an income group, and any can be deleted (D-28, D-74).
+5. **Groups and categories are listed by name.** Actual Budget lets the user reorder them by hand; here they are ordered by name, ignoring case. Manual ordering would need a position field in the schema; it is left for later.
+
+## API
+
+The routes of the core, under `/api/v1`; Swagger (`/docs`) has every schema. Errors use the format of the exception filter, with the code in `error`; a failed validation is a `400` whose message starts with the field.
+
+| Route | What | Errors |
+| --- | --- | --- |
+| `POST /category-groups` | `{ name, isIncome }`: a group with no categories, on its side for good | `409 CATEGORY_GROUP_NAME_TAKEN` |
+| `GET /category-groups` | The tree: every group of the user with its categories, both by name | — |
+| `PATCH /category-groups/:id` | `{ name }`: renames the group; `isIncome` is refused with a `400` (D-142) | `404 CATEGORY_GROUP_NOT_FOUND`, `409 CATEGORY_GROUP_NAME_TAKEN` |
+| `POST /category-groups/:id/deletion/preview` | `{ targetCategoryId }`, `null` for none: the counts of each category of the group and their sum, and the warnings; writes nothing | `404`, `422 UNKNOWN_DELETION_TARGET`, `422 DELETION_TARGET_IN_GROUP`, `422 INCOME_SPENDING_MISMATCH` |
+| `POST /category-groups/:id/deletion` | `{ targetCategoryId }`: deletes the group and its categories; answers what it did | as the preview, and `503 CATEGORY_BUSY` |
+| `POST /categories` | `{ groupId, name, expenseType? }`: a category in a group of the user | `409 CATEGORY_NAME_TAKEN`, `422 UNKNOWN_GROUP`, `422 EXPENSE_TYPE_ON_INCOME` |
+| `PATCH /categories/:id` | `{ name?, groupId?, expenseType? }`: renames, moves to a group of the same side, sets or (with `null`) clears the classification | `404 CATEGORY_NOT_FOUND`, `409 CATEGORY_NAME_TAKEN`, `422 UNKNOWN_GROUP`, `422 INCOME_SPENDING_MISMATCH`, `422 EXPENSE_TYPE_ON_INCOME`, `503 CATEGORY_BUSY` (a move aborted in a deadlock with a group deletion) |
+| `POST /categories/:id/deletion/preview` | `{ targetCategoryId }`, `null` for none: the counts and the warnings; writes nothing | `404`, `422 UNKNOWN_DELETION_TARGET`, `422 DELETION_TARGET_IS_SELF`, `422 INCOME_SPENDING_MISMATCH` |
+| `POST /categories/:id/deletion` | `{ targetCategoryId }`: deletes the category; answers what it did | as the preview, and `503 CATEGORY_BUSY` |
+
+`targetCategoryId` is required, so a deletion with no target is written `null` on purpose. The counts are `transactions`, `monthlyBudgets`, `payees`, `ruleActions` and `templateMappings`; `warnings` lists what the deletion drops rather than moves: `MONTHLY_BUDGETS_DELETED`, and with no target `RULE_ACTIONS_REMOVED` and `TEMPLATE_MAPPINGS_REMOVED` (CAT-4). A group or category of another user answers `404` on every route, as one that does not exist (D-48); as `groupId` or `targetCategoryId` in a body, it answers the `422` of an id that does not exist, `UNKNOWN_GROUP` or `UNKNOWN_DELETION_TARGET` (D-143). The statuses follow the convention of [architecture § Backend core modules](../architecture/overview.md#backend-core-modules) (D-140).
 
 ## Examples
 

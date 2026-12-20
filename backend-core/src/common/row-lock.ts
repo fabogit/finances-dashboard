@@ -6,7 +6,9 @@ import { sqlStateOf } from './prisma-errors.js';
  * (D-139), and the category lock of #92. A write takes it with `SELECT … FOR
  * UPDATE` inside an interactive transaction; a second write on the same rows
  * waits, but not without end: past ROW_LOCK_TIMEOUT_MS the database gives up
- * the wait, and the route answers 503 with `Retry-After` (D-140).
+ * the wait, and the route answers 503 with `Retry-After` (D-140). The same
+ * answer when the database aborts the transaction to break a deadlock with
+ * another write: nothing was written, and the same request can be sent again.
  */
 
 /**
@@ -54,14 +56,21 @@ export function setLockTimeout(): Prisma.Sql {
 /** SQLSTATE 55P03, lock_not_available: `lock_timeout` ran out. */
 const LOCK_NOT_AVAILABLE = '55P03';
 
+/** SQLSTATE 40P01, deadlock_detected: the database broke a cycle of waits. */
+const DEADLOCK_DETECTED = '40P01';
+
 /**
  * Whether a write failed because the rows it needed were busy: the wait for
  * the lock ran out (55P03, reported by Prisma as P2010 from the raw query),
- * or the transaction could not start or ran past its timeout (P2028).
+ * the transaction could not start or ran past its timeout (P2028), or the
+ * database aborted it to break a deadlock with another write (40P01, from a
+ * raw or a model query, or P2034, Prisma's code for a write conflict or a
+ * deadlock). In each case the transaction was rolled back, so sending the
+ * same request again is safe.
  */
 export function isRowLockBusy(error: unknown): boolean {
-  return (
-    error instanceof Prisma.PrismaClientKnownRequestError &&
-    (error.code === 'P2028' || sqlStateOf(error) === LOCK_NOT_AVAILABLE)
-  );
+  if (!(error instanceof Prisma.PrismaClientKnownRequestError)) return false;
+  if (error.code === 'P2028' || error.code === 'P2034') return true;
+  const sqlState = sqlStateOf(error);
+  return sqlState === LOCK_NOT_AVAILABLE || sqlState === DEADLOCK_DETECTED;
 }

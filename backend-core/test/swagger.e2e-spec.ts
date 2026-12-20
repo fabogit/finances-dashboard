@@ -164,4 +164,109 @@ describe('Swagger (E2E)', () => {
       ]),
     );
   });
+
+  // Every route of the categories module, with its schemas from Zod and its
+  // error codes (#92, ADR-0010).
+  it('/docs-json (GET) - Should document every route of the categories module', async () => {
+    const res = await request(server).get('/docs-json').expect(200);
+    const { paths, components } = res.body as OpenApiDocument;
+
+    const groups = 'Category groups';
+    const categories = 'Categories';
+    const expected: [string, string, string, string, string[]][] = [
+      ['/api/v1/category-groups', 'post', groups, '201', ['400', '409']],
+      ['/api/v1/category-groups', 'get', groups, '200', []],
+      [
+        '/api/v1/category-groups/{id}',
+        'patch',
+        groups,
+        '200',
+        ['400', '404', '409'],
+      ],
+      [
+        '/api/v1/category-groups/{id}/deletion/preview',
+        'post',
+        groups,
+        '200',
+        ['400', '404', '422'],
+      ],
+      [
+        '/api/v1/category-groups/{id}/deletion',
+        'post',
+        groups,
+        '200',
+        ['400', '404', '422', '503'],
+      ],
+      ['/api/v1/categories', 'post', categories, '201', ['400', '409', '422']],
+      [
+        '/api/v1/categories/{id}',
+        'patch',
+        categories,
+        '200',
+        ['400', '404', '409', '422', '503'],
+      ],
+      [
+        '/api/v1/categories/{id}/deletion/preview',
+        'post',
+        categories,
+        '200',
+        ['400', '404', '422'],
+      ],
+      [
+        '/api/v1/categories/{id}/deletion',
+        'post',
+        categories,
+        '200',
+        ['400', '404', '422', '503'],
+      ],
+    ];
+    for (const [path, method, tag, success, errors] of expected) {
+      const operation = paths[path]?.[method];
+      expect(operation, `${method.toUpperCase()} ${path}`).toBeDefined();
+      expect(operation.tags).toEqual([tag]);
+      expect(Object.keys(operation.responses).sort()).toEqual(
+        [success, ...errors].sort(),
+      );
+      expect(operation.responses[success].content).toBeDefined();
+    }
+    expect(
+      paths['/api/v1/categories/{id}'].patch.responses['422'].description,
+    ).toEqual(
+      expect.stringMatching(
+        /UNKNOWN_GROUP[\s\S]*INCOME_SPENDING_MISMATCH[\s\S]*EXPENSE_TYPE_ON_INCOME/,
+      ),
+    );
+    expect(
+      paths['/api/v1/category-groups/{id}/deletion'].post.responses['422']
+        .description,
+    ).toContain('DELETION_TARGET_IN_GROUP');
+    // A busy deletion answers 503 with Retry-After (D-139, D-140).
+    for (const path of [
+      '/api/v1/category-groups/{id}/deletion',
+      '/api/v1/categories/{id}/deletion',
+    ]) {
+      const busy = paths[path].post.responses['503'];
+      expect(busy.description).toContain('CATEGORY_BUSY');
+      expect(busy.headers).toHaveProperty('Retry-After');
+    }
+    // A move can be the side the database aborts in a deadlock (D-141).
+    expect(
+      paths['/api/v1/categories/{id}'].patch.responses['503'].headers,
+    ).toHaveProperty('Retry-After');
+    expect(Object.keys(components.schemas)).toEqual(
+      expect.arrayContaining([
+        'CategoryGroup',
+        'Category',
+        'CreateCategoryGroup',
+        'UpdateCategoryGroup',
+        'CreateCategory',
+        'UpdateCategory',
+        'CategoryDeletionRequest',
+        'CategoryDeletionPreview',
+        'CategoryDeletionResult',
+        'CategoryGroupDeletionPreview',
+        'CategoryGroupDeletionResult',
+      ]),
+    );
+  });
 });

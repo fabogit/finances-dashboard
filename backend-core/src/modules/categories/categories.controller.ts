@@ -1,0 +1,122 @@
+import {
+  Body,
+  Controller,
+  HttpCode,
+  HttpStatus,
+  Param,
+  Patch,
+  Post,
+  SerializeOptions,
+} from '@nestjs/common';
+import { ApiResponse, ApiTags } from '@nestjs/swagger';
+import { ApiCategoryErrors } from './api-category-errors.decorator.js';
+import { CategoriesService } from './categories.service.js';
+import { createCategorySchema } from './dto/create-category.dto.js';
+import type { CreateCategoryDto } from './dto/create-category.dto.js';
+import { idSchema } from './dto/category-fields.js';
+import {
+  categoryDeletionPreviewSchema,
+  categoryDeletionResultSchema,
+  categoryResponseSchema,
+} from './dto/category-response.dto.js';
+import type {
+  CategoryDeletionPreview,
+  CategoryDeletionResult,
+} from './dto/category-response.dto.js';
+import { deletionRequestSchema } from './dto/deletion-request.dto.js';
+import type { DeletionRequestDto } from './dto/deletion-request.dto.js';
+import { updateCategorySchema } from './dto/update-category.dto.js';
+import type { UpdateCategoryDto } from './dto/update-category.dto.js';
+import type { CategoryResponse } from './dto/category-response.dto.js';
+
+/** The categories of the user, inside their groups (categories.md). */
+@ApiTags('Categories')
+@Controller('categories')
+export class CategoriesController {
+  constructor(private readonly categories: CategoriesService) {}
+
+  @Post()
+  @SerializeOptions({ schema: categoryResponseSchema })
+  @ApiResponse({
+    status: HttpStatus.CREATED,
+    description: 'The category, in its group',
+    standardSchema: categoryResponseSchema,
+  })
+  @ApiCategoryErrors(
+    'CATEGORY_NAME_TAKEN',
+    'UNKNOWN_GROUP',
+    'EXPENSE_TYPE_ON_INCOME',
+  )
+  create(
+    @Body({ schema: createCategorySchema }) dto: CreateCategoryDto,
+  ): Promise<CategoryResponse> {
+    return this.categories.createCategory(dto);
+  }
+
+  @Patch(':id')
+  @SerializeOptions({ schema: categoryResponseSchema })
+  @ApiResponse({
+    status: HttpStatus.OK,
+    description: 'The category, renamed, moved or classified',
+    standardSchema: categoryResponseSchema,
+  })
+  @ApiCategoryErrors(
+    'CATEGORY_NOT_FOUND',
+    'CATEGORY_NAME_TAKEN',
+    'UNKNOWN_GROUP',
+    'INCOME_SPENDING_MISMATCH',
+    'EXPENSE_TYPE_ON_INCOME',
+    'CATEGORY_BUSY',
+  )
+  update(
+    @Param('id', { schema: idSchema }) id: string,
+    @Body({ schema: updateCategorySchema }) dto: UpdateCategoryDto,
+  ): Promise<CategoryResponse> {
+    return this.categories.updateCategory(id, dto);
+  }
+
+  @Post(':id/deletion/preview')
+  @HttpCode(HttpStatus.OK)
+  @SerializeOptions({ schema: categoryDeletionPreviewSchema })
+  @ApiResponse({
+    status: HttpStatus.OK,
+    description:
+      'What points to the category, and what the confirmation would drop rather than move; nothing is written (D-29)',
+    standardSchema: categoryDeletionPreviewSchema,
+  })
+  @ApiCategoryErrors(
+    'CATEGORY_NOT_FOUND',
+    'UNKNOWN_DELETION_TARGET',
+    'DELETION_TARGET_IS_SELF',
+    'INCOME_SPENDING_MISMATCH',
+  )
+  previewDeletion(
+    @Param('id', { schema: idSchema }) id: string,
+    @Body({ schema: deletionRequestSchema }) dto: DeletionRequestDto,
+  ): Promise<CategoryDeletionPreview> {
+    return this.categories.previewCategoryDeletion(id, dto);
+  }
+
+  @Post(':id/deletion')
+  @HttpCode(HttpStatus.OK)
+  @SerializeOptions({ schema: categoryDeletionResultSchema })
+  @ApiResponse({
+    status: HttpStatus.OK,
+    description:
+      'The category is deleted; what pointed to it moved to the target, or with none was uncategorised or removed, in one database transaction; the counts are what the deletion did (D-29, D-76, D-95)',
+    standardSchema: categoryDeletionResultSchema,
+  })
+  @ApiCategoryErrors(
+    'CATEGORY_NOT_FOUND',
+    'UNKNOWN_DELETION_TARGET',
+    'DELETION_TARGET_IS_SELF',
+    'INCOME_SPENDING_MISMATCH',
+    'CATEGORY_BUSY',
+  )
+  confirmDeletion(
+    @Param('id', { schema: idSchema }) id: string,
+    @Body({ schema: deletionRequestSchema }) dto: DeletionRequestDto,
+  ): Promise<CategoryDeletionResult> {
+    return this.categories.confirmCategoryDeletion(id, dto);
+  }
+}

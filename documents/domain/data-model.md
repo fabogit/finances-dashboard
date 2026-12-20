@@ -111,7 +111,7 @@ A container of categories, such as "Home". It holds no transactions and no budge
 | `userId` | UUID | yes | |
 | `name` | text | yes | Unique per user, ignoring case (D-79). |
 | `nameKey` | text | yes | The name trimmed and in lower case, written with it ([Conventions](#conventions), D-110). |
-| `isIncome` | boolean | yes | `true` for a group of income categories. Income, for the budget and the analytics, is the transactions in the categories of income groups, not the positive amounts (D-74). |
+| `isIncome` | boolean | yes | `true` for a group of income categories. Income, for the budget and the analytics, is the transactions in the categories of income groups, not the positive amounts (D-74). Fixed when the group is created (D-142). |
 | `createdAt`, `updatedAt` | timestamptz | yes | |
 
 - Unique: `(userId, nameKey)` (D-79, D-110). Groups have no parent, so a `NULL` parent can no longer let duplicate top-level names through.
@@ -128,7 +128,7 @@ Where a transaction or a budget amount is classified, such as "Home › Utilitie
 | `groupId` | UUID → `CategoryGroup` | yes | |
 | `name` | text | yes | Unique per group, ignoring case (D-75, D-79). Shown as "Group › Category". |
 | `nameKey` | text | yes | The name trimmed and in lower case, written with it ([Conventions](#conventions), D-110). |
-| `expenseType` | `ExpenseType` | no | The 50/30/20 classification: `NEEDS`, `WANTS` or `SAVINGS`; `null` means not classified (D-62). |
+| `expenseType` | `ExpenseType` | no | The 50/30/20 classification: `NEEDS`, `WANTS` or `SAVINGS`; `null` means not classified (D-62). Only a category of a spending group has one (D-142). |
 | `systemKey` | text | no | Stable key of a category created by the bootstrap, used to recognise it (translations, default rules). It does not protect the category: every category can be renamed and deleted (D-28). |
 | `createdAt`, `updatedAt` | timestamptz | yes | |
 
@@ -488,8 +488,9 @@ The states of a savings goal that are set by hand (D-26).
 
 - **Given** user B has a budget for the category "Groceries" in November 2026, and user A has no category "Groceries"
 - **When** user A writes a budget for B's "Groceries" in November 2026
-- **Then** the database rejects it on the foreign key, because no category `(A, categoryId)` exists, and the API answers `409` `DB_FOREIGN_KEY`
+- **Then** the database rejects it on the foreign key, because no category `(A, categoryId)` exists, and a write with no check of its own answers `409` `DB_FOREIGN_KEY`
 - **When** B has no budget for that category and month, and user A writes the same budget
 - **Then** the answer is the same `409` `DB_FOREIGN_KEY`, so it never tells whether B has a row
+- **And** through a route of a domain module, which reads the reference scoped to A before writing, the answer is the module's `422` naming the field, the same as for a category that does not exist; the `409` `DB_FOREIGN_KEY` stays the answer of a write that passed the check and lost a race (D-143)
 - **And** two budgets of A for the same category and month are still rejected, as `409` `DB_CONFLICT` naming `userId, categoryId, month`
 - The same holds for every unique constraint that a parent used to scope: a transaction's bank ID and import hash per account, a category's name per group, a template's bank categories, a rule's conditions and actions, a savings goal's active account.
