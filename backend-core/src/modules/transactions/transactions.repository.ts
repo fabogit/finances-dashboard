@@ -36,6 +36,7 @@ export interface NewTransaction {
   categoryId?: string | null;
   payeeId?: string | null;
   notes?: string | null;
+  transferId?: string | null;
 }
 
 /**
@@ -51,6 +52,8 @@ export interface LockedLedger {
   categoryExists(id: string): Promise<boolean>;
   /** Whether the user has a payee with the id. */
   payeeExists(id: string): Promise<boolean>;
+  /** The name of a locked account, for a message that names it. */
+  accountName(id: string): Promise<string>;
   create(row: NewTransaction): Promise<Transaction>;
   update(id: string, change: TransactionChange): Promise<Transaction>;
   /**
@@ -69,6 +72,7 @@ export interface TransactionChange {
   categoryId?: string | null;
   payeeId?: string | null;
   notes?: string | null;
+  transferId?: string | null;
 }
 
 /**
@@ -241,6 +245,13 @@ function lockedLedger(tx: ScopedTransaction, userId: string): LockedLedger {
     payeeExists: async (id) =>
       (await tx.payee.findUnique({ where: { id }, select: { id: true } })) !==
       null,
+    accountName: async (id) =>
+      (
+        await tx.account.findUniqueOrThrow({
+          where: { id },
+          select: { name: true },
+        })
+      ).name,
     create: (row) =>
       tx.transaction.create({
         data: {
@@ -252,6 +263,7 @@ function lockedLedger(tx: ScopedTransaction, userId: string): LockedLedger {
           categoryId: row.categoryId ?? null,
           payeeId: row.payeeId ?? null,
           notes: row.notes ?? null,
+          transferId: row.transferId ?? null,
         },
       }),
     update: (id, change) =>
@@ -264,6 +276,7 @@ function lockedLedger(tx: ScopedTransaction, userId: string): LockedLedger {
           categoryId: change.categoryId,
           payeeId: change.payeeId,
           notes: change.notes,
+          transferId: change.transferId,
         },
       }),
     remove: async (ids) => {

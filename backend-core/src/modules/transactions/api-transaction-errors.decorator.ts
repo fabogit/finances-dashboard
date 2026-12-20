@@ -43,6 +43,15 @@ export const TRANSACTION_ERRORS = {
     description:
       'The date falls before the starting balance of the account: no transaction may be dated there (D-65)',
   },
+  COUNTERPART_BEFORE_STARTING_BALANCE: {
+    status: HttpStatus.UNPROCESSABLE_ENTITY,
+    description:
+      "The side generated on the other account would fall before that account's starting balance; the message names the account and its opening date (D-114)",
+  },
+  TRANSFER_SAME_ACCOUNT: {
+    status: HttpStatus.UNPROCESSABLE_ENTITY,
+    description: 'The two sides of a transfer would be on the same account',
+  },
   CATEGORY_NOT_ALLOWED: {
     status: HttpStatus.UNPROCESSABLE_ENTITY,
     description:

@@ -49,3 +49,13 @@ export const searchPageSchema = z
   .meta({ id: 'TransactionSearchPage' });
 
 export type SearchPage = z.infer<typeof searchPageSchema>;
+
+/** The two sides of a transfer; `from` is the side with the negative amount. */
+export const transferPairSchema = z
+  .object({
+    from: transactionResponseSchema,
+    to: transactionResponseSchema,
+  })
+  .meta({ id: 'TransferPair' });
+
+export type TransferPair = z.infer<typeof transferPairSchema>;

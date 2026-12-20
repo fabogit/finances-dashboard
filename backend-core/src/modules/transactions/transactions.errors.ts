@@ -119,3 +119,29 @@ export function transferAmountOutOfRange(): UnprocessableEntityException {
     'TRANSFER_AMOUNT_OUT_OF_RANGE',
   );
 }
+
+/** The two sides of a transfer would be on the same account (TRF-8). */
+export function transferSameAccount(
+  field: string,
+): UnprocessableEntityException {
+  return new UnprocessableEntityException(
+    `${field}: the two sides of a transfer are on different accounts`,
+    'TRANSFER_SAME_ACCOUNT',
+  );
+}
+
+/**
+ * The side generated on the other account would fall before its starting
+ * balance, which already holds every movement before its date: the message
+ * names the account and its opening date (D-114, TRF-11).
+ */
+export function counterpartBeforeStartingBalance(
+  date: string,
+  account: string,
+  start: string,
+): UnprocessableEntityException {
+  return new UnprocessableEntityException(
+    `date: ${date} is before the starting balance of "${account}", which opens on ${start}; move that starting balance back first (D-114)`,
+    'COUNTERPART_BEFORE_STARTING_BALANCE',
+  );
+}

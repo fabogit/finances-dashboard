@@ -13,6 +13,7 @@ import {
   openAccount,
   TransactionBody,
   TRANSACTIONS,
+  TRANSFERS,
 } from './support/transactions.js';
 
 /** Sends a request now and answers its response when it comes. */
@@ -122,5 +123,79 @@ describe('Transactions under concurrent writes (E2E)', () => {
     expect((res.body as { adjustment: unknown }).adjustment).toBeNull();
     expect(await balanceAt(ledger, checking, '2026-10-31')).toBe(100000);
     expect(await balanceAt(ledger, checking, '2026-11-05')).toBe(90000);
+  });
+
+  it('D-139: two transfers in opposite directions between the same accounts both succeed, with no deadlock', async () => {
+    const one = await openAccount(ledger, { name: 'One', amount: 100000 });
+    const two = await openAccount(ledger, { name: 'Two', amount: 100000 });
+    // The bodies are built on the order of the ids, not of the names: the
+    // test holds the account with the lower id, and each request names the
+    // two accounts in another order.
+    const [low, high] = [one, two].sort();
+    const send2 = (from: string, to: string, amount: number) =>
+      send(
+        request(ledger.server)
+          .post(TRANSFERS)
+          .send({
+            fromAccountId: from,
+            toAccountId: to,
+            amount,
+            date: '2026-10-10',
+          }),
+      );
+
+    let lowToHigh: Promise<request.Response> | undefined;
+    let highToLow: Promise<request.Response> | undefined;
+    await holdRowLock(ledger.db, 'Account', low, async () => {
+      lowToHigh = send2(low, high, 10000);
+      expect(await lockWaiters(ledger.db, 1)).toBe(1);
+      highToLow = send2(high, low, 5000);
+      expect(await lockWaiters(ledger.db, 2)).toBe(2);
+    });
+
+    expect((await settled(lowToHigh)).status).toBe(201);
+    expect((await settled(highToLow)).status).toBe(201);
+    expect(await balanceAt(ledger, low, '2026-10-10')).toBe(95000);
+    expect(await balanceAt(ledger, high, '2026-10-10')).toBe(105000);
+  });
+
+  it('D-114: a transfer against a starting balance of the other account moved at the same time is rejected', async () => {
+    const checking = await openAccount(ledger, {
+      name: 'Checking',
+      date: '2026-01-01',
+    });
+    const deposit = await openAccount(ledger, {
+      name: 'Deposit',
+      amount: 100000,
+      date: '2026-02-01',
+    });
+
+    let move: Promise<request.Response> | undefined;
+    let transfer: Promise<request.Response> | undefined;
+    await holdRowLock(ledger.db, 'Account', deposit, async () => {
+      move = send(
+        request(ledger.server)
+          .patch(`${ACCOUNTS}/${deposit}/starting-balance`)
+          .send({ date: '2026-06-01' }),
+      );
+      expect(await lockWaiters(ledger.db, 1)).toBe(1);
+      transfer = send(
+        request(ledger.server).post(TRANSFERS).send({
+          fromAccountId: checking,
+          toAccountId: deposit,
+          amount: 30000,
+          date: '2026-03-01',
+        }),
+      );
+      expect(await lockWaiters(ledger.db, 2)).toBe(2);
+    });
+
+    expect((await settled(move)).status).toBe(200);
+    const res = await settled(transfer);
+    expect(res.status).toBe(422);
+    expect((res.body as ErrorBody).error).toBe(
+      'COUNTERPART_BEFORE_STARTING_BALANCE',
+    );
+    expect(await ledger.db.transaction.count()).toBe(2);
   });
 });

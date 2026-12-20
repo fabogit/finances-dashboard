@@ -3,6 +3,8 @@ import { AccountsModule } from '../accounts/accounts.module.js';
 import { TransactionsController } from './transactions.controller.js';
 import { TransactionsRepository } from './transactions.repository.js';
 import { TransactionsService } from './transactions.service.js';
+import { TransfersController } from './transfers.controller.js';
+import { TransfersService } from './transfers.service.js';
 
 /**
  * Transactions with their kind, and transfers (#74; balances.md,
@@ -12,7 +14,7 @@ import { TransactionsService } from './transactions.service.js';
  */
 @Module({
   imports: [AccountsModule],
-  controllers: [TransactionsController],
-  providers: [TransactionsService, TransactionsRepository],
+  controllers: [TransactionsController, TransfersController],
+  providers: [TransactionsService, TransfersService, TransactionsRepository],
 })
 export class TransactionsModule {}
