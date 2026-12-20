@@ -20,7 +20,7 @@ import {
   unknownReference,
 } from './transactions.errors.js';
 import { TransactionsRepository } from './transactions.repository.js';
-import { translate } from './transactions.service.js';
+import { assertOpen, translate } from './transactions.service.js';
 import {
   assertCrossing,
   checkCategory,
@@ -53,6 +53,7 @@ export class TransfersService {
       pair = await this.transactions.withLocked(
         [dto.fromAccountId, dto.toAccountId],
         async (ledger, [from, to]) => {
+          await assertOpen(ledger, [from, to]);
           const fromStart = from.startingBalance.date;
           if (dto.date < fromStart) {
             throw dateBeforeStartingBalance(dto.date, fromStart);
@@ -107,6 +108,7 @@ export class TransfersService {
           if (!row || row.accountId !== sourceAccountId) {
             throw unknownReference('transactionId', 'UNKNOWN_TRANSACTION');
           }
+          await assertOpen(ledger, accounts);
           if (row.kind !== 'REGULAR') {
             throw notTransferable('transactionId', row.kind);
           }
@@ -187,6 +189,7 @@ export class TransfersService {
       pair = await this.transactions.withLocked(
         accountIds,
         async (ledger, accounts) => {
+          await assertOpen(ledger, accounts);
           const rows: Transaction[] = [];
           for (const [index, id] of ids.entries()) {
             const row = await ledger.find(id);

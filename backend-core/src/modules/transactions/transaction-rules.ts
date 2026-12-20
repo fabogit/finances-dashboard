@@ -55,3 +55,21 @@ export function categoryRefusal(
 export function payeeAllowed(kind: TransactionKind): boolean {
   return kind === 'REGULAR';
 }
+
+/**
+ * Which balances an edit moves (D-115): a new amount moves the account of
+ * the transaction and, on a side of a transfer, the other one, since the two
+ * amounts stay opposite (D-73); a new date moves only the account of the
+ * transaction, since the dates of the two sides are independent. A value
+ * sent equal to the one the transaction has is no change. Category, payee,
+ * notes and the conversion of an adjustment move nothing.
+ */
+export function balanceMovedByEdit(
+  changes: { amount: boolean; date: boolean },
+  transferSide: boolean,
+): { own: boolean; other: boolean } {
+  return {
+    own: changes.amount || changes.date,
+    other: transferSide && changes.amount,
+  };
+}

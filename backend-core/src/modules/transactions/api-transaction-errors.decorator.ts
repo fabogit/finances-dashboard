@@ -23,6 +23,11 @@ export const TRANSACTION_ERRORS = {
     description:
       'Only an ADJUSTMENT converts into a REGULAR transaction (D-69); a transfer or a starting balance does not',
   },
+  ACCOUNT_CLOSED: {
+    status: HttpStatus.CONFLICT,
+    description:
+      'An account the write would move the balance of is closed, on either side of a transfer: only the category, the payee and the notes of its transactions change; reopen it first (D-115)',
+  },
   UNKNOWN_ACCOUNT: {
     status: HttpStatus.UNPROCESSABLE_ENTITY,
     description:

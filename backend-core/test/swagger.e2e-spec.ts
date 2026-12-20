@@ -284,7 +284,7 @@ describe('Swagger (E2E)', () => {
         'post',
         transactions,
         '201',
-        ['400', '422', '503'],
+        ['400', '409', '422', '503'],
       ],
       ['/api/v1/transactions/search', 'post', transactions, '200', ['400']],
       ['/api/v1/transactions/{id}', 'get', transactions, '200', ['400', '404']],
@@ -302,20 +302,26 @@ describe('Swagger (E2E)', () => {
         '204',
         ['400', '404', '409', '503'],
       ],
-      ['/api/v1/transfers', 'post', transfers, '201', ['400', '422', '503']],
+      [
+        '/api/v1/transfers',
+        'post',
+        transfers,
+        '201',
+        ['400', '409', '422', '503'],
+      ],
       [
         '/api/v1/transfers/from-transaction',
         'post',
         transfers,
         '201',
-        ['400', '422', '503'],
+        ['400', '409', '422', '503'],
       ],
       [
         '/api/v1/transfers/links',
         'post',
         transfers,
         '200',
-        ['400', '422', '503'],
+        ['400', '409', '422', '503'],
       ],
     ];
     for (const [path, method, tag, success, errors] of expected) {
@@ -331,6 +337,10 @@ describe('Swagger (E2E)', () => {
       // Every write waits for the account lock: 503 with Retry-After (D-139,
       // D-140, D-141).
       if (errors.includes('503')) {
+        // A write refused on a closed account, from either side (D-115, #134).
+        expect(operation.responses['409'].description).toContain(
+          'ACCOUNT_CLOSED',
+        );
         const busy = operation.responses['503'];
         expect(busy.description).toContain('ACCOUNT_BUSY');
         expect(busy.headers).toHaveProperty('Retry-After');

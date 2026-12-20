@@ -48,6 +48,7 @@ export class TransactionsController {
     'UNKNOWN_PAYEE',
     'DATE_BEFORE_STARTING_BALANCE',
     'CATEGORY_NOT_ALLOWED',
+    'ACCOUNT_CLOSED',
     'ACCOUNT_BUSY',
   )
   create(
@@ -105,6 +106,7 @@ export class TransactionsController {
     'PAYEE_NOT_ALLOWED',
     'TRANSFER_AMOUNT_ZERO',
     'TRANSFER_AMOUNT_OUT_OF_RANGE',
+    'ACCOUNT_CLOSED',
     'ACCOUNT_BUSY',
   )
   update(
@@ -124,6 +126,7 @@ export class TransactionsController {
   @ApiTransactionErrors(
     'TRANSACTION_NOT_FOUND',
     'STARTING_BALANCE_READ_ONLY',
+    'ACCOUNT_CLOSED',
     'ACCOUNT_BUSY',
   )
   remove(
