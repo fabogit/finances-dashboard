@@ -1,0 +1,38 @@
+import { z } from 'zod';
+import { calendarDateSchema } from '../../../common/calendar-date.js';
+import { centsSchema } from '../../../common/money.schema.js';
+import { transactionKindSchema } from './transaction-fields.js';
+
+/** A transaction (data model § Transaction). */
+export const transactionResponseSchema = z
+  .object({
+    id: z.uuid(),
+    accountId: z.uuid(),
+    kind: transactionKindSchema,
+    date: calendarDateSchema,
+    time: z.string().nullable().meta({
+      description: 'Local time, HH:MM:SS, when the bank file gives one (D-30)',
+      example: '00:30:00',
+    }),
+    amount: centsSchema,
+    categoryId: z.uuid().nullable(),
+    payeeId: z.uuid().nullable(),
+    notes: z.string().nullable(),
+    transferId: z.uuid().nullable().meta({
+      description: 'The other side of a transfer (D-70)',
+    }),
+    transferAccountId: z.uuid().nullable().meta({
+      description: 'The account of the other side of a transfer',
+    }),
+    description: z.string().nullable().meta({
+      description: "The bank's description, as imported (D-22)",
+    }),
+    importedPayee: z.string().nullable().meta({
+      description: "The bank's payee text after cleanup, as imported (D-22)",
+    }),
+    createdAt: z.iso.datetime(),
+    updatedAt: z.iso.datetime(),
+  })
+  .meta({ id: 'Transaction' });
+
+export type TransactionResponse = z.infer<typeof transactionResponseSchema>;

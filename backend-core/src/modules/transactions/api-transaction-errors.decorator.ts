@@ -1,0 +1,94 @@
+import { applyDecorators, HttpStatus } from '@nestjs/common';
+import { ApiResponse } from '@nestjs/swagger';
+
+/**
+ * The error codes of the transactions and transfers routes, with their status
+ * and what they mean. Bodies follow the global exception filter,
+ * `{ statusCode, timestamp, path, message, error }`; `error` carries the code
+ * (D-140).
+ */
+export const TRANSACTION_ERRORS = {
+  TRANSACTION_NOT_FOUND: {
+    status: HttpStatus.NOT_FOUND,
+    description:
+      'No transaction of the user has this id; the same answer for a transaction of another user',
+  },
+  UNKNOWN_ACCOUNT: {
+    status: HttpStatus.UNPROCESSABLE_ENTITY,
+    description:
+      'An account in the body is not one of the user: it does not exist or belongs to another user (D-143)',
+  },
+  UNKNOWN_CATEGORY: {
+    status: HttpStatus.UNPROCESSABLE_ENTITY,
+    description:
+      'categoryId is not a category of the user: it does not exist, belongs to another user, or is a group (D-27, D-143)',
+  },
+  UNKNOWN_PAYEE: {
+    status: HttpStatus.UNPROCESSABLE_ENTITY,
+    description:
+      'payeeId is not a payee of the user: it does not exist or belongs to another user (D-143)',
+  },
+  DATE_BEFORE_STARTING_BALANCE: {
+    status: HttpStatus.UNPROCESSABLE_ENTITY,
+    description:
+      'The date falls before the starting balance of the account: no transaction may be dated there (D-65)',
+  },
+  CATEGORY_NOT_ALLOWED: {
+    status: HttpStatus.UNPROCESSABLE_ENTITY,
+    description:
+      'The transaction may not have a category: a starting balance or an adjustment (D-69), a transaction of an off-budget account (D-96), a transfer that does not cross the on/off-budget boundary or its off-budget side (D-71)',
+  },
+  PAYEE_NOT_ALLOWED: {
+    status: HttpStatus.UNPROCESSABLE_ENTITY,
+    description:
+      'Only a REGULAR transaction has a payee: never a transfer (D-72) nor an adjustment',
+  },
+  ACCOUNT_BUSY: {
+    status: HttpStatus.SERVICE_UNAVAILABLE,
+    description:
+      'Another write held the account lock too long, or the database aborted this write to break a deadlock with another: nothing was written; send the same request again after Retry-After seconds (D-139, D-140, D-141)',
+  },
+} as const;
+
+export type TransactionErrorCode = keyof typeof TRANSACTION_ERRORS;
+
+/** The header of a 503 for a busy resource (D-140). */
+const RETRY_AFTER_HEADER = {
+  'Retry-After': {
+    description: 'Seconds to wait before sending the same request again',
+    schema: { type: 'integer' },
+  },
+};
+
+/**
+ * Documents the `400` every route answers to a failed validation, whose
+ * message starts with the path of the field, and the given error codes,
+ * grouped by status; a 503 with its `Retry-After` header.
+ */
+export function ApiTransactionErrors(...codes: TransactionErrorCode[]) {
+  const byStatus = new Map<HttpStatus, string[]>();
+  for (const code of codes) {
+    const { status, description } = TRANSACTION_ERRORS[code];
+    byStatus.set(status, [
+      ...(byStatus.get(status) ?? []),
+      `\`error: ${code}\`: ${description}`,
+    ]);
+  }
+  return applyDecorators(
+    ApiResponse({
+      status: HttpStatus.BAD_REQUEST,
+      description:
+        'A field fails validation; the message starts with its path (`error: Bad Request`)',
+    }),
+    ...[...byStatus].map(([status, lines]) =>
+      ApiResponse({
+        status,
+        description: lines.join('; '),
+        headers:
+          status === HttpStatus.SERVICE_UNAVAILABLE
+            ? RETRY_AFTER_HEADER
+            : undefined,
+      }),
+    ),
+  );
+}

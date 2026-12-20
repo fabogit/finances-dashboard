@@ -1,0 +1,127 @@
+import { Inject, Injectable } from '@nestjs/common';
+import { Transaction, TransactionKind } from '@prisma/client';
+import { ClsService } from 'nestjs-cls';
+import { CalendarDate, toDbDate } from '../../common/calendar-date.js';
+import { PrismaService } from '../../prisma/prisma.service.js';
+import { MissingUserContextError } from '../../prisma/user-scope.js';
+import { RequestContext } from '../../request-context/request-context.js';
+import {
+  AccountLock,
+  AccountState,
+  ScopedTransaction,
+} from '../accounts/account-lock.js';
+
+/** A transaction to write. */
+export interface NewTransaction {
+  accountId: string;
+  kind: TransactionKind;
+  date: CalendarDate;
+  amount: number;
+  categoryId?: string | null;
+  payeeId?: string | null;
+  notes?: string | null;
+}
+
+/**
+ * The reads and writes of a write under the account lock, bound to the
+ * database transaction that holds it: the service decides, these write
+ * (architecture § Backend core modules). Every one goes through the scoped
+ * client, which adds the user of the context (D-48).
+ */
+export interface LockedLedger {
+  /** The transaction, read again under the lock; null if the user has none. */
+  find(id: string): Promise<Transaction | null>;
+  /** Whether the user has a category with the id (a group's id is none, CAT-1). */
+  categoryExists(id: string): Promise<boolean>;
+  /** Whether the user has a payee with the id. */
+  payeeExists(id: string): Promise<boolean>;
+  create(row: NewTransaction): Promise<Transaction>;
+}
+
+/**
+ * The transactions in the database. The only class of the module that talks
+ * to Prisma: it holds no rule and throws no HTTP error. A write runs under the
+ * account lock, through AccountLock (D-139): the repository takes it and hands
+ * the service the state of the locked accounts and a LockedLedger bound to the
+ * transaction, which never leaves this class. Every query goes through the
+ * scoped client; the module has no raw SQL of its own (the lock's is in
+ * AccountLock, with its isolation test).
+ */
+@Injectable()
+export class TransactionsRepository {
+  constructor(
+    @Inject(PrismaService) private readonly prisma: PrismaService,
+    private readonly cls: ClsService<RequestContext>,
+    private readonly lock: AccountLock,
+  ) {}
+
+  /** The user of the request context (D-128). */
+  private userId(operation: string): string {
+    const userId = this.cls.get('userId');
+    if (!userId) throw new MissingUserContextError('Transaction', operation);
+    return userId;
+  }
+
+  /**
+   * Runs `work` under the lock of the accounts in `accountIds`, in order of
+   * id (D-139), with the state of the accounts in the order asked. Throws
+   * AccountMissingError (with the ids) when an account is not one of the
+   * user, AccountBusyError when the lock is not taken in time.
+   */
+  async withLocked<T>(
+    accountIds: string[],
+    work: (ledger: LockedLedger, accounts: AccountState[]) => Promise<T>,
+  ): Promise<T> {
+    const userId = this.userId('lock');
+    return this.lock.run(accountIds, (tx, accounts) =>
+      work(lockedLedger(tx, userId), accounts),
+    );
+  }
+
+  /** The transaction, or null if the user has none with the id. */
+  async findById(id: string): Promise<Transaction | null> {
+    return this.prisma.transaction.findUnique({ where: { id } });
+  }
+
+  /**
+   * The account of the other side of each transfer among `rows`, by the id of
+   * that side: one query for a whole page (indication 2 of the plan).
+   */
+  async transferAccounts(rows: Transaction[]): Promise<Map<string, string>> {
+    const ids = rows.flatMap((row) => (row.transferId ? [row.transferId] : []));
+    if (ids.length === 0) return new Map();
+    const sides = await this.prisma.transaction.findMany({
+      where: { id: { in: ids } },
+      select: { id: true, accountId: true },
+    });
+    return new Map(sides.map((side) => [side.id, side.accountId]));
+  }
+}
+
+/** The operations of a LockedLedger, on the transaction that holds the lock. */
+function lockedLedger(tx: ScopedTransaction, userId: string): LockedLedger {
+  return {
+    find: (id) => tx.transaction.findUnique({ where: { id } }),
+    categoryExists: async (id) =>
+      (await tx.category.findUnique({
+        where: { id },
+        select: { id: true },
+      })) !== null,
+    payeeExists: async (id) =>
+      (await tx.payee.findUnique({ where: { id }, select: { id: true } })) !==
+      null,
+    create: (row) =>
+      tx.transaction.create({
+        data: {
+          userId,
+          accountId: row.accountId,
+          kind: row.kind,
+          date: toDbDate(row.date),
+          amount: row.amount,
+          categoryId: row.categoryId ?? null,
+          payeeId: row.payeeId ?? null,
+          notes: row.notes ?? null,
+        },
+      }),
+  };
+}
