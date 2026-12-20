@@ -800,4 +800,132 @@ describe('Transfers (E2E)', () => {
       await link([out.id, MISSING_ID, MISSING_ID]).expect(400);
     });
   });
+
+  describe('a side, through the transaction routes', () => {
+    const patch = (id: string, body: Record<string, unknown>) =>
+      request(ledger.server).patch(`${TRANSACTIONS}/${id}`).send(body);
+
+    const read = (id: string) =>
+      request(ledger.server).get(`${TRANSACTIONS}/${id}`);
+
+    /** The transfer of TRF-1: 500.00 from Checking to Deposit on 2026-10-10. */
+    const trf1 = async () => {
+      const checking = await openAccount(ledger, {
+        name: 'Checking',
+        amount: 200000,
+      });
+      const deposit = await openAccount(ledger, {
+        name: 'Deposit',
+        type: 'SAVINGS',
+        amount: 100000,
+      });
+      const pair = await transferred({
+        fromAccountId: checking,
+        toAccountId: deposit,
+        amount: 50000,
+        date: '2026-10-10',
+      });
+      return { checking, deposit, ...pair };
+    };
+
+    it('TRF-5: deleting one side deletes both, and the balances are as before the transfer', async () => {
+      const { checking, deposit, from, to } = await trf1();
+
+      await request(ledger.server)
+        .delete(`${TRANSACTIONS}/${to.id}`)
+        .expect(204);
+
+      await read(to.id).expect(404);
+      await read(from.id).expect(404);
+      expect(await balanceAt(ledger, checking, '2026-10-31')).toBe(200000);
+      expect(await balanceAt(ledger, deposit, '2026-10-31')).toBe(100000);
+    });
+
+    it('TRF-9: the amount and the notes in sync, the date of each side its own (D-73)', async () => {
+      const { from, to } = await trf1();
+
+      const amount = await patch(from.id, { amount: -45000 }).expect(200);
+      expect(amount.body as TransactionBody).toMatchObject({ amount: -45000 });
+      expect((await read(to.id).expect(200)).body).toMatchObject({
+        amount: 45000,
+      });
+
+      await patch(from.id, { notes: 'Emergency fund' }).expect(200);
+      expect((await read(to.id).expect(200)).body).toMatchObject({
+        notes: 'Emergency fund',
+      });
+
+      await patch(to.id, { date: '2026-10-11' }).expect(200);
+      expect((await read(to.id).expect(200)).body).toMatchObject({
+        date: '2026-10-11',
+      });
+      expect((await read(from.id).expect(200)).body).toMatchObject({
+        date: '2026-10-10',
+        amount: -45000,
+        notes: 'Emergency fund',
+      });
+    });
+
+    it('refuses a payee, a category between two on-budget accounts, 0 and a conversion on a side (D-72, D-71, K-Q8, K-Q10)', async () => {
+      const { from, to } = await trf1();
+      const payee = await writePayee(ledger, 'Bank transfer');
+      const { categoryId } = await createCategory(ledger, 'Home', 'Other');
+
+      const refusals: [Record<string, unknown>, number, string][] = [
+        [{ payeeId: payee }, 422, 'PAYEE_NOT_ALLOWED'],
+        [{ categoryId }, 422, 'CATEGORY_NOT_ALLOWED'],
+        [{ amount: 0 }, 422, 'TRANSFER_AMOUNT_ZERO'],
+        [{ kind: 'REGULAR' }, 409, 'KIND_NOT_CONVERTIBLE'],
+      ];
+      for (const [body, status, error] of refusals) {
+        const res = await patch(from.id, body).expect(status);
+        expect((res.body as ErrorBody).error).toBe(error);
+      }
+      for (const [id, amount] of [
+        [from.id, -50000],
+        [to.id, 50000],
+      ] as const) {
+        expect((await read(id).expect(200)).body).toMatchObject({
+          kind: 'TRANSFER',
+          amount,
+          payeeId: null,
+          categoryId: null,
+        });
+      }
+    });
+
+    it('takes a category only on the on-budget side of a crossing, and the change stays on that side (D-71, D-73)', async () => {
+      const checking = await openAccount(ledger, { name: 'Checking' });
+      const brokerage = await openAccount(ledger, {
+        name: 'Brokerage',
+        isOnBudget: false,
+      });
+      const { categoryId } = await createCategory(
+        ledger,
+        'Savings',
+        'Investments',
+      );
+      const { from, to } = await transferred({
+        fromAccountId: checking,
+        toAccountId: brokerage,
+        amount: 30000,
+        date: '2026-10-15',
+      });
+
+      await patch(from.id, { categoryId }).expect(200);
+      const refused = await patch(to.id, { categoryId }).expect(422);
+      expect((refused.body as ErrorBody).error).toBe('CATEGORY_NOT_ALLOWED');
+
+      expect((await read(from.id).expect(200)).body).toMatchObject({
+        categoryId,
+      });
+      expect((await read(to.id).expect(200)).body).toMatchObject({
+        categoryId: null,
+      });
+      await patch(from.id, { categoryId: null }).expect(200);
+      expect((await read(from.id).expect(200)).body).toMatchObject({
+        categoryId: null,
+      });
+    });
+  });
 });
