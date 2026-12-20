@@ -221,8 +221,8 @@ export class TransactionsService {
    * (D-139). The accounts to lock are read first; under the lock the
    * transaction and its other side are read again, and if their accounts are
    * no longer the ones locked (it became a side of a transfer, or stopped
-   * being one, meanwhile) the write starts again once, then answers
-   * ACCOUNT_BUSY (C2 of the plan, R3).
+   * being one, or a locked account was deleted, meanwhile) the write starts
+   * again once, then answers ACCOUNT_BUSY (D-144).
    */
   private async onTransaction<T>(
     id: string,
@@ -256,12 +256,17 @@ export class TransactionsService {
           },
         );
       } catch (error) {
-        if (error instanceof LockedAccountsChangedError) {
+        // A locked account gone is a change of the accounts too: the other
+        // side's account deleted meanwhile (a forced deletion, #134) leaves
+        // the transaction a REGULAR one; with its own account it is gone, and
+        // the next read answers 404.
+        if (
+          error instanceof LockedAccountsChangedError ||
+          error instanceof AccountMissingError
+        ) {
           if (attempt === 0) continue;
           throw accountBusy();
         }
-        // The account went with its transactions (a forced deletion, #134).
-        if (error instanceof AccountMissingError) throw transactionNotFound();
         throw translate(error);
       }
     }

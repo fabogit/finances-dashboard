@@ -1,11 +1,13 @@
 import { Logger } from '@nestjs/common';
 import request from 'supertest';
+import { toDbDate } from '../src/common/calendar-date.js';
 import {
   BUSY_RETRY_AFTER_SECONDS,
   ROW_LOCK_TIMEOUT_MS,
 } from '../src/common/row-lock.js';
 import {
   createLedgerApp,
+  FIXED_USER_ID,
   LedgerApp,
   resetWithFixedUser,
 } from './support/ledger.js';
@@ -371,4 +373,138 @@ describe('Transactions under concurrent writes (E2E)', () => {
     },
     ROW_LOCK_TIMEOUT_MS * 6,
   );
+
+  /** Opens Checking and Deposit and records 500.00 from one to the other. */
+  const transferPair = async () => {
+    const checking = await openAccount(ledger, { name: 'Checking' });
+    const deposit = await openAccount(ledger, { name: 'Deposit' });
+    const pair = (
+      await request(ledger.server)
+        .post(TRANSFERS)
+        .send({
+          fromAccountId: checking,
+          toAccountId: deposit,
+          amount: 50000,
+          date: '2026-10-10',
+        })
+        .expect(201)
+    ).body as { from: TransactionBody; to: TransactionBody };
+    return { checking, deposit, ...pair };
+  };
+
+  it("D-139: editing or deleting a side of a transfer waits for the lock of the other side's account", async () => {
+    const { deposit, from, to } = await transferPair();
+
+    let edit: Promise<request.Response> | undefined;
+    await holdRowLock(ledger.db, 'Account', deposit, async () => {
+      edit = send(
+        request(ledger.server)
+          .patch(`${TRANSACTIONS}/${from.id}`)
+          .send({ amount: -45000 }),
+      );
+      expect(await lockWaiters(ledger.db, 1)).toBe(1);
+    });
+    expect((await settled(edit)).status).toBe(200);
+
+    let deletion: Promise<request.Response> | undefined;
+    await holdRowLock(ledger.db, 'Account', deposit, async () => {
+      deletion = send(
+        request(ledger.server).delete(`${TRANSACTIONS}/${from.id}`),
+      );
+      expect(await lockWaiters(ledger.db, 1)).toBe(1);
+    });
+    expect((await settled(deletion)).status).toBe(204);
+    expect(await ledger.db.transaction.count({ where: { id: to.id } })).toBe(0);
+  });
+
+  it('D-144: an edit of a transaction that became a side while it waited starts again under the lock of both accounts', async () => {
+    const checking = await openAccount(ledger, { name: 'Checking' });
+    const deposit = await openAccount(ledger, { name: 'Deposit' });
+    const row = await regular({
+      accountId: checking,
+      date: '2026-10-05',
+      amount: -5000,
+    });
+    let edit: Promise<request.Response> | undefined;
+
+    // The test holds Checking and, meanwhile, links the row to a new side on
+    // Deposit, as POST /transfers/links would: the edit locked Checking only,
+    // finds two accounts under the lock, and starts again.
+    await ledger.db.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT 1 FROM "Account" WHERE "id" = ${checking}::uuid FOR UPDATE`;
+      edit = send(
+        request(ledger.server)
+          .patch(`${TRANSACTIONS}/${row}`)
+          .send({ amount: -6000 }),
+      );
+      expect(await lockWaiters(ledger.db, 1)).toBe(1);
+      const side = await tx.transaction.create({
+        data: {
+          userId: FIXED_USER_ID,
+          accountId: deposit,
+          kind: 'TRANSFER',
+          date: toDbDate('2026-10-05'),
+          amount: 5000,
+          transferId: row,
+        },
+      });
+      await tx.transaction.update({
+        where: { id: row },
+        data: { kind: 'TRANSFER', transferId: side.id },
+      });
+    });
+
+    const res = await settled(edit);
+    expect(res.status).toBe(200);
+    expect(res.body as TransactionBody).toMatchObject({
+      amount: -6000,
+      transferAccountId: deposit,
+    });
+    // The amount is in sync on the side the edit did not know about (D-73).
+    expect(
+      await ledger.db.transaction.findFirstOrThrow({
+        where: { accountId: deposit, kind: 'TRANSFER' },
+        select: { amount: true },
+      }),
+    ).toEqual({ amount: 6000 });
+  });
+
+  it('D-144: an edit of a side whose other account is deleted while it waits starts again, on the transaction left', async () => {
+    const { checking, deposit, from, to } = await transferPair();
+    let edit: Promise<request.Response> | undefined;
+
+    // The test holds Deposit and deletes it as a forced deletion does (#134,
+    // balances § Closing and deleting an account): the side on Checking
+    // becomes a REGULAR transaction with no transferId.
+    await ledger.db.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT 1 FROM "Account" WHERE "id" = ${deposit}::uuid FOR UPDATE`;
+      edit = send(
+        request(ledger.server)
+          .patch(`${TRANSACTIONS}/${from.id}`)
+          .send({ notes: 'Rent' }),
+      );
+      expect(await lockWaiters(ledger.db, 1)).toBe(1);
+      await tx.transaction.update({
+        where: { id: from.id },
+        data: { kind: 'REGULAR', transferId: null },
+      });
+      await tx.transaction.updateMany({
+        where: { accountId: deposit },
+        data: { transferId: null },
+      });
+      await tx.transaction.deleteMany({ where: { accountId: deposit } });
+      await tx.account.delete({ where: { id: deposit } });
+    });
+
+    const res = await settled(edit);
+    expect(res.status).toBe(200);
+    expect(res.body as TransactionBody).toMatchObject({
+      id: from.id,
+      accountId: checking,
+      kind: 'REGULAR',
+      notes: 'Rent',
+      transferId: null,
+    });
+    expect(await ledger.db.transaction.count({ where: { id: to.id } })).toBe(0);
+  });
 });
