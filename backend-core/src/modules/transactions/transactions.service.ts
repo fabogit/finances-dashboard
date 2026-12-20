@@ -21,6 +21,7 @@ import {
   TransactionResponse,
 } from './dto/transaction-response.dto.js';
 import { toTransactionResponse } from './transaction.mapper.js';
+import { checkCategory } from './transfer-pair.js';
 import {
   categoryAllowed,
   categoryRefusal,
@@ -290,16 +291,6 @@ export interface LockedTransaction {
   counterpart: Transaction | null;
   /** The account of the other side, for a transfer. */
   other: AccountState | null;
-}
-
-/** 422 UNKNOWN_CATEGORY unless the user has the category (D-143, CAT-1). */
-export async function checkCategory(
-  ledger: LockedLedger,
-  categoryId: string,
-): Promise<void> {
-  if (!(await ledger.categoryExists(categoryId))) {
-    throw unknownReference('categoryId', 'UNKNOWN_CATEGORY');
-  }
 }
 
 /** 422 UNKNOWN_PAYEE unless the user has the payee (D-143). */
