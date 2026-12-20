@@ -134,14 +134,12 @@ describe('Transactions under concurrent writes (E2E)', () => {
     const [low, high] = [one, two].sort();
     const send2 = (from: string, to: string, amount: number) =>
       send(
-        request(ledger.server)
-          .post(TRANSFERS)
-          .send({
-            fromAccountId: from,
-            toAccountId: to,
-            amount,
-            date: '2026-10-10',
-          }),
+        request(ledger.server).post(TRANSFERS).send({
+          fromAccountId: from,
+          toAccountId: to,
+          amount,
+          date: '2026-10-10',
+        }),
       );
 
     let lowToHigh: Promise<request.Response> | undefined;
