@@ -135,6 +135,7 @@ export class AccountsController {
   })
   @ApiAccountErrors(
     'ACCOUNT_NOT_FOUND',
+    'ACCOUNT_HAS_GOAL',
     'ACCOUNT_HAS_TRANSACTIONS',
     'ACCOUNT_BUSY',
   )

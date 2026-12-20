@@ -51,6 +51,12 @@ export interface LockedAccount {
   /** Whether the account has a transaction other than its starting balance. */
   hasTransactions(): Promise<boolean>;
   /**
+   * The names of the savings goals on the account, archived ones included,
+   * by name (D-106): read under the lock, so a goal written meanwhile waits
+   * on the foreign key and then finds the account gone.
+   */
+  goalNames(): Promise<string[]>;
+  /**
    * Deletes the account with its transactions; the rules that reference it
    * lose those references by the cascade of their foreign keys (D-91).
    */
@@ -380,6 +386,14 @@ function lockedAccount(
         where: { accountId: id, kind: { not: 'STARTING_BALANCE' } },
         take: 1,
       })) > 0,
+    goalNames: async () =>
+      (
+        await tx.savingsGoal.findMany({
+          where: { accountId: id },
+          select: { name: true },
+          orderBy: { nameKey: 'asc' },
+        })
+      ).map((goal) => goal.name),
     remove: async () => {
       // The foreign key of a transaction to its account restricts the
       // deletion: the transactions go first (D-80).

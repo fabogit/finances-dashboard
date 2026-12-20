@@ -75,6 +75,20 @@ export function accountHasTransactions(): ConflictException {
 }
 
 /**
+ * Savings goals use the account, archived ones too: it cannot be deleted, with
+ * or without force, until each goal is moved to another account or deleted
+ * (D-106, GOL-8). The message names them; the foreign key, which names
+ * nothing, stays as the fallback.
+ */
+export function accountHasGoal(names: string[]): ConflictException {
+  const goals = names.map((name) => `"${name}"`).join(', ');
+  return new ConflictException(
+    `The savings ${names.length === 1 ? 'goal' : 'goals'} ${goals} ${names.length === 1 ? 'uses' : 'use'} this account: move ${names.length === 1 ? 'it' : 'them'} to another account or delete ${names.length === 1 ? 'it' : 'them'} first (D-106)`,
+    'ACCOUNT_HAS_GOAL',
+  );
+}
+
+/**
  * The new date of the starting balance falls after a transaction of the
  * account, which would then be dated before it (D-65).
  */

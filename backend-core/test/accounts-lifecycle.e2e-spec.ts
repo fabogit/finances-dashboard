@@ -5,6 +5,7 @@ import {
   LedgerApp,
   resetWithFixedUser,
 } from './support/ledger.js';
+import { moveGoal, writeGoal } from './support/lifecycle.js';
 import {
   ACCOUNTS,
   ErrorBody,
@@ -91,6 +92,52 @@ describe('Account lifecycle (E2E)', () => {
 
     it('answers 400 for an id that is not a uuid', async () => {
       await request(ledger.server).delete(`${ACCOUNTS}/not-an-id`).expect(400);
+    });
+  });
+
+  describe('an account a savings goal uses (D-106)', () => {
+    it('GOL-8: an account with a goal cannot be deleted', async () => {
+      const holidays = await openAccount(ledger, { name: 'Holidays' });
+      const deposit = await openAccount(ledger, { name: 'Deposit' });
+      const goal = await writeGoal(ledger, {
+        name: 'Holidays 2027',
+        accountId: holidays,
+      });
+
+      const refused = await request(ledger.server)
+        .delete(`${ACCOUNTS}/${holidays}`)
+        .expect(409);
+      expect((refused.body as ErrorBody).error).toBe('ACCOUNT_HAS_GOAL');
+      expect((refused.body as ErrorBody).message).toContain('"Holidays 2027"');
+      await request(ledger.server).get(`${ACCOUNTS}/${holidays}`).expect(200);
+
+      await moveGoal(ledger, goal, deposit);
+      await request(ledger.server)
+        .delete(`${ACCOUNTS}/${holidays}`)
+        .expect(204);
+      // The goal's progress is the balance of "Deposit": the goals module (#94).
+      const moved = await ledger.db.savingsGoal.findUniqueOrThrow({
+        where: { id: goal },
+      });
+      expect(moved.accountId).toBe(deposit);
+    });
+
+    it('an archived goal stops the deletion too, and every goal of the account is named, by name', async () => {
+      const fund = await openAccount(ledger, { name: 'Holiday fund' });
+      await writeGoal(ledger, {
+        name: 'Holidays',
+        accountId: fund,
+        status: 'ARCHIVED',
+      });
+      await writeGoal(ledger, { name: 'Beach 2028', accountId: fund });
+
+      const res = await request(ledger.server)
+        .delete(`${ACCOUNTS}/${fund}`)
+        .expect(409);
+
+      const { error, message } = res.body as ErrorBody;
+      expect(error).toBe('ACCOUNT_HAS_GOAL');
+      expect(message).toMatch(/"Beach 2028".*"Holidays"/);
     });
   });
 });

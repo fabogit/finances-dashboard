@@ -22,6 +22,11 @@ export const ACCOUNT_ERRORS = {
     description:
       'The account is closed: nothing that moves its balance is accepted until it is reopened (D-115)',
   },
+  ACCOUNT_HAS_GOAL: {
+    status: HttpStatus.CONFLICT,
+    description:
+      'A savings goal uses the account, archived or not; the message names every one: move or delete them first (D-106)',
+  },
   ACCOUNT_HAS_TRANSACTIONS: {
     status: HttpStatus.CONFLICT,
     description:
