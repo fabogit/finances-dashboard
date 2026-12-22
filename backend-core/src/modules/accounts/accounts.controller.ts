@@ -12,9 +12,9 @@ import {
   SerializeOptions,
 } from '@nestjs/common';
 import { ApiResponse, ApiTags } from '@nestjs/swagger';
+import { idSchema } from '../../common/id.schema.js';
 import { ApiAccountErrors } from './api-account-errors.decorator.js';
 import { AccountsService } from './accounts.service.js';
-import { accountIdSchema } from './dto/account-fields.js';
 import {
   accountClosureSchema,
   accountResponseSchema,
@@ -89,9 +89,7 @@ export class AccountsController {
     standardSchema: accountResponseSchema,
   })
   @ApiAccountErrors('ACCOUNT_NOT_FOUND')
-  get(
-    @Param('id', { schema: accountIdSchema }) id: string,
-  ): Promise<AccountResponse> {
+  get(@Param('id', { schema: idSchema }) id: string): Promise<AccountResponse> {
     return this.accounts.get(id);
   }
 
@@ -105,7 +103,7 @@ export class AccountsController {
   })
   @ApiAccountErrors('ACCOUNT_NOT_FOUND', 'ACCOUNT_NAME_TAKEN')
   update(
-    @Param('id', { schema: accountIdSchema }) id: string,
+    @Param('id', { schema: idSchema }) id: string,
     @Body({ schema: updateAccountSchema }) dto: UpdateAccountDto,
   ): Promise<AccountResponse> {
     return this.accounts.update(id, dto);
@@ -125,7 +123,7 @@ export class AccountsController {
     'ACCOUNT_BUSY',
   )
   updateStartingBalance(
-    @Param('id', { schema: accountIdSchema }) id: string,
+    @Param('id', { schema: idSchema }) id: string,
     @Body({ schema: updateStartingBalanceSchema })
     dto: UpdateStartingBalanceDto,
   ): Promise<AccountResponse> {
@@ -153,10 +151,11 @@ export class AccountsController {
     'UNKNOWN_CATEGORY',
     'COUNTERPART_BEFORE_STARTING_BALANCE',
     'CATEGORY_NOT_ALLOWED',
+    'DB_FOREIGN_KEY',
     'ACCOUNT_BUSY',
   )
   close(
-    @Param('id', { schema: accountIdSchema }) id: string,
+    @Param('id', { schema: idSchema }) id: string,
     @Body({ schema: closeAccountSchema }) dto: CloseAccountDto,
   ): Promise<AccountClosure> {
     return this.accounts.close(id, dto);
@@ -173,7 +172,7 @@ export class AccountsController {
   })
   @ApiAccountErrors('ACCOUNT_NOT_FOUND', 'ACCOUNT_HAS_GOAL')
   previewForcedDeletion(
-    @Param('id', { schema: accountIdSchema }) id: string,
+    @Param('id', { schema: idSchema }) id: string,
   ): Promise<ForcedDeletion> {
     return this.accounts.previewForcedDeletion(id);
   }
@@ -189,7 +188,7 @@ export class AccountsController {
   })
   @ApiAccountErrors('ACCOUNT_NOT_FOUND', 'ACCOUNT_HAS_GOAL', 'ACCOUNT_BUSY')
   removeForced(
-    @Param('id', { schema: accountIdSchema }) id: string,
+    @Param('id', { schema: idSchema }) id: string,
   ): Promise<ForcedDeletion> {
     return this.accounts.removeForced(id);
   }
@@ -205,7 +204,7 @@ export class AccountsController {
   })
   @ApiAccountErrors('ACCOUNT_NOT_FOUND', 'ACCOUNT_BUSY')
   reopen(
-    @Param('id', { schema: accountIdSchema }) id: string,
+    @Param('id', { schema: idSchema }) id: string,
   ): Promise<AccountResponse> {
     return this.accounts.reopen(id);
   }
@@ -223,7 +222,7 @@ export class AccountsController {
     'ACCOUNT_HAS_TRANSACTIONS',
     'ACCOUNT_BUSY',
   )
-  remove(@Param('id', { schema: accountIdSchema }) id: string): Promise<void> {
+  remove(@Param('id', { schema: idSchema }) id: string): Promise<void> {
     return this.accounts.remove(id);
   }
 
@@ -236,7 +235,7 @@ export class AccountsController {
   })
   @ApiAccountErrors('ACCOUNT_NOT_FOUND')
   balance(
-    @Param('id', { schema: accountIdSchema }) id: string,
+    @Param('id', { schema: idSchema }) id: string,
     @Query({ schema: balanceQuerySchema }) query: BalanceQueryDto,
   ): Promise<BalanceResponse> {
     return this.accounts.balance(id, query.date);
@@ -252,7 +251,7 @@ export class AccountsController {
   })
   @ApiAccountErrors('ACCOUNT_NOT_FOUND')
   history(
-    @Param('id', { schema: accountIdSchema }) id: string,
+    @Param('id', { schema: idSchema }) id: string,
     @Query({ schema: balanceHistoryQuerySchema }) query: BalanceHistoryQueryDto,
   ): Promise<BalanceHistory> {
     return this.accounts.history(id, query);
@@ -273,7 +272,7 @@ export class AccountsController {
     'ADJUSTMENT_OUT_OF_RANGE',
   )
   previewBalance(
-    @Param('id', { schema: accountIdSchema }) id: string,
+    @Param('id', { schema: idSchema }) id: string,
     @Body({ schema: setBalanceSchema }) dto: SetBalanceDto,
   ): Promise<BalancePreview> {
     return this.accounts.previewBalance(id, dto);
@@ -296,7 +295,7 @@ export class AccountsController {
     'ACCOUNT_BUSY',
   )
   setBalance(
-    @Param('id', { schema: accountIdSchema }) id: string,
+    @Param('id', { schema: idSchema }) id: string,
     @Body({ schema: setBalanceSchema }) dto: SetBalanceDto,
   ): Promise<BalanceAdjustmentResult> {
     return this.accounts.setBalance(id, dto);

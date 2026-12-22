@@ -1,5 +1,11 @@
 import { Prisma } from '@prisma/client';
-import { fieldNamed, sqlStateOf, uniqueFieldsOf } from './prisma-errors.js';
+import {
+  fieldNamed,
+  isRecordMissing,
+  isUniqueConflict,
+  sqlStateOf,
+  uniqueFieldsOf,
+} from './prisma-errors.js';
 
 /** A Prisma error as the PostgreSQL driver adapter of Prisma 7 reports it. */
 const prismaError = (code: string, meta: Record<string, unknown>) =>
@@ -28,6 +34,35 @@ describe('sqlStateOf', () => {
     expect(
       sqlStateOf(prismaError('P2002', adapterMeta({ originalCode: 42 }))),
     ).toBeUndefined();
+  });
+});
+
+describe('isUniqueConflict', () => {
+  const taken = (code = 'P2002') =>
+    prismaError(
+      code,
+      adapterMeta({ constraint: { index: 'Account_userId_nameKey_key' } }),
+    );
+
+  it('is true only for that constraint of that model', () => {
+    expect(isUniqueConflict(taken(), 'Account', 'userId, nameKey')).toBe(true);
+    expect(isUniqueConflict(taken(), 'Payee', 'userId, nameKey')).toBe(false);
+    expect(isUniqueConflict(taken(), 'Account', 'id')).toBe(false);
+  });
+
+  it('is false for another error', () => {
+    expect(isUniqueConflict(taken('P2003'), 'Account', 'userId, nameKey')).toBe(
+      false,
+    );
+    expect(isUniqueConflict(new Error('x'), 'Account', 'id')).toBe(false);
+  });
+});
+
+describe('isRecordMissing', () => {
+  it('is true only for a P2025', () => {
+    expect(isRecordMissing(prismaError('P2025', {}))).toBe(true);
+    expect(isRecordMissing(prismaError('P2002', {}))).toBe(false);
+    expect(isRecordMissing(new Error('x'))).toBe(false);
   });
 });
 

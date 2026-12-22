@@ -1,6 +1,6 @@
+import { idSchema } from '../../../common/id.schema.js';
 import { createCategorySchema } from './create-category.dto.js';
 import { deletionRequestSchema } from './deletion-request.dto.js';
-import { idSchema } from './category-fields.js';
 import { updateCategoryGroupSchema } from './update-category-group.dto.js';
 import { updateCategorySchema } from './update-category.dto.js';
 

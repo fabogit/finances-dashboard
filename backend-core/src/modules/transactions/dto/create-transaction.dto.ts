@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { idSchema } from '../../../common/id.schema.js';
 import { calendarDateSchema } from '../../../common/calendar-date.js';
 import { centsSchema } from '../../../common/money.schema.js';
 import { notesSchema } from './transaction-fields.js';
@@ -13,14 +14,14 @@ import { notesSchema } from './transaction-fields.js';
  */
 export const createTransactionSchema = z
   .object({
-    accountId: z.uuid(),
+    accountId: idSchema,
     date: calendarDateSchema,
     amount: centsSchema,
-    categoryId: z.uuid().optional().meta({
+    categoryId: idSchema.optional().meta({
       description:
         'A category, never a group (D-27); only on an on-budget account (D-96). Left out: uncategorised (D-28).',
     }),
-    payeeId: z.uuid().optional(),
+    payeeId: idSchema.optional(),
     notes: notesSchema.optional(),
     kind: z
       .never({

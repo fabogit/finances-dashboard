@@ -1,7 +1,10 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { Category, CategoryGroup, ExpenseType, Prisma } from '@prisma/client';
 import { ClsService } from 'nestjs-cls';
-import { uniqueFieldsOf } from '../../common/prisma-errors.js';
+import {
+  isRecordMissing,
+  isUniqueConflict,
+} from '../../common/prisma-errors.js';
 import {
   isRowLockBusy,
   ROW_LOCK_TRANSACTION_OPTIONS,
@@ -552,32 +555,4 @@ async function countReferences(
 /** Whether a write failed on `(userId, groupId, nameKey)` of `Category`. */
 function isCategoryNameConflict(error: unknown): boolean {
   return isUniqueConflict(error, 'Category', 'userId, groupId, nameKey');
-}
-
-/**
- * Whether an update found no row (P2025): one deleted by another write
- * between the read of the service and the update.
- */
-function isRecordMissing(error: unknown): boolean {
-  return (
-    error instanceof Prisma.PrismaClientKnownRequestError &&
-    error.code === 'P2025'
-  );
-}
-
-/**
- * Whether a write failed on the unique constraint of `model` with `fields`
- * (P2002), read as the exception filter reads it.
- */
-function isUniqueConflict(
-  error: unknown,
-  model: Prisma.ModelName,
-  fields: string,
-): boolean {
-  return (
-    error instanceof Prisma.PrismaClientKnownRequestError &&
-    error.code === 'P2002' &&
-    error.meta?.modelName === model &&
-    uniqueFieldsOf(error) === fields
-  );
 }

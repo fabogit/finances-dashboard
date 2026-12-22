@@ -60,6 +60,34 @@ export function uniqueFieldsOf(
 }
 
 /**
+ * Whether a write failed on the unique constraint of `model` with `fields`
+ * (P2002), named as `uniqueFieldsOf` names them.
+ */
+export function isUniqueConflict(
+  error: unknown,
+  model: Prisma.ModelName,
+  fields: string,
+): boolean {
+  return (
+    error instanceof Prisma.PrismaClientKnownRequestError &&
+    error.code === 'P2002' &&
+    error.meta?.modelName === model &&
+    uniqueFieldsOf(error) === fields
+  );
+}
+
+/**
+ * Whether an update found no row (P2025): one deleted by another write
+ * between the read of the service and the update.
+ */
+export function isRecordMissing(error: unknown): boolean {
+  return (
+    error instanceof Prisma.PrismaClientKnownRequestError &&
+    error.code === 'P2025'
+  );
+}
+
+/**
  * The field of `model` that a piece of an index name stands for. PostgreSQL
  * allows 63 characters in a name and Prisma cuts a longer one inside its last
  * field, so `ImportTemplateCategoryMapping_userId_templateId_bankCategor_key`

@@ -444,4 +444,46 @@ describe('Swagger (E2E)', () => {
       ]),
     );
   });
+
+  // A row the body names, deleted between the check of the module and the
+  // write: the foreign key refuses it (D-143). Only the routes that take the
+  // id of a row they do not lock.
+  it('/docs-json (GET) - Should document DB_FOREIGN_KEY where a lost race can answer it', async () => {
+    const res = await request(server).get('/docs-json').expect(200);
+    const { paths } = res.body as OpenApiDocument;
+
+    const documented = Object.entries(paths).flatMap(([path, operations]) =>
+      Object.entries(operations)
+        .filter(([, { responses }]) =>
+          responses['409']?.description?.includes('`error: DB_FOREIGN_KEY`'),
+        )
+        .map(([method]) => `${method} ${path}`),
+    );
+
+    expect(documented.toSorted()).toEqual([
+      'patch /api/v1/categories/{id}',
+      'patch /api/v1/transactions/{id}',
+      'post /api/v1/accounts/{id}/close',
+      'post /api/v1/categories',
+      'post /api/v1/transactions',
+      'post /api/v1/transfers',
+      'post /api/v1/transfers/from-transaction',
+    ]);
+  });
+
+  it('/docs-json (GET) - Should name every cause of ACCOUNT_BUSY', async () => {
+    const res = await request(server).get('/docs-json').expect(200);
+    const { paths } = res.body as OpenApiDocument;
+    const busy = (path: string, method: string) =>
+      paths[`/api/v1/${path}`][method].responses['503'].description;
+
+    for (const text of [
+      busy('accounts/{id}/forced-deletion', 'post'),
+      busy('transactions/{id}', 'patch'),
+    ]) {
+      // The wait past the limit (D-139), the deadlock (D-141), and the second
+      // change of the accounts to lock (D-144, D-147).
+      expect(text).toMatch(/too long[\s\S]*deadlock[\s\S]*changed twice/);
+    }
+  });
 });

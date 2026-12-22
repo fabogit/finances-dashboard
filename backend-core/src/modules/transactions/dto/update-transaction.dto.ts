@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { idSchema } from '../../../common/id.schema.js';
 import { calendarDateSchema } from '../../../common/calendar-date.js';
 import { centsSchema } from '../../../common/money.schema.js';
 import { notesSchema } from './transaction-fields.js';
@@ -15,8 +16,8 @@ export const updateTransactionSchema = z
   .object({
     date: calendarDateSchema.optional(),
     amount: centsSchema.optional(),
-    categoryId: z.uuid().nullable().optional(),
-    payeeId: z.uuid().nullable().optional(),
+    categoryId: idSchema.nullable().optional(),
+    payeeId: idSchema.nullable().optional(),
     notes: notesSchema.nullable().optional(),
     kind: z.literal('REGULAR').optional().meta({
       description:

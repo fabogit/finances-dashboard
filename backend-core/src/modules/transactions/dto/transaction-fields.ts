@@ -9,9 +9,6 @@ import { noNulCharacter } from '../../../common/text.schema.js';
  */
 export const NOTES_MAX_LENGTH = 500;
 
-/** The id of a transaction in a path. */
-export const transactionIdSchema = z.uuid();
-
 /** What a transaction is (D-25, ADR-0008). */
 export const transactionKindSchema = z.enum(TransactionKind);
 

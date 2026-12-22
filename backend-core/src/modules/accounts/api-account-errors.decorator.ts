@@ -1,12 +1,11 @@
-import { applyDecorators, HttpStatus } from '@nestjs/common';
-import { ApiResponse } from '@nestjs/swagger';
+import { HttpStatus } from '@nestjs/common';
+import { apiErrorsOf } from '../../common/decorators/api-errors.decorator.js';
 
 /**
  * The error codes of the accounts routes, with their status and what they
- * mean. Bodies follow the global exception filter, `{ statusCode, timestamp,
- * path, message, error }`; `error` carries the code.
+ * mean.
  */
-export const ACCOUNT_ERRORS = {
+const ACCOUNT_ERRORS = {
   ACCOUNT_NOT_FOUND: {
     status: HttpStatus.NOT_FOUND,
     description:
@@ -91,52 +90,17 @@ export const ACCOUNT_ERRORS = {
     description:
       'The difference does not fit in the amount of a transaction (D-59)',
   },
+  DB_FOREIGN_KEY: {
+    status: HttpStatus.CONFLICT,
+    description:
+      'The category of categoryId was deleted by another request while this one ran: nothing was written (D-143)',
+  },
   ACCOUNT_BUSY: {
     status: HttpStatus.SERVICE_UNAVAILABLE,
     description:
-      'Another write held the account lock too long: nothing was written; send the same request again after Retry-After seconds (D-139, D-140)',
+      'Another write held the account lock too long, the database aborted this write to break a deadlock with another, or the accounts to lock for a forced deletion changed twice meanwhile: nothing was written; send the same request again after Retry-After seconds (D-139, D-140, D-141, D-147)',
   },
 } as const;
 
-export type AccountErrorCode = keyof typeof ACCOUNT_ERRORS;
-
-/** The header of a 503 for a busy resource (D-140). */
-const RETRY_AFTER_HEADER = {
-  'Retry-After': {
-    description: 'Seconds to wait before sending the same request again',
-    schema: { type: 'integer' },
-  },
-};
-
-/**
- * Documents the `400` every route answers to a failed validation, whose
- * message starts with the path of the field, and the given error codes,
- * grouped by status; a 503 with its `Retry-After` header.
- */
-export function ApiAccountErrors(...codes: AccountErrorCode[]) {
-  const byStatus = new Map<HttpStatus, string[]>();
-  for (const code of codes) {
-    const { status, description } = ACCOUNT_ERRORS[code];
-    byStatus.set(status, [
-      ...(byStatus.get(status) ?? []),
-      `\`error: ${code}\`: ${description}`,
-    ]);
-  }
-  return applyDecorators(
-    ApiResponse({
-      status: HttpStatus.BAD_REQUEST,
-      description:
-        'A field fails validation; the message starts with its path (`error: Bad Request`)',
-    }),
-    ...[...byStatus].map(([status, lines]) =>
-      ApiResponse({
-        status,
-        description: lines.join('; '),
-        headers:
-          status === HttpStatus.SERVICE_UNAVAILABLE
-            ? RETRY_AFTER_HEADER
-            : undefined,
-      }),
-    ),
-  );
-}
+/** Documents the errors of a route of the accounts module, by their codes. */
+export const ApiAccountErrors = apiErrorsOf(ACCOUNT_ERRORS);

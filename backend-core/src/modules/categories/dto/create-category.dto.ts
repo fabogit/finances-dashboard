@@ -1,9 +1,6 @@
 import { z } from 'zod';
-import {
-  categoryNameSchema,
-  expenseTypeSchema,
-  idSchema,
-} from './category-fields.js';
+import { idSchema } from '../../../common/id.schema.js';
+import { categoryNameSchema, expenseTypeSchema } from './category-fields.js';
 
 /**
  * Creating a category inside a group (categories.md § Groups and categories).

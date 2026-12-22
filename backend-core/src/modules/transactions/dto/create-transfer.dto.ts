@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { idSchema } from '../../../common/id.schema.js';
 import { calendarDateSchema } from '../../../common/calendar-date.js';
 import { MAX_CENTS } from '../../../common/money.schema.js';
 import { notesSchema } from './transaction-fields.js';
@@ -11,13 +12,13 @@ import { notesSchema } from './transaction-fields.js';
  */
 export const createTransferSchema = z
   .object({
-    fromAccountId: z.uuid(),
-    toAccountId: z.uuid(),
+    fromAccountId: idSchema,
+    toAccountId: idSchema,
     amount: z.int().min(1).max(MAX_CENTS).meta({
       description: 'Cents moved, greater than 0: 50000 is 500.00 €',
     }),
     date: calendarDateSchema,
-    categoryId: z.uuid().optional().meta({
+    categoryId: idSchema.optional().meta({
       description:
         'Only for a transfer between an on-budget and an off-budget account: it goes on the on-budget side (D-71)',
     }),

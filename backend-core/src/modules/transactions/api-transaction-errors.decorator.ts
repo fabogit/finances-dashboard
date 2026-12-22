@@ -1,13 +1,11 @@
-import { applyDecorators, HttpStatus } from '@nestjs/common';
-import { ApiResponse } from '@nestjs/swagger';
+import { HttpStatus } from '@nestjs/common';
+import { apiErrorsOf } from '../../common/decorators/api-errors.decorator.js';
 
 /**
  * The error codes of the transactions and transfers routes, with their status
- * and what they mean. Bodies follow the global exception filter,
- * `{ statusCode, timestamp, path, message, error }`; `error` carries the code
- * (D-140).
+ * and what they mean.
  */
-export const TRANSACTION_ERRORS = {
+const TRANSACTION_ERRORS = {
   TRANSACTION_NOT_FOUND: {
     status: HttpStatus.NOT_FOUND,
     description:
@@ -96,52 +94,17 @@ export const TRANSACTION_ERRORS = {
     description:
       'The other side of the transfer would get the opposite amount, which does not fit in an amount (D-59)',
   },
+  DB_FOREIGN_KEY: {
+    status: HttpStatus.CONFLICT,
+    description:
+      'The category or the payee of the body was deleted by another request while this one ran: nothing was written (D-143)',
+  },
   ACCOUNT_BUSY: {
     status: HttpStatus.SERVICE_UNAVAILABLE,
     description:
-      'Another write held the account lock too long, or the database aborted this write to break a deadlock with another: nothing was written; send the same request again after Retry-After seconds (D-139, D-140, D-141)',
+      'Another write held the account lock too long, the database aborted this write to break a deadlock with another, or the accounts of the transaction changed twice meanwhile: nothing was written; send the same request again after Retry-After seconds (D-139, D-140, D-141, D-144)',
   },
 } as const;
 
-export type TransactionErrorCode = keyof typeof TRANSACTION_ERRORS;
-
-/** The header of a 503 for a busy resource (D-140). */
-const RETRY_AFTER_HEADER = {
-  'Retry-After': {
-    description: 'Seconds to wait before sending the same request again',
-    schema: { type: 'integer' },
-  },
-};
-
-/**
- * Documents the `400` every route answers to a failed validation, whose
- * message starts with the path of the field, and the given error codes,
- * grouped by status; a 503 with its `Retry-After` header.
- */
-export function ApiTransactionErrors(...codes: TransactionErrorCode[]) {
-  const byStatus = new Map<HttpStatus, string[]>();
-  for (const code of codes) {
-    const { status, description } = TRANSACTION_ERRORS[code];
-    byStatus.set(status, [
-      ...(byStatus.get(status) ?? []),
-      `\`error: ${code}\`: ${description}`,
-    ]);
-  }
-  return applyDecorators(
-    ApiResponse({
-      status: HttpStatus.BAD_REQUEST,
-      description:
-        'A field fails validation; the message starts with its path (`error: Bad Request`)',
-    }),
-    ...[...byStatus].map(([status, lines]) =>
-      ApiResponse({
-        status,
-        description: lines.join('; '),
-        headers:
-          status === HttpStatus.SERVICE_UNAVAILABLE
-            ? RETRY_AFTER_HEADER
-            : undefined,
-      }),
-    ),
-  );
-}
+/** Documents the errors of a route of the transactions module, by their codes. */
+export const ApiTransactionErrors = apiErrorsOf(TRANSACTION_ERRORS);

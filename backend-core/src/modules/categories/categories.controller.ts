@@ -9,11 +9,11 @@ import {
   SerializeOptions,
 } from '@nestjs/common';
 import { ApiResponse, ApiTags } from '@nestjs/swagger';
+import { idSchema } from '../../common/id.schema.js';
 import { ApiCategoryErrors } from './api-category-errors.decorator.js';
 import { CategoriesService } from './categories.service.js';
 import { createCategorySchema } from './dto/create-category.dto.js';
 import type { CreateCategoryDto } from './dto/create-category.dto.js';
-import { idSchema } from './dto/category-fields.js';
 import {
   categoryDeletionPreviewSchema,
   categoryDeletionResultSchema,
@@ -44,6 +44,7 @@ export class CategoriesController {
   })
   @ApiCategoryErrors(
     'CATEGORY_NAME_TAKEN',
+    'DB_FOREIGN_KEY',
     'UNKNOWN_GROUP',
     'EXPENSE_TYPE_ON_INCOME',
   )
@@ -66,6 +67,7 @@ export class CategoriesController {
     'UNKNOWN_GROUP',
     'INCOME_SPENDING_MISMATCH',
     'EXPENSE_TYPE_ON_INCOME',
+    'DB_FOREIGN_KEY',
     'CATEGORY_BUSY',
   )
   update(

@@ -59,8 +59,6 @@ export const deletionCountsSchema = z
   })
   .meta({ id: 'CategoryDeletionCounts' });
 
-export type DeletionCounts = z.infer<typeof deletionCountsSchema>;
-
 /**
  * What a deletion drops rather than moves, for the client to warn about
  * before the user confirms (CAT-4): the monthly budgets, always deleted

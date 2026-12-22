@@ -65,6 +65,8 @@ class PrismaLifecycle implements OnModuleInit, OnModuleDestroy {
   async onModuleInit() {
     try {
       await this.base.$connect();
+      // `$connect` only creates the pool: a query tells whether it answers.
+      await this.base.$queryRaw`SELECT 1`;
       logger.log('✅ Prisma connected to PostgreSQL');
     } catch (err) {
       logger.error('❌ Failed to connect to PostgreSQL', err);

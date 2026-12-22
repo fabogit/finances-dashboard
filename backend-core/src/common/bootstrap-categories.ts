@@ -150,10 +150,3 @@ export const BOOTSTRAP_CATEGORY_GROUPS: readonly BootstrapGroup[] = [
     ],
   },
 ];
-
-/** The `systemKey` of every bootstrap category, in the order of the list. */
-export function bootstrapSystemKeys(): string[] {
-  return BOOTSTRAP_CATEGORY_GROUPS.flatMap((group) =>
-    group.categories.map((category) => category.systemKey),
-  );
-}
