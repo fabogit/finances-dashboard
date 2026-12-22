@@ -35,7 +35,7 @@ Forecast of income, expenses and balance for the next three months. The v1 route
 
 ### `POST /goals/projection`
 
-Estimated completion date of a savings goal. The v1 route that called it, `GET /goals/:id/projection`, was retired with the v1 modules (#148); the projection comes back with #94 and #96.
+Estimated completion date of a savings goal. The v1 route that called it, `GET /goals/:id/projection`, was retired with the v1 modules (#148); the projection comes back in M5, on `ScienceClient` (#96).
 
 - **Input:** `{ "transactions": [ProcessedTransaction], "target_amount", "current_amount" }`; the two amounts are `Decimal` in v1.
 - **Logic:** the history is summed by month. With two months or more, a linear regression gives the monthly saving velocity; with one month, the average. The confidence depends on the number of months, not on the variance: `HIGH` from four months, `MEDIUM` with two or three, `LOW` with one or when the goal is unreachable. The months remaining are capped at 1,200, beyond which the date is reported as unreachable.
@@ -93,7 +93,7 @@ Example, the v1 route `GET /api/v1/analytics/forecast` (retired in #148) with th
 
 **Per endpoint:**
 
-- **Forecast** and **goal projection**: `ScienceService.getForecast` and `getGoalProjection` fail with the errors above; a failure of the call is never returned as `200 {error}`. The core has no route that calls them until #94 and #96 rebuild them; the end-to-end tests of this mapping come back with #96, and the unit tests of `ScienceService` cover it meanwhile.
+- **Forecast** and **goal projection**: `ScienceService.getForecast` and `getGoalProjection` fail with the errors above; a failure of the call is never returned as `200 {error}`. The core has no route that calls them until M5 rebuilds them; the end-to-end tests of this mapping come back with #96, and the unit tests of `ScienceService` cover it meanwhile.
 - **"No result" outcomes are not failures yet.** When the history is too short, the dates are invalid or the goal cannot be reached, Python answers `200` with `{ "error": "..." }` and the core passes it through unchanged. The same holds for the forecast when the database has no transactions in the period (`{ "error": "No data available in DB for forecast" }`, without calling Python; a v1 behaviour, as its route is retired).
 
 **Planned:**
