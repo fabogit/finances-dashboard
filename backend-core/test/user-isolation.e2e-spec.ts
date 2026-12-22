@@ -46,7 +46,9 @@ interface ModelDelegate {
     update: unknown;
   }): Promise<OwnedRow>;
   findUnique(args: { where: { id: string } }): Promise<OwnedRow | null>;
+  findUniqueOrThrow(args: { where: { id: string } }): Promise<OwnedRow>;
   findFirst(args: { where: { id: string } }): Promise<OwnedRow | null>;
+  findFirstOrThrow(args: { where: { id: string } }): Promise<OwnedRow>;
   findMany(args?: {
     where?: Record<string, unknown>;
     orderBy?: { id: 'asc' };
@@ -67,6 +69,10 @@ interface ModelDelegate {
     where?: { id: string };
     data: { updatedAt: Date };
   }): Promise<{ count: number }>;
+  updateManyAndReturn(args: {
+    where?: { id: string };
+    data: { updatedAt: Date };
+  }): Promise<OwnedRow[]>;
   delete(args: { where: { id: string } }): Promise<OwnedRow>;
   deleteMany(args: { where: { id: string } }): Promise<{ count: number }>;
 }
@@ -180,6 +186,16 @@ describe('User isolation through PrismaService (E2E, database)', () => {
         await expect(
           scoped.findFirst({ where: { id: othersId } }),
         ).resolves.toBeNull();
+        expect(
+          await prismaCode(
+            scoped.findUniqueOrThrow({ where: { id: othersId } }),
+          ),
+        ).toBe('P2025');
+        expect(
+          await prismaCode(
+            scoped.findFirstOrThrow({ where: { id: othersId } }),
+          ),
+        ).toBe('P2025');
         const many = await scoped.findMany();
         expect(many.map((row) => row.id).toSorted()).toEqual(ownIds.toSorted());
         await expect(scoped.count()).resolves.toBe(2);
@@ -211,8 +227,38 @@ describe('User isolation through PrismaService (E2E, database)', () => {
           }),
         ).resolves.toEqual({ count: 0 });
         await expect(
+          scoped.updateManyAndReturn({
+            where: { id: othersIds[0] },
+            data: { updatedAt: LATER },
+          }),
+        ).resolves.toEqual([]);
+        await expect(
           scoped.updateMany({ data: { updatedAt: LATER } }),
         ).resolves.toEqual({ count: 2 });
+        const updated = await scoped.updateManyAndReturn({
+          data: { updatedAt: LATER },
+        });
+        expect(updated.map((row) => row.id).toSorted()).toEqual(
+          ownIds.toSorted(),
+        );
+      });
+    });
+
+    // The id names no row of the user, so the upsert creates one, with an id
+    // of its own, and never takes the update branch on the other user's row.
+    it('an upsert on another user row creates a row of the user', async () => {
+      const scoped = delegateOf(prisma, model);
+      const create = await ROWS[model](db, userA);
+
+      await as(userA, async () => {
+        const row = await scoped.upsert({
+          where: { id: othersIds[0] },
+          create,
+          update: { updatedAt: LATER },
+        });
+        expect(row.userId).toBe(userA);
+        expect([...ownIds, ...othersIds]).not.toContain(row.id);
+        await expect(scoped.count()).resolves.toBe(3);
       });
     });
 
@@ -351,32 +397,54 @@ describe('User isolation through PrismaService (E2E, database)', () => {
     });
   });
 
-  // A cursor is a unique where of its own: unscoped, it reads another user's
-  // row in a subquery, and the answer tells whether that row exists.
+  // A cursor is a unique where of its own: Prisma reads its row in a
+  // subquery, and unscoped the answer tells whether another user's row exists.
   describe('a cursor', () => {
+    const missing = '00000000-0000-4000-8000-0000000000ff';
+
     it('on another user row behaves as on a row that does not exist', async () => {
-      await createPayee(db, userA, 'Coop');
-      await createPayee(db, userA, 'Zeta');
-      const others = await createPayee(db, userB, 'Lidl');
-      const missing = '00000000-0000-4000-8000-0000000000ff';
-      // Unscoped, the cursor reads the name of B's row and returns A's rows
-      // after it: ['Zeta'] for B's id, [] for an id that does not exist.
-      const after = (id: string) =>
-        prisma.payee.findMany({
-          cursor: { id },
-          orderBy: { name: 'asc' },
-          select: { name: true },
-        });
+      // B's payee sorts before the two of A. The ids are given, since a count
+      // takes a cursor only with an order on a unique field.
+      const others = '00000000-0000-4000-8000-000000000001';
+      const own = '00000000-0000-4000-8000-000000000002';
+      const last = '00000000-0000-4000-8000-000000000003';
+      await db.payee.createMany({
+        data: [
+          { id: others, userId: userB, name: 'Lidl', nameKey: 'lidl' },
+          { id: own, userId: userA, name: 'Coop', nameKey: 'coop' },
+          { id: last, userId: userA, name: 'Zeta', nameKey: 'zeta' },
+        ],
+      });
+      // Asked of `count`, not of `findMany`: a `findMany` drops in memory the
+      // rows before the cursor's own, which is not among the user's, so it
+      // answers [] even unscoped. Unscoped, `count` finds B's row and answers
+      // 2, the rows of A after it; 0 for an id that does not exist.
+      const from = (id: string) =>
+        prisma.payee.count({ cursor: { id }, orderBy: { id: 'asc' } });
 
       await as(userA, async () => {
-        await expect(after(missing)).resolves.toEqual([]);
-        await expect(after(others)).resolves.toEqual([]);
-        await expect(
-          prisma.payee.findFirst({
-            cursor: { id: others },
-            orderBy: { name: 'asc' },
-          }),
-        ).resolves.toBeNull();
+        await expect(from(last)).resolves.toBe(1);
+        await expect(from(missing)).resolves.toBe(0);
+        await expect(from(others)).resolves.toBe(0);
+      });
+    });
+
+    // User has no userId to scope the cursor with, and the user reaches one
+    // row at most, so a cursor has no use there.
+    it('is refused on User, the same for another user and for a missing id', async () => {
+      const refusal = async (id: string) => {
+        const error: unknown = await prisma.user
+          .count({ cursor: { id }, orderBy: { id: 'asc' } })
+          .then(
+            (count) => count,
+            (e: unknown) => e,
+          );
+        expect(error).toBeInstanceOf(UnscopedOperationError);
+        return (error as Error).message;
+      };
+
+      await as(userA, async () => {
+        expect(await refusal(userB)).toBe(await refusal(missing));
       });
     });
   });

@@ -278,6 +278,21 @@ describe('scopeArgs', () => {
     });
   });
 
+  it.each(['findFirst', 'findMany', 'count', 'aggregate'])(
+    'refuses a cursor on User.%s, which has no userId to scope it with',
+    (op) => {
+      expect(() => scopeArgs('User', op, { cursor: { id: A } }, A)).toThrow(
+        UnscopedOperationError,
+      );
+    },
+  );
+
+  it('takes an undefined cursor on User as none', () => {
+    expect(scopeArgs('User', 'findMany', { cursor: undefined }, A)).toEqual({
+      where: { AND: [{ id: A }] },
+    });
+  });
+
   describe('deletes', () => {
     it.each(['delete', 'deleteMany'])('%s adds userId to the where', (op) => {
       expect(scopeArgs('Payee', op, { where: { id: 'p1' } }, A)).toEqual({

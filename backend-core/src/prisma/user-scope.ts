@@ -161,7 +161,8 @@ function refuseIdOnCreate(
  * - A `cursor` gets `userId` too: Prisma reads the cursor's row in a subquery.
  * - `User` has no `userId`: its reads and updates are limited to the row whose
  *   id is the user, and it is never created, upserted or deleted through the
- *   application (D-48).
+ *   application (D-48). A `cursor` on it is refused: with no `userId` to scope
+ *   it, a count from another user's id would tell whether that user exists.
  * - Any other operation, and a query with no user, throw before the database
  *   (D-128, D-130).
  *
@@ -238,6 +239,13 @@ function scopeUserArgs(
       'User',
       operation,
       'users are created by the seed and deleted with authentication',
+    );
+  }
+  if (args.cursor !== undefined) {
+    throw new UnscopedOperationError(
+      'User',
+      operation,
+      'a cursor on User cannot be scoped, and the user reaches one row at most',
     );
   }
   const where = asArgs(args.where);

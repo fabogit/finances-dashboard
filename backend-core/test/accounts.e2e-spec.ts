@@ -988,18 +988,23 @@ describe('Accounts (E2E)', () => {
       const account = await open(
         opening({ startingBalance: { amount: 10, date: '2026-11-01' } }),
       );
-      await writeTransaction(ledger, {
-        accountId: account.id,
-        date: '2026-11-01',
-        amount: 20,
-      });
-      await writeTransaction(ledger, {
-        accountId: account.id,
-        date: '2026-11-01',
-        amount: -30,
-      });
+      for (const amount of [20, -30]) {
+        await request(ledger.server)
+          .post('/api/v1/transactions')
+          .send({ accountId: account.id, date: '2026-11-01', amount })
+          .expect(201);
+      }
 
       expect(account.startingBalance.amount).toBe(10);
+      const found = await request(ledger.server)
+        .post('/api/v1/transactions/search')
+        .send({ accountIds: [account.id], kinds: ['REGULAR'] })
+        .expect(200);
+      expect(
+        (found.body as { items: { amount: number }[] }).items
+          .map((item) => item.amount)
+          .toSorted((a, b) => a - b),
+      ).toEqual([-30, 20]);
       expect(await balanceAt(account.id, '2026-11-01')).toBe(0);
     });
 

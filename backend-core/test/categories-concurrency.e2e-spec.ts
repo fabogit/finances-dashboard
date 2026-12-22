@@ -18,21 +18,12 @@ import {
   LedgerApp,
   resetWithFixedUser,
 } from './support/ledger.js';
-import { holdRowLock, lockWaiters } from './support/locks.js';
+import { holdRowLock, lockWaiters, NO_WAIT_MS, send } from './support/locks.js';
 
 const GROUPS = '/api/v1/category-groups';
 const CATEGORIES = '/api/v1/categories';
 
-/** How long a request may take to count as not waiting for a lock. */
-const NO_WAIT_MS = 1000;
-
 type TransactionClient = Prisma.TransactionClient;
-
-/** Sends a request now and answers its response when it comes. */
-const send = (test: request.Test): Promise<request.Response> =>
-  new Promise((resolve, reject) => {
-    test.then(resolve, reject);
-  });
 
 // A confirmed deletion locks the rows it deletes (FOR UPDATE) and its target
 // (FOR KEY SHARE), in order of id, before it moves anything: a write that

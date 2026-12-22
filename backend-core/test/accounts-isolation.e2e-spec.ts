@@ -5,6 +5,7 @@ import { AccountMissingError } from '../src/modules/accounts/accounts.errors.js'
 import { AccountsRepository } from '../src/modules/accounts/accounts.repository.js';
 import { createCategory, createGroup, createUser } from './support/database.js';
 import { writeGoal } from './support/lifecycle.js';
+import { NO_WAIT_MS } from './support/locks.js';
 import {
   asUser,
   createLedgerApp,
@@ -15,9 +16,6 @@ import {
 } from './support/ledger.js';
 
 const ACCOUNTS = '/api/v1/accounts';
-
-/** How long the lock test lets a query run before it counts as waiting. */
-const NO_WAIT_MS = 1000;
 
 // Requests run as the fixed user (D-48). Another user's account answers 404 on
 // every route, never 403, and stays as it was; each raw query of the module

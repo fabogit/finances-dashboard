@@ -15,6 +15,8 @@ import {
   holdRowLock,
   LOCK_WAIT_TIMEOUT_MS,
   lockWaiters,
+  send,
+  settled,
 } from './support/locks.js';
 import {
   ACCOUNTS,
@@ -27,18 +29,6 @@ import {
   TransferBody,
   TRANSFERS,
 } from './support/transactions.js';
-
-/** Sends a request now and answers its response when it comes. */
-const send = (test: request.Test): Promise<request.Response> =>
-  new Promise((resolve, reject) => {
-    test.then(resolve, reject);
-  });
-
-/** The response of a request sent inside a held lock. */
-const settled = (
-  pending: Promise<request.Response> | undefined,
-): Promise<request.Response> =>
-  pending ?? Promise.reject(new Error('The request was not sent'));
 
 // Every write of a transaction takes the lock of its accounts and reads again
 // under it what it decides on (D-139, K-Q3). Each test holds a lock, sees the
@@ -580,5 +570,162 @@ describe('Transactions under concurrent writes (E2E)', () => {
       transferId: null,
     });
     expect(await ledger.db.transaction.count({ where: { id: to.id } })).toBe(0);
+  });
+
+  // What a write decided on before the lock may be gone once it has it: the
+  // transaction deleted on its own, or with its account by a forced deletion
+  // (#134). Each test makes the deletion itself, while the request waits.
+  describe('a row deleted while the write waits', () => {
+    /** Two transactions that can be linked, `out` on Checking and `into` on Deposit. */
+    const linkable = async () => {
+      const checking = await openAccount(ledger, { name: 'Checking' });
+      const deposit = await openAccount(ledger, { name: 'Deposit' });
+      const date = '2026-10-05';
+      const out = await regular({ accountId: checking, date, amount: -5000 });
+      const into = await regular({ accountId: deposit, date, amount: 5000 });
+      return { checking, deposit, out, into };
+    };
+    type Linkable = Awaited<ReturnType<typeof linkable>>;
+
+    const fromTransaction = ({ out, deposit }: Linkable) =>
+      request(ledger.server)
+        .post(`${TRANSFERS}/from-transaction`)
+        .send({ transactionId: out, accountId: deposit });
+    const links = ({ out, into }: Linkable) =>
+      request(ledger.server)
+        .post(`${TRANSFERS}/links`)
+        .send({ transactionIds: [out, into] });
+    const edit = ({ out }: Linkable) =>
+      request(ledger.server)
+        .patch(`${TRANSACTIONS}/${out}`)
+        .send({ notes: 'Rent' });
+    const deletion = ({ out }: Linkable) =>
+      request(ledger.server).delete(`${TRANSACTIONS}/${out}`);
+
+    const rows = () =>
+      ledger.db.transaction.findMany({ orderBy: { id: 'asc' } });
+
+    it.each<[string, (data: Linkable) => request.Test, number, string, string]>(
+      [
+        [
+          'POST /transfers/from-transaction',
+          fromTransaction,
+          422,
+          'UNKNOWN_TRANSACTION',
+          'transactionId: ',
+        ],
+        [
+          'POST /transfers/links',
+          links,
+          422,
+          'UNKNOWN_TRANSACTION',
+          'transactionIds.0: ',
+        ],
+        ['PATCH /transactions/:id', edit, 404, 'TRANSACTION_NOT_FOUND', ''],
+        [
+          'DELETE /transactions/:id',
+          deletion,
+          404,
+          'TRANSACTION_NOT_FOUND',
+          '',
+        ],
+      ],
+    )(
+      '%s finds its transaction gone and writes nothing',
+      async (_, write, status, error, field) => {
+        const data = await linkable();
+        const before = await rows();
+        let pending: Promise<request.Response> | undefined;
+
+        await ledger.db.$transaction(async (tx) => {
+          await tx.$queryRaw`SELECT 1 FROM "Account" WHERE "id" = ${data.checking}::uuid FOR UPDATE`;
+          pending = send(write(data));
+          expect(await lockWaiters(ledger.db, 1)).toBe(1);
+          await tx.transaction.delete({ where: { id: data.out } });
+        });
+
+        const res = await settled(pending);
+        expect(res.status).toBe(status);
+        expect((res.body as ErrorBody).error).toBe(error);
+        expect((res.body as ErrorBody).message.startsWith(field)).toBe(true);
+        expect(await rows()).toEqual(before.filter((r) => r.id !== data.out));
+      },
+    );
+
+    it.each<
+      [
+        string,
+        (data: Linkable) => request.Test,
+        'checking' | 'deposit',
+        number,
+        string,
+        string,
+      ]
+    >([
+      [
+        'POST /transfers/from-transaction, the account of the transaction',
+        fromTransaction,
+        'checking',
+        422,
+        'UNKNOWN_TRANSACTION',
+        'transactionId: ',
+      ],
+      [
+        'POST /transfers/from-transaction, the other account',
+        fromTransaction,
+        'deposit',
+        422,
+        'UNKNOWN_ACCOUNT',
+        'accountId: ',
+      ],
+      [
+        'POST /transfers/links, the account of the first transaction',
+        links,
+        'checking',
+        422,
+        'UNKNOWN_TRANSACTION',
+        'transactionIds.0: ',
+      ],
+      [
+        'POST /transfers/links, the account of the second transaction',
+        links,
+        'deposit',
+        422,
+        'UNKNOWN_TRANSACTION',
+        'transactionIds.1: ',
+      ],
+      [
+        'PATCH /transactions/:id, its account',
+        edit,
+        'checking',
+        404,
+        'TRANSACTION_NOT_FOUND',
+        '',
+      ],
+    ])(
+      '%s: finds the account gone and writes nothing',
+      async (_, write, which, status, error, field) => {
+        const data = await linkable();
+        const gone = data[which];
+        const before = await rows();
+        let pending: Promise<request.Response> | undefined;
+
+        await ledger.db.$transaction(async (tx) => {
+          await tx.$queryRaw`SELECT 1 FROM "Account" WHERE "id" = ${gone}::uuid FOR UPDATE`;
+          pending = send(write(data));
+          expect(await lockWaiters(ledger.db, 1)).toBe(1);
+          await tx.transaction.deleteMany({ where: { accountId: gone } });
+          await tx.account.delete({ where: { id: gone } });
+        });
+
+        const res = await settled(pending);
+        expect(res.status).toBe(status);
+        expect((res.body as ErrorBody).error).toBe(error);
+        expect((res.body as ErrorBody).message.startsWith(field)).toBe(true);
+        expect(await rows()).toEqual(
+          before.filter((r) => r.accountId !== gone),
+        );
+      },
+    );
   });
 });

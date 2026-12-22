@@ -495,6 +495,25 @@ describe('Transfers (E2E)', () => {
       expect(to).toMatchObject({ accountId: checking, categoryId });
       expect(from.categoryId).toBeNull();
 
+      // The other way: the transaction itself is the on-budget side.
+      const purchase = await regular({
+        accountId: checking,
+        date: '2026-10-21',
+        amount: -30000,
+      });
+      const invested = (
+        await fromTransaction({
+          transactionId: purchase.id,
+          accountId: brokerage,
+          categoryId,
+        }).expect(201)
+      ).body as TransferBody;
+      expect(invested.from).toMatchObject({ id: purchase.id, categoryId });
+      expect(invested.to).toMatchObject({
+        accountId: brokerage,
+        categoryId: null,
+      });
+
       const refused = await fromTransaction({
         transactionId: toSavings.id,
         accountId: deposit,
