@@ -379,6 +379,35 @@ describe('Categories (E2E)', () => {
     });
   });
 
+  describe('A NUL character in a name', () => {
+    // PostgreSQL text holds no NUL character: refused as a field, not a 500.
+    const NUL_NAME = 'Ho\u0000me';
+    const refused = (res: request.Response) =>
+      expect((res.body as ErrorBody).message).toBe(
+        'name: must not contain a NUL character',
+      );
+
+    it('is refused when a group or a category is created', async () => {
+      refused(await createGroup(NUL_NAME).expect(400));
+      const home = await group('Home');
+      refused(await createCategory(home, NUL_NAME).expect(400));
+      expect(await paths()).toEqual(['Home']);
+    });
+
+    it('is refused when a group or a category is renamed', async () => {
+      const home = await group('Home');
+      const rent = await category(home, 'Rent');
+      refused(
+        await request(ledger.server)
+          .patch(`${GROUPS}/${home}`)
+          .send({ name: NUL_NAME })
+          .expect(400),
+      );
+      refused(await patchCategory(rent, { name: NUL_NAME }).expect(400));
+      expect(await paths()).toEqual(['Home › Rent']);
+    });
+  });
+
   describe('CAT-8 · A bootstrap category can be renamed and deleted', () => {
     /** "Food › Groceries" as the bootstrap creates it, with its systemKey. */
     const bootstrapGroceries = async (): Promise<string> => {

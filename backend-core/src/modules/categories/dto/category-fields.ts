@@ -1,5 +1,6 @@
 import { ExpenseType } from '@prisma/client';
 import { z } from 'zod';
+import { noNulCharacter } from '../../../common/text.schema.js';
 
 /**
  * The longest name of a category group or of a category, after trimming: the
@@ -17,7 +18,8 @@ export const categoryNameSchema = z
   .string()
   .trim()
   .min(1)
-  .max(CATEGORY_NAME_MAX_LENGTH);
+  .max(CATEGORY_NAME_MAX_LENGTH)
+  .check(noNulCharacter);
 
 /** The 50/30/20 classification of a spending category (D-62). */
 export const expenseTypeSchema = z.enum(ExpenseType);
