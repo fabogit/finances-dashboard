@@ -88,23 +88,18 @@ describe('Accounts under concurrent writes (E2E)', () => {
     expect(await balanceAt(fineco, '2026-03-31')).toBe(220000);
 
     // At the same moment: the rent deleted, the salary changed, and balances
-    // read. The writes are #74's; here they go through the scoped client,
-    // without the account lock. With no stored balance there is nothing for
-    // them to race on, so this pins the criterion of the example rather than
-    // guarding a lock: #74 tests its writes under the lock (D-139).
-    await Promise.all([
-      asUser(ledger, FIXED_USER_ID, (prisma) =>
-        prisma.transaction.delete({ where: { id: rent } }),
-      ),
-      asUser(ledger, FIXED_USER_ID, (prisma) =>
-        prisma.transaction.update({
-          where: { id: salary },
-          data: { amount: 210000 },
-        }),
-      ),
+    // read. With no stored balance there is nothing for them to race on, so
+    // this pins the criterion of the example rather than guarding a lock:
+    // transactions-concurrency tests the lock of these writes (D-139).
+    const [deleted, changed] = await Promise.all([
+      request(ledger.server).delete(`/api/v1/transactions/${rent}`),
+      request(ledger.server)
+        .patch(`/api/v1/transactions/${salary}`)
+        .send({ amount: 210000 }),
       balanceAt(fineco, '2026-03-31'),
       balanceAt(fineco, '2026-03-04'),
     ]);
+    expect([deleted.status, changed.status]).toEqual([204, 200]);
 
     expect(await balanceAt(fineco, '2026-03-31')).toBe(310000);
     expect(await balanceAt(fineco, '2026-03-04')).toBe(100000);
