@@ -61,7 +61,7 @@ export async function resetWithFixedUser(
   return FIXED_USER_ID;
 }
 
-/** A transaction written at the data level, as #74 and #93 will through the API. */
+/** A transaction written at the data level, without the transactions module. */
 export interface LedgerRow {
   accountId: string;
   date: string;
@@ -71,8 +71,8 @@ export interface LedgerRow {
 
 /**
  * Writes a transaction through the scoped client as `userId` (the fixed user
- * by default): the examples that need transactions only #74 or #93 can
- * create write them here (BAL-1, BAL-7, BAL-10). Answers its id.
+ * by default), for the examples of the accounts module that need one (BAL-1,
+ * BAL-7, BAL-10). Answers its id.
  */
 export async function writeTransaction(
   ledger: LedgerApp,

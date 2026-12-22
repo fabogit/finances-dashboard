@@ -90,8 +90,11 @@ class PrismaLifecycle implements OnModuleInit, OnModuleDestroy {
     PrismaLifecycle,
     {
       provide: PrismaService,
-      useFactory: (base: PrismaClient, cls: ClsService<RequestContext>) =>
-        scopePrisma(base, cls),
+      // The return type is the check that the token gives the scoped client.
+      useFactory: (
+        base: PrismaClient,
+        cls: ClsService<RequestContext>,
+      ): PrismaService => scopePrisma(base, cls),
       inject: [PRISMA_BASE, ClsService],
     },
   ],

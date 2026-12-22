@@ -4,7 +4,7 @@ Backend Core engine for the Finance Dashboard project. Built with **NestJS**, **
 
 ## 🚀 Features
 
-- **Domain modules being rebuilt**: the v1 modules (transactions, assets, categories, goals, analytics) and the v1 seed were retired before Schema v2 ([`documents/product/roadmap.md`](../documents/product/roadmap.md)); v1 is readable at the tag `v1.0.0`. The core serves no domain route until they come back, step by step.
+- **Domain modules**: accounts, categories and transactions with transfers. The other v1 modules come back step by step ([roadmap](../documents/product/roadmap.md)); v1 is readable at the tag `v1.0.0`.
 - **Science client**: calls to the Python Science Service for forecasts and goal projections, with timeouts and retries.
 - **Swagger Documentation**: Interactive API testing available at `/docs`.
 
@@ -24,8 +24,9 @@ Backend Core engine for the Finance Dashboard project. Built with **NestJS**, **
 # Clone the repository and navigate to backend-core
 cd backend-core
 
-# Install dependencies
+# Install dependencies and generate the Prisma client
 pnpm install
+pnpm prisma generate
 ```
 
 ---
@@ -118,13 +119,7 @@ pnpm run test:e2e
 
 ## CI/CD 🤖
 
-The core is checked by the repository's GitHub Actions workflow, `.github/workflows/ci.yaml`, on every push and pull request to `main`:
-
-1. **Quality**: Prisma Client generation, oxlint, oxfmt `--check` and `tsc`.
-2. **Unit tests**: the Vitest suite.
-3. **End-to-end tests**: against a PostgreSQL service container.
-
-The core jobs run only when `backend-core/` or the workflow changes. Jobs, triggers and required checks: [testing § CI](../documents/development/testing.md#ci).
+The core is checked by the repository's GitHub Actions workflow, `.github/workflows/ci.yaml`, on every push and pull request to `main`. Jobs, triggers and required checks: [testing § CI](../documents/development/testing.md#ci).
 
 ---
 

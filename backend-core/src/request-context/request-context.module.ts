@@ -1,4 +1,4 @@
-import { Logger, Module, OnApplicationBootstrap } from '@nestjs/common';
+import { Inject, Logger, Module, OnApplicationBootstrap } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ClsModule, ClsService } from 'nestjs-cls';
 import { Env } from '../common/env.schema.js';
@@ -36,7 +36,7 @@ export class RequestContextModule implements OnApplicationBootstrap {
   constructor(
     private readonly config: ConfigService<Env, true>,
     private readonly cls: ClsService<RequestContext>,
-    private readonly prisma: PrismaService,
+    @Inject(PrismaService) private readonly prisma: PrismaService,
   ) {}
 
   /**

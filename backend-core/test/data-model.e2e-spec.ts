@@ -13,7 +13,7 @@ import {
 } from './support/database.js';
 
 // The data-model examples at the database level (documents/domain/data-model.md
-// § Examples). Their API side comes with the modules: DM-3 with #91.
+// § Examples). The API side of DM-3 is in accounts.e2e-spec.ts.
 describe('Data model (E2E, database)', () => {
   let prisma: PrismaClient;
 

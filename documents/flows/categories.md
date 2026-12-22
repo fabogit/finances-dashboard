@@ -22,7 +22,7 @@ A transaction without a category has `Transaction.categoryId` = `null` (D-28). T
 
 ### Bootstrap categories
 
-A new user starts with a set of groups and categories created by the bootstrap; each has a `Category.systemKey` so the system can recognise it (for translations or default rules). The key does not protect it: the user can rename, move or delete any category (D-28). Which categories the bootstrap creates is part of the seed (D-31).
+A new user starts with a set of groups and categories created by the bootstrap; each has a `Category.systemKey` so the system can recognise it (for translations or default rules). The key does not protect it: the user can rename, move or delete any category (D-28). Which ones the bootstrap creates is one list, `backend-core/src/common/bootstrap-categories.ts`, which the seed uses too ([seed § Bootstrap categories](../development/seed.md#bootstrap-categories), D-134).
 
 ### Income categories
 
