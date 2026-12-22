@@ -1,6 +1,9 @@
 import { Transaction } from '@prisma/client';
-import { CalendarDate } from '../../common/calendar-date.js';
-import type { AccountState } from '../accounts/account-lock.js';
+import { CalendarDate, toDbDate } from '../../common/calendar-date.js';
+import type {
+  AccountState,
+  ScopedTransaction,
+} from '../accounts/account-lock.js';
 import { TransferPair } from './dto/transaction-response.dto.js';
 import { toTransactionResponse } from './transaction.mapper.js';
 import {
@@ -46,6 +49,61 @@ export interface PairWriter {
   categoryExists(id: string): Promise<boolean>;
   /** The name of a locked account, for a message that names it. */
   accountName(id: string): Promise<string>;
+}
+
+/**
+ * The PairWriter on the database transaction that holds the lock of both
+ * accounts, through the scoped client (D-48): the one mapping of a written
+ * row, shared by the transactions module (its LockedLedger) and the closing
+ * transfer of an account (#134), so that a field of `Transaction` is written
+ * the same way by both. `userId` is the user of the context, named only
+ * because Prisma's types ask for it.
+ */
+export function pairWriterOn(
+  tx: ScopedTransaction,
+  userId: string,
+): PairWriter {
+  return {
+    create: (row) =>
+      tx.transaction.create({
+        data: {
+          userId,
+          accountId: row.accountId,
+          kind: row.kind,
+          date: toDbDate(row.date),
+          amount: row.amount,
+          categoryId: row.categoryId ?? null,
+          payeeId: row.payeeId ?? null,
+          notes: row.notes ?? null,
+          transferId: row.transferId ?? null,
+        },
+      }),
+    update: (id, change) =>
+      tx.transaction.update({
+        where: { id },
+        data: {
+          kind: change.kind,
+          date: change.date === undefined ? undefined : toDbDate(change.date),
+          amount: change.amount,
+          categoryId: change.categoryId,
+          payeeId: change.payeeId,
+          notes: change.notes,
+          transferId: change.transferId,
+        },
+      }),
+    categoryExists: async (id) =>
+      (await tx.category.findUnique({
+        where: { id },
+        select: { id: true },
+      })) !== null,
+    accountName: async (id) =>
+      (
+        await tx.account.findUniqueOrThrow({
+          where: { id },
+          select: { name: true },
+        })
+      ).name,
+  };
 }
 
 /** A transfer to record: `amount` cents leave `from` and reach `to`. */

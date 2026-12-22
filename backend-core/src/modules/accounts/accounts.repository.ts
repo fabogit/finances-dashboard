@@ -21,7 +21,10 @@ import {
   AccountMissingError,
   AccountNameTakenError,
 } from './accounts.errors.js';
-import type { PairWriter } from '../transactions/transfer-pair.js';
+import {
+  pairWriterOn,
+  type PairWriter,
+} from '../transactions/transfer-pair.js';
 import type { ForcedDeletion } from './dto/account-response.dto.js';
 
 /** An account with its starting balance. */
@@ -430,7 +433,7 @@ function lockedAccount(
         where: { accountId: id, date: { gt: toDbDate(date) } },
         take: 1,
       })) > 0,
-    pairWriter: pairWriter(tx, userId),
+    pairWriter: pairWriterOn(tx, userId),
     close: async (date) => {
       await tx.account.update({
         where: { id },
@@ -521,52 +524,4 @@ async function goalNamesOf(
     orderBy: { nameKey: 'asc' },
   });
   return goals.map((goal) => goal.name);
-}
-
-/**
- * The writes and reads of a transfer, on the transaction that holds the lock
- * of both its accounts: what writeTransferPair needs (transfer-pair.ts).
- */
-function pairWriter(tx: ScopedTransaction, userId: string): PairWriter {
-  return {
-    create: (row) =>
-      tx.transaction.create({
-        data: {
-          userId,
-          accountId: row.accountId,
-          kind: row.kind,
-          date: toDbDate(row.date),
-          amount: row.amount,
-          categoryId: row.categoryId ?? null,
-          payeeId: row.payeeId ?? null,
-          notes: row.notes ?? null,
-          transferId: row.transferId ?? null,
-        },
-      }),
-    update: (id, change) =>
-      tx.transaction.update({
-        where: { id },
-        data: {
-          kind: change.kind,
-          date: change.date === undefined ? undefined : toDbDate(change.date),
-          amount: change.amount,
-          categoryId: change.categoryId,
-          payeeId: change.payeeId,
-          notes: change.notes,
-          transferId: change.transferId,
-        },
-      }),
-    categoryExists: async (id) =>
-      (await tx.category.findUnique({
-        where: { id },
-        select: { id: true },
-      })) !== null,
-    accountName: async (id) =>
-      (
-        await tx.account.findUniqueOrThrow({
-          where: { id },
-          select: { name: true },
-        })
-      ).name,
-  };
 }

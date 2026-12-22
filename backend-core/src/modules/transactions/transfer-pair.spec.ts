@@ -1,6 +1,11 @@
 import { Transaction } from '@prisma/client';
 import { AccountState } from '../accounts/account-lock.js';
-import { PairWriter, writeTransferPair } from './transfer-pair.js';
+import type { ScopedTransaction } from '../accounts/account-lock.js';
+import {
+  PairWriter,
+  pairWriterOn,
+  writeTransferPair,
+} from './transfer-pair.js';
 import type {
   NewTransaction,
   TransactionChange,
@@ -119,5 +124,62 @@ describe('writeTransferPair (D-70, D-71, D-72)', () => {
       }),
     ).rejects.toMatchObject({ response: { error: 'UNKNOWN_CATEGORY' } });
     expect(rows.size).toBe(0);
+  });
+});
+
+describe('pairWriterOn', () => {
+  /** A transaction of the scoped client that records what it is asked. */
+  const fakeTx = () => {
+    const create = vi.fn((args: unknown) => Promise.resolve(args));
+    const update = vi.fn((args: unknown) => Promise.resolve(args));
+    const tx = { transaction: { create, update } };
+    return { tx: tx as unknown as ScopedTransaction, create, update };
+  };
+
+  it('writes every field of a new row, the absent references as null, the date as a DATE', async () => {
+    const { tx, create } = fakeTx();
+
+    await pairWriterOn(tx, 'user-1').create({
+      accountId: 'a1',
+      kind: 'TRANSFER',
+      date: '2026-11-01',
+      amount: -100,
+    });
+
+    expect(create).toHaveBeenCalledWith({
+      data: {
+        userId: 'user-1',
+        accountId: 'a1',
+        kind: 'TRANSFER',
+        date: new Date('2026-11-01T00:00:00.000Z'),
+        amount: -100,
+        categoryId: null,
+        payeeId: null,
+        notes: null,
+        transferId: null,
+      },
+    });
+  });
+
+  it('changes only the fields given, and clears the ones given as null', async () => {
+    const { tx, update } = fakeTx();
+
+    await pairWriterOn(tx, 'user-1').update('t1', {
+      transferId: 't2',
+      categoryId: null,
+    });
+
+    expect(update).toHaveBeenCalledWith({
+      where: { id: 't1' },
+      data: {
+        kind: undefined,
+        date: undefined,
+        amount: undefined,
+        categoryId: null,
+        payeeId: undefined,
+        notes: undefined,
+        transferId: 't2',
+      },
+    });
   });
 });
