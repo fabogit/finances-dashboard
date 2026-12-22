@@ -339,6 +339,27 @@ describe('Transactions (E2E)', () => {
       expect((read.body as TransactionBody).date).toBe('2026-03-10');
     });
 
+    it('refuses a NUL character in the notes, and keeps them', async () => {
+      const checking = await openAccount(ledger, { name: 'Checking' });
+      const rent = await created({
+        accountId: checking,
+        date: '2026-10-01',
+        amount: -80000,
+        notes: 'Rent',
+      });
+
+      // PostgreSQL text holds no NUL character: refused as a field, not a 500.
+      const res = await patch(rent.id, { notes: 'Rent\u0000' }).expect(400);
+
+      expect((res.body as ErrorBody).message).toBe(
+        'notes: must not contain a NUL character',
+      );
+      const read = await request(ledger.server)
+        .get(`${TRANSACTIONS}/${rent.id}`)
+        .expect(200);
+      expect((read.body as TransactionBody).notes).toBe('Rent');
+    });
+
     it('refuses to move a transaction to another account (K-Q9)', async () => {
       const checking = await openAccount(ledger, { name: 'Checking' });
       const deposit = await openAccount(ledger, { name: 'Deposit' });
@@ -784,6 +805,23 @@ describe('Transactions (E2E)', () => {
         400,
       );
       expect((kinds.body as ErrorBody).message).toMatch(/^kinds: /);
+    });
+
+    it('refuses a NUL character in a cursor, which its decoding would drop', async () => {
+      const checking = await openAccount(ledger, { name: 'Checking' });
+      for (const date of ['2026-10-01', '2026-10-02']) {
+        await created({ accountId: checking, date, amount: -1 });
+      }
+      const { nextCursor } = (await search({ limit: 1 }).expect(200))
+        .body as PageBody;
+      const cursor = `${nextCursor}\u0000`;
+
+      // Without the check, base64url skips the NUL and the page is answered.
+      const res = await search({ limit: 1, cursor }).expect(400);
+
+      expect((res.body as ErrorBody).message).toBe(
+        'cursor: must not contain a NUL character',
+      );
     });
 
     it('orders by id the rows of one day written at the same instant, without gaps or repeats', async () => {

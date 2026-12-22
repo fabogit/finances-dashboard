@@ -356,6 +356,27 @@ describe('Transfers (E2E)', () => {
       expect(from.notes).toBe('Savings');
       expect(to.notes).toBe('Savings');
     });
+
+    it('refuses a NUL character in the notes', async () => {
+      const checking = await openAccount(ledger, { name: 'Checking' });
+      const deposit = await openAccount(ledger, { name: 'Deposit' });
+
+      // PostgreSQL text holds no NUL character: refused as a field, not a 500.
+      const res = await transfer({
+        fromAccountId: checking,
+        toAccountId: deposit,
+        amount: 100,
+        date: '2026-10-20',
+        notes: 'Sav\u0000ings',
+      }).expect(400);
+
+      expect((res.body as ErrorBody).message).toBe(
+        'notes: must not contain a NUL character',
+      );
+      expect(
+        await ledger.db.transaction.count({ where: { kind: 'TRANSFER' } }),
+      ).toBe(0);
+    });
   });
 
   describe('from an existing transaction (POST /transfers/from-transaction)', () => {
