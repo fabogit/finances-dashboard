@@ -7,7 +7,10 @@ import {
   toDbDate,
 } from '../../common/calendar-date.js';
 import { sumToCents } from '../../common/money.schema.js';
-import { uniqueFieldsOf } from '../../common/prisma-errors.js';
+import {
+  isRecordMissing,
+  isUniqueConflict,
+} from '../../common/prisma-errors.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { MissingUserContextError } from '../../prisma/user-scope.js';
 import { RequestContext } from '../../request-context/request-context.js';
@@ -199,7 +202,9 @@ export class AccountsRepository {
         };
       });
     } catch (error) {
-      if (isNameKeyConflict(error)) throw new AccountNameTakenError();
+      if (isUniqueConflict(error, 'Account', 'userId, nameKey')) {
+        throw new AccountNameTakenError();
+      }
       throw error;
     }
   }
@@ -221,7 +226,9 @@ export class AccountsRepository {
     try {
       await this.prisma.account.update({ where: { id }, data });
     } catch (error) {
-      if (isNameKeyConflict(error)) throw new AccountNameTakenError();
+      if (isUniqueConflict(error, 'Account', 'userId, nameKey')) {
+        throw new AccountNameTakenError();
+      }
       // Deleted between the service's check and this write (#134).
       if (isRecordMissing(error)) throw new AccountMissingError();
       throw error;
@@ -309,10 +316,7 @@ export class AccountsRepository {
           where: { accountId: id, kind: 'STARTING_BALANCE' },
           select: { amount: true, date: true },
         }),
-        this.prisma.transaction.aggregate({
-          where: { accountId: id, date: { lte: toDbDate(date) } },
-          _sum: { amount: true },
-        }),
+        sumUpTo(this.prisma, id, date),
       ],
       ONE_SNAPSHOT,
     );
@@ -414,27 +418,6 @@ export class AccountsRepository {
   }
 }
 
-/**
- * Whether a write failed on the unique name key of `Account`,
- * `(userId, nameKey)` (P2002), read as the exception filter reads it.
- */
-function isNameKeyConflict(error: unknown): boolean {
-  return (
-    error instanceof Prisma.PrismaClientKnownRequestError &&
-    error.code === 'P2002' &&
-    error.meta?.modelName === 'Account' &&
-    uniqueFieldsOf(error) === 'userId, nameKey'
-  );
-}
-
-/** Whether a write found no row to change (P2025). */
-function isRecordMissing(error: unknown): boolean {
-  return (
-    error instanceof Prisma.PrismaClientKnownRequestError &&
-    error.code === 'P2025'
-  );
-}
-
 /** The operations on one locked account, inside the transaction that holds its lock. */
 function lockedAccount(
   tx: ScopedTransaction,
@@ -448,11 +431,8 @@ function lockedAccount(
     startingBalance: { amount: start.amount, date: start.date },
     state: account,
     balanceAt: async (date) => {
-      const result = await tx.transaction.aggregate({
-        where: { accountId: id, date: { lte: toDbDate(date) } },
-        _sum: { amount: true },
-      });
-      return sumToCents(result._sum.amount);
+      const sum = await sumUpTo(tx, id, date);
+      return sumToCents(sum._sum.amount);
     },
     earliestTransactionBefore: async (date) => {
       const earliest = await tx.transaction.findFirst({
@@ -534,6 +514,18 @@ function lockedAccount(
 
 /** The scoped client, or a transaction of it: what the reads shared by both run on. */
 type ScopedReader = Pick<ScopedTransaction, 'transaction' | 'savingsGoal'>;
+
+/**
+ * The sum of the transactions of an account dated up to a date, of every
+ * kind: its balance (balances.md § Balance at a date). Not awaited here, so
+ * that it can be one of the queries of a snapshot.
+ */
+function sumUpTo(client: ScopedReader, id: string, date: CalendarDate) {
+  return client.transaction.aggregate({
+    where: { accountId: id, date: { lte: toDbDate(date) } },
+    _sum: { amount: true },
+  });
+}
 
 /** The other sides, on other accounts, of the transfers of an account. */
 function counterpartsOf(id: string): Prisma.TransactionWhereInput {
