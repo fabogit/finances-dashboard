@@ -11,7 +11,7 @@ The seed generator fills an empty database with the data of one **profile**, so 
 | `demo` | A whole household over `--months`: nine accounts (checking, deposit, card, second card, cash, a holiday fund, an off-budget brokerage account and mortgage, a closed account), payees with a default category (eight of them for Restaurants, CAT-4), two import templates with their mappings, twelve rules (condition chains, references, `TRANSFER_TO`, an account condition, `ONE_OF`, the Esselunga rules of RUL-5 with a category of the user's own, "Big shopping"), monthly budgets (fixed, percent of income, income), two savings goals (one with a projection that succeeds), and the transfers between accounts. | Showing the product; the base of the import tests. |
 | `edge` | `demo` with the categories deformed, plus the cases the spec calls out: the data-model examples (a payment at 00:30, a repeated bank id, an account that nets to zero), a manual entry of −50.00 "Fuel" for IMP-6, two identical "BAR CENTRALE" rows for IMP-9, category deletion and rule examples, a future-dated row, import duplicates and a manual entry to match, a rule and an account condition on an account that can be deleted, transfers from an off-budget account, accounts that are closed or have a balance adjustment, rules with no action or a condition with no references, one goal of every kind, and a **second user** with their own data: a transfer, an import template with a mapping and a default account, rules with account and payee references, a late-evening payment (DM-1). The goal of "Holiday fund" is the archived "Holidays" of GOL-9, next to the active "Emergency fund" on "Deposit". | Edge cases, per-user isolation. |
 
-The rows of `demo` and `edge` that stand for a line of a bank statement (the ones with an imported payee) carry an import hash and no bank id, so the import treats them as already imported and offers only the manual entries as candidates (IMP-22, D-88); the rest are manual entries. Every element of `edge` cites in a comment the spec example that justifies it (`DM-1`, `RUL-12`, `IMP-21`, …), so an example can be traced to its data.
+A row with an import hash or a bank id counts as imported, and the import offers only the others, the manual entries, as candidates (IMP-22, D-88). The rows of `demo` and `edge` that stand for a line of a bank statement carry an import hash and no bank id, and an imported payee, except the two "BAR CENTRALE" rows of IMP-9, which have none. The rows of DM-4, one on each of two accounts and one of the second user, carry a bank id and no imported payee. Every element of `edge` cites in a comment the spec example that justifies it (`DM-1`, `RUL-12`, `IMP-21`, …), so an example can be traced to its data.
 
 ## Running
 
@@ -44,6 +44,14 @@ pnpm run docker:seed demo --months 6     # builds the core, runs the generator o
 
 `seed` is a service of the `seed` Compose profile, so `docker:up` never starts it. It waits for the database to be healthy, not for `fn-core`, which has no healthcheck yet; when one is added (#96) the service can wait for `fn-core` to be healthy too. It reads `FIXED_USER_ID` from `.env.compose`.
 
+To seed again, empty the database first. `pnpm run prisma:reset` reads `.env.local`, so it reaches the Compose database only if that file has the same port and credentials, as the unchanged examples do. With only `.env.compose`, remove the volume, from the repository root:
+
+```bash
+docker compose --env-file .env.compose down -v    # erases the local database
+```
+
+Then start the stack and seed it as above.
+
 ## Determinism
 
 The same profile, `--seed`, `--today`, `--months` and `FIXED_USER_ID` give **identical data, ids and timestamps included** (D-132). Two empty databases seeded twice compare equal row by row, and the end-to-end test does exactly that for every profile.
@@ -61,7 +69,7 @@ The second user of `edge` has an id derived from the first (`deriveId(userId, 'U
 
 ## Bootstrap categories
 
-The groups and categories every new user starts with, with their `systemKey` (D-28, CAT-8), are one list: `BOOTSTRAP_CATEGORY_GROUPS` in `backend-core/src/common/bootstrap-categories.ts`. It has no imports, so the application can use it when it creates a user, and the seed uses the same list (D-134). The groups are Income, Home, Food, Car, Health, Leisure, Shopping, Savings and Bank; [categories § Bootstrap categories](../flows/categories.md#bootstrap-categories) says what each is for.
+The groups and categories every new user starts with, with their `systemKey` (D-28, CAT-8), are one list: `BOOTSTRAP_CATEGORY_GROUPS` in `backend-core/src/common/bootstrap-categories.ts`. It has no imports, so the application can use it when it creates a user, and the seed uses the same list (D-134). The groups are Income, Home, Food, Car, Health, Leisure, Shopping, Savings and Bank.
 
 Every profile creates them, `empty` included. `edge` renames one (`GROCERIES` becomes "Supermarket") and deletes another (`ELECTRONICS`), as a user can (CAT-8): a system key identifies a category even after it is renamed.
 

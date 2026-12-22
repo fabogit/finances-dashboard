@@ -314,8 +314,10 @@ function addEdgeCases(b: UserBuilder, demo: Demo): void {
 /**
  * The second user of `edge`: the names, the keys and the bank id of the first
  * (DM-2, DM-4), a Restaurants category with transactions, budgets and a rule
- * that a deletion by the first user must leave alone (CAT-7), and a different
- * time zone, so that "today" differs for part of the day (DM-1).
+ * that a deletion by the first user must leave alone (CAT-7), one of every
+ * reference between rows, so that a test can check that none crosses users
+ * (DM-6), and a different time zone, so that "today" differs for part of the
+ * day (DM-1).
  */
 function populateSecondUser(
   b: UserBuilder,
@@ -341,6 +343,7 @@ function populateSecondUser(
     decimalSeparator: ',',
     signConvention: 'SIGNED',
   });
+  // DM-6: a mapping, with its template and its category
   b.mapping(template, 'Ristoranti', category('RESTAURANTS'));
   const checking = b.account({
     name: 'Checking',
@@ -381,14 +384,14 @@ function populateSecondUser(
     conditions: [{ field: 'PAYEE', operator: 'IS', payeeIds: [trattoria] }],
     actions: [{ type: 'SET_CATEGORY', categoryId: category('RESTAURANTS') }],
   });
-  // the two ends of a transfer, the relation that points to its own table
+  // DM-6: the two ends of a transfer, the relation that points to its own table
   b.transfer({
     from: checking,
     to: deposit,
     amount: 10_000,
     date: addDays(start, 10),
   });
-  // a rule that marks a transfer and one on an account, with payee and account references
+  // DM-6: a rule that marks a transfer and one on an account, with payee and account references
   b.rule({
     conditionsOp: 'ALL',
     conditions: [
@@ -419,5 +422,6 @@ function populateSecondUser(
     description: 'PAGAMENTO POS TRATTORIA DA MARIO 23:30',
   });
   b.budget(category('RESTAURANTS'), start, { amount: 30_000 });
+  // DM-2: the name of a goal of the first user
   b.goal({ name: 'Emergency fund', targetAmount: 500_000, accountId: deposit });
 }
