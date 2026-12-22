@@ -321,7 +321,7 @@ describe('Accounts isolation (E2E)', () => {
         await asUser(ledger, FIXED_USER_ID, () =>
           repository.history(othersAccount, '2026-03-01', '2026-03-31'),
         ),
-      ).toEqual([{ date: '2026-03-01', balance: 0 }]);
+      ).toEqual([]);
 
       // As the other user: their own account only.
       expect(
@@ -336,7 +336,7 @@ describe('Accounts isolation (E2E)', () => {
         await asUser(ledger, otherUser, () =>
           repository.history(myAccount, '2026-03-01', '2026-03-31'),
         ),
-      ).toEqual([{ date: '2026-03-01', balance: 0 }]);
+      ).toEqual([]);
     });
 
     it("the account lock neither finds nor waits for another user's account", async () => {

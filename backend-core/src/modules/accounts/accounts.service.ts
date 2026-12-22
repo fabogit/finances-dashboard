@@ -35,7 +35,11 @@ import {
   dateBeforeStartingBalance,
   startingBalanceAfterTransaction,
 } from './accounts.errors.js';
-import { AccountsRepository, AccountWithStart } from './accounts.repository.js';
+import {
+  AccountsRepository,
+  AccountWithBalance,
+  AccountWithStart,
+} from './accounts.repository.js';
 import {
   AccountClosure,
   AccountResponse,
@@ -76,12 +80,22 @@ export class AccountsService {
     private readonly clock: Clock,
   ) {}
 
-  /** Today in the user's time zone (D-30). */
+  /**
+   * Today in the user's time zone (D-30). A user who is not in the database
+   * has no account either: 404 ACCOUNT_NOT_FOUND.
+   */
   async today(): Promise<CalendarDate> {
-    return todayInTimeZone(
-      await this.accounts.userTimeZone(),
-      this.clock.now(),
-    );
+    const today = await this.todayOfUser();
+    if (today === null) throw accountNotFound();
+    return today;
+  }
+
+  /** Today, or null before the seed creates the user (D-48). */
+  private async todayOfUser(): Promise<CalendarDate | null> {
+    const timeZone = await this.accounts.userTimeZone();
+    return timeZone === null
+      ? null
+      : todayInTimeZone(timeZone, this.clock.now());
   }
 
   /** Opens an account with its starting balance (D-65). */
@@ -100,28 +114,26 @@ export class AccountsService {
     } catch (error) {
       throw translate(error);
     }
-    return this.respond(created);
+    return this.get(created.account.id);
   }
 
   /** Every account of the user with its current balance (D-66). */
   async list(): Promise<AccountResponse[]> {
-    const today = await this.today();
-    const [all, balances] = await Promise.all([
-      this.accounts.findAll(),
-      this.accounts.balancesAt(today),
-    ]);
-    return all.map(({ account, startingBalance }) =>
-      toAccountResponse(
-        account,
-        startingBalance,
-        balances.get(account.id) ?? 0,
-      ),
+    const today = await this.todayOfUser();
+    if (today === null) return [];
+    const all = await this.accounts.findAll(today);
+    return all.map(({ account, startingBalance, balance }) =>
+      toAccountResponse(account, startingBalance, balance),
     );
   }
 
   /** One account of the user with its current balance (D-66). */
   async get(id: string): Promise<AccountResponse> {
-    return this.respond(await this.find(id));
+    const { account, startingBalance, balance } = await this.findWithBalance(
+      id,
+      await this.today(),
+    );
+    return toAccountResponse(account, startingBalance, balance);
   }
 
   /**
@@ -364,17 +376,12 @@ export class AccountsService {
     id: string,
     dto: SetBalanceDto,
   ): Promise<BalancePreview> {
-    const { startingBalance } = await this.find(id);
     const date = dto.date ?? (await this.today());
+    const { startingBalance, balance } = await this.findWithBalance(id, date);
     if (date < startingBalance.date) {
       throw dateBeforeStartingBalance(date, startingBalance.date);
     }
-    return difference(
-      id,
-      date,
-      await this.accounts.balanceAt(id, date),
-      dto.balance,
-    );
+    return difference(id, date, balance, dto.balance);
   }
 
   /**
@@ -436,23 +443,17 @@ export class AccountsService {
         `to: must not be before from; without to, it is today, ${to}`,
       );
     }
-    return {
-      accountId: id,
-      from,
-      to,
-      points: await this.accounts.history(id, from, to),
-    };
+    const points = await this.accounts.history(id, from, to);
+    // The first point is always there: the account was deleted meanwhile.
+    if (points.length === 0) throw accountNotFound();
+    return { accountId: id, from, to, points };
   }
 
   /** The balance of an account at a date, today when none is given. */
   async balance(id: string, date?: CalendarDate): Promise<BalanceResponse> {
-    await this.find(id);
     const at = date ?? (await this.today());
-    return {
-      accountId: id,
-      date: at,
-      balance: await this.accounts.balanceAt(id, at),
-    };
+    const { balance } = await this.findWithBalance(id, at);
+    return { accountId: id, date: at, balance };
   }
 
   private async find(id: string): Promise<AccountWithStart> {
@@ -461,12 +462,13 @@ export class AccountsService {
     return found;
   }
 
-  private async respond(found: AccountWithStart): Promise<AccountResponse> {
-    const balance = await this.accounts.balanceAt(
-      found.account.id,
-      await this.today(),
-    );
-    return toAccountResponse(found.account, found.startingBalance, balance);
+  private async findWithBalance(
+    id: string,
+    date: CalendarDate,
+  ): Promise<AccountWithBalance> {
+    const found = await this.accounts.findWithBalance(id, date);
+    if (!found) throw accountNotFound();
+    return found;
   }
 }
 

@@ -1,11 +1,13 @@
 import { Logger } from '@nestjs/common';
 import request from 'supertest';
+import { resetDatabase } from './support/database.js';
 import {
   createLedgerApp,
   LedgerApp,
   resetWithFixedUser,
   writeTransaction,
 } from './support/ledger.js';
+import { MISSING_ID } from './support/transactions.js';
 
 const ACCOUNTS = '/api/v1/accounts';
 
@@ -339,6 +341,19 @@ describe('Accounts (E2E)', () => {
 
       const res = await request(ledger.server).get(ACCOUNTS).expect(200);
       expect((res.body as AccountBody[])[0].closedAt).toBe('2026-11-01');
+    });
+
+    it('before the seed creates the fixed user, the list is empty and an account does not exist', async () => {
+      await resetDatabase(ledger.db);
+
+      const list = await request(ledger.server).get(ACCOUNTS).expect(200);
+      expect(list.body).toEqual([]);
+      for (const route of ['', '/balance']) {
+        const one = await request(ledger.server)
+          .get(`${ACCOUNTS}/${MISSING_ID}${route}`)
+          .expect(404);
+        expect(one.body).toMatchObject({ error: 'ACCOUNT_NOT_FOUND' });
+      }
     });
 
     it('answers an empty list to a user with no account', async () => {

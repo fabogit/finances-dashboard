@@ -14,7 +14,11 @@ import {
   writeTransaction,
 } from './support/ledger.js';
 import { AccountsRepository } from '../src/modules/accounts/accounts.repository.js';
-import { holdRowLock, lockWaiters } from './support/locks.js';
+import {
+  holdRowLock,
+  LOCK_WAIT_TIMEOUT_MS,
+  lockWaiters,
+} from './support/locks.js';
 
 const ACCOUNTS = '/api/v1/accounts';
 
@@ -148,6 +152,77 @@ describe('Accounts under concurrent writes (E2E)', () => {
       date: toDbDate('2026-10-31'),
     });
     expect(await balanceAt(checking, '2026-10-31')).toBe(123000);
+  });
+
+  // The reads of an account and of its balance are one snapshot: an account
+  // deleted between them is answered as it was, never with a balance of 0.
+  it.each<[string, (id: string) => request.Test, (body: never) => unknown]>([
+    [
+      'GET /accounts',
+      () => request(ledger.server).get(ACCOUNTS),
+      (body: { balance: number }[]) => body.map((account) => account.balance),
+    ],
+    [
+      'GET /accounts/:id',
+      (id) => request(ledger.server).get(`${ACCOUNTS}/${id}`),
+      (body: { balance: number }) => [body.balance],
+    ],
+    [
+      'GET /accounts/:id/balance',
+      (id) => request(ledger.server).get(`${ACCOUNTS}/${id}/balance`),
+      (body: { balance: number }) => [body.balance],
+    ],
+    [
+      'POST /accounts/:id/balance-adjustments/preview',
+      (id) =>
+        request(ledger.server)
+          .post(`${ACCOUNTS}/${id}/balance-adjustments/preview`)
+          .send({ balance: 0 }),
+      (body: { derivedBalance: number }) => [body.derivedBalance],
+    ],
+  ])(
+    '%s: an account deleted while it is read keeps its balance',
+    async (_, call, balances) => {
+      const id = await openAccount(100000, '2026-10-01');
+
+      let pending: Promise<request.Response> | undefined;
+      await ledger.db.$transaction(
+        async (tx) => {
+          await tx.$executeRaw`LOCK TABLE "Transaction" IN ACCESS EXCLUSIVE MODE`;
+          pending = send(call(id));
+          expect(await lockWaiters(ledger.db, 1)).toBe(1);
+          await tx.transaction.deleteMany({ where: { accountId: id } });
+          await tx.account.delete({ where: { id } });
+        },
+        { timeout: LOCK_WAIT_TIMEOUT_MS * 2 },
+      );
+
+      const res = await pending!;
+      expect(res.status).toBe(200);
+      expect(balances(res.body as never)).toEqual([100000]);
+    },
+  );
+
+  it('an account deleted between two reads of a request answers 404 ACCOUNT_NOT_FOUND', async () => {
+    const id = await openAccount(100000, '2026-10-01');
+
+    let pending: Promise<request.Response> | undefined;
+    await ledger.db.$transaction(
+      async (tx) => {
+        await tx.$executeRaw`LOCK TABLE "Transaction" IN ACCESS EXCLUSIVE MODE`;
+        pending = send(
+          request(ledger.server).get(`${ACCOUNTS}/${id}/balance-history`),
+        );
+        expect(await lockWaiters(ledger.db, 1)).toBe(1);
+        await tx.transaction.deleteMany({ where: { accountId: id } });
+        await tx.account.delete({ where: { id } });
+      },
+      { timeout: LOCK_WAIT_TIMEOUT_MS * 2 },
+    );
+
+    const res = await pending!;
+    expect(res.status).toBe(404);
+    expect(res.body).toMatchObject({ error: 'ACCOUNT_NOT_FOUND' });
   });
 
   it('D-65: moving the starting balance waits for the account lock', async () => {
