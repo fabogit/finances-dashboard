@@ -14,7 +14,7 @@ export const NUL_CHARACTER_ERROR = 'must not contain a NUL character';
  * `trim` does not remove a NUL, so the check sees it wherever it is. It adds
  * nothing to the JSON Schema, so Swagger shows the field as before.
  */
-export const noNulCharacter = z.refine(
+export const noNulCharacter = z.refine<string>(
   (value: string) => !value.includes('\u0000'),
   { error: NUL_CHARACTER_ERROR },
 );
