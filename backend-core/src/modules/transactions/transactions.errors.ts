@@ -101,10 +101,15 @@ export function kindNotConvertible(kind: string): ConflictException {
   );
 }
 
-/** A side of a transfer cannot be 0: there would be nothing to move (K-Q10). */
-export function transferAmountZero(): UnprocessableEntityException {
+/**
+ * A side of a transfer cannot be 0: there would be nothing to move (K-Q10).
+ * `field` is the one the body has: the amount, or the transaction it is of.
+ */
+export function transferAmountZero(
+  field = 'amount',
+): UnprocessableEntityException {
   return new UnprocessableEntityException(
-    'amount: a transfer moves an amount other than 0',
+    `${field}: a transfer moves an amount other than 0`,
     'TRANSFER_AMOUNT_ZERO',
   );
 }
@@ -112,10 +117,13 @@ export function transferAmountZero(): UnprocessableEntityException {
 /**
  * The opposite of the amount, which the other side of the transfer would
  * get, does not fit in an amount (D-59): only −21,474,836.48.
+ * `field` as in `transferAmountZero`.
  */
-export function transferAmountOutOfRange(): UnprocessableEntityException {
+export function transferAmountOutOfRange(
+  field = 'amount',
+): UnprocessableEntityException {
   return new UnprocessableEntityException(
-    'amount: the other side of the transfer would get the opposite, which does not fit in an amount (D-59)',
+    `${field}: the other side of the transfer would get the opposite, which does not fit in an amount (D-59)`,
     'TRANSFER_AMOUNT_OUT_OF_RANGE',
   );
 }

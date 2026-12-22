@@ -527,6 +527,7 @@ describe('Transfers (E2E)', () => {
         'COUNTERPART_BEFORE_STARTING_BALANCE',
       );
       expect((res.body as ErrorBody).message).toContain('Deposit');
+      expect((res.body as ErrorBody).message).toMatch(/^accountId: /);
       const read = await request(ledger.server)
         .get(`${TRANSACTIONS}/${row.id}`)
         .expect(200);
@@ -585,6 +586,40 @@ describe('Transfers (E2E)', () => {
         accountId: deposit,
       }).expect(422);
       expect((nothing.body as ErrorBody).error).toBe('TRANSFER_AMOUNT_ZERO');
+      expect((nothing.body as ErrorBody).message).toMatch(/^transactionId: /);
+    });
+
+    it('refuses the one amount whose opposite does not fit, here and on a side (D-59, D-145)', async () => {
+      const checking = await openAccount(ledger, { name: 'Checking' });
+      const deposit = await openAccount(ledger, { name: 'Deposit' });
+      const row = await regular({
+        accountId: checking,
+        date: '2026-10-05',
+        amount: -2_147_483_648,
+      });
+      const { from } = await transferred({
+        fromAccountId: checking,
+        toAccountId: deposit,
+        amount: 100,
+        date: '2026-10-10',
+      });
+
+      const turned = await fromTransaction({
+        transactionId: row.id,
+        accountId: deposit,
+      }).expect(422);
+      expect(turned.body).toMatchObject({
+        error: 'TRANSFER_AMOUNT_OUT_OF_RANGE',
+        message: expect.stringMatching(/^transactionId: /) as string,
+      });
+      const edited = await request(ledger.server)
+        .patch(`${TRANSACTIONS}/${from.id}`)
+        .send({ amount: -2_147_483_648 })
+        .expect(422);
+      expect(edited.body).toMatchObject({
+        error: 'TRANSFER_AMOUNT_OUT_OF_RANGE',
+        message: expect.stringMatching(/^amount: /) as string,
+      });
     });
 
     it("answers 422 naming the field to a transaction or an account that is not the user's (D-143)", async () => {
