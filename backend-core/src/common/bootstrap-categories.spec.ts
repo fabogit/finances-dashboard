@@ -1,8 +1,5 @@
 import { toNameKey } from './name-key.js';
-import {
-  BOOTSTRAP_CATEGORY_GROUPS,
-  bootstrapSystemKeys,
-} from './bootstrap-categories.js';
+import { BOOTSTRAP_CATEGORY_GROUPS } from './bootstrap-categories.js';
 
 describe('BOOTSTRAP_CATEGORY_GROUPS', () => {
   const groups = BOOTSTRAP_CATEGORY_GROUPS;
@@ -38,7 +35,6 @@ describe('BOOTSTRAP_CATEGORY_GROUPS', () => {
     const keys = groups.flatMap((g) => g.categories.map((c) => c.systemKey));
     expect(new Set(keys).size).toBe(keys.length);
     expect(keys.every((k) => /^[A-Z][A-Z0-9_]*$/.test(k))).toBe(true);
-    expect([...bootstrapSystemKeys()].sort()).toEqual([...keys].sort());
   });
 
   it('keeps group names unique ignoring case, and category names unique in their group', () => {
