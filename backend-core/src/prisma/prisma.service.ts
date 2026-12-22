@@ -8,8 +8,10 @@ import type { ScopedPrismaClient } from './prisma.extension.js';
  * client that `PrismaModule` builds. Nothing instantiates the class below: a
  * method or a lifecycle hook added to it would do nothing.
  *
- * The compiler does not check `as unknown as`: it takes on trust that the
- * token gives a `ScopedPrismaClient`. `PrismaModule` is what makes it true.
+ * The compiler does not check `as unknown as`. What makes the type of the token
+ * true is the factory of `PrismaModule`, whose return type is `PrismaService`.
+ * Inject it with `@Inject(PrismaService)`, as Nest asks for a token that is not
+ * a class of its own.
  *
  * Keep the two declarations alone in this file: in the file of a class that
  * injects the token, the test transform (oxc) emits the wrong constructor
