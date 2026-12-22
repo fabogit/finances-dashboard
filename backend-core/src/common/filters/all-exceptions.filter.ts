@@ -130,8 +130,8 @@ export class AllExceptionsFilter implements ExceptionFilter {
         message = 'Record not found';
         errorCode = 'DB_NOT_FOUND';
       } else {
-        detail = `Database Error: ${exception.message}`;
-        errorCode = `DB_${code}`;
+        // The code is a detail of the internals too: only in the log (D-137)
+        detail = `Database Error ${code}: ${exception.message}`;
       }
     }
 

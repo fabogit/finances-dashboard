@@ -289,6 +289,15 @@ describe('AllExceptionsFilter', () => {
     });
   });
 
+  it('should answer 404 DB_NOT_FOUND to a record that is not there (P2025)', () => {
+    filter.catch(prismaError('P2025', 'No record was found', {}), host);
+
+    expect(replied()).toMatchObject({
+      status: 404,
+      body: { error: 'DB_NOT_FOUND', message: 'Record not found' },
+    });
+  });
+
   // A 500 is a bug: its message can name tables, constraints, SQL or the
   // internals of a module, so it goes to the log and the body stays generic.
   describe('an unexpected error', () => {
@@ -300,17 +309,17 @@ describe('AllExceptionsFilter', () => {
         prismaError('P2010', `Raw query failed: ${SECRET}`, {
           originalCode: '23514',
         }),
-        'DB_P2010',
+        `P2010: Raw query failed: ${SECRET}`,
       ],
-      ['an Error', new Error(SECRET), 'INTERNAL_ERROR'],
+      ['an Error', new Error(SECRET), SECRET],
       [
         'an error of the user scope',
         Object.assign(new Error(SECRET), { name: 'MissingUserContextError' }),
-        'INTERNAL_ERROR',
+        `MissingUserContextError: ${SECRET}`,
       ],
     ])(
       'should answer %s with a generic message and log the original',
-      (_, exception, error) => {
+      (_, exception, logged) => {
         const logError = vi
           .spyOn(Logger.prototype, 'error')
           .mockImplementation(() => undefined);
@@ -321,11 +330,11 @@ describe('AllExceptionsFilter', () => {
         expect(status).toBe(500);
         expect(body).toMatchObject({
           message: 'Internal server error',
-          error,
+          error: 'INTERNAL_ERROR',
         });
         expect(JSON.stringify(body)).not.toContain('Transaction');
         expect(logError).toHaveBeenCalledWith(
-          expect.stringContaining(SECRET),
+          expect.stringContaining(logged),
           expect.any(String),
         );
       },
