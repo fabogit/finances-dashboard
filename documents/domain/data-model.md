@@ -29,7 +29,7 @@ erDiagram
     Payee |o--o{ Transaction : "paid or paid by"
     Category |o--o{ Payee : "default of"
     Category ||--o{ MonthlyBudget : "planned in"
-    Account |o--o{ SavingsGoal : "progress of"
+    Account ||--o{ SavingsGoal : "progress of"
     ImportTemplate |o--o{ Account : "default of"
     Rule ||--o{ RuleCondition : tests
     RuleCondition ||--o{ RuleConditionReference : "payee or account"
