@@ -18,7 +18,7 @@ import {
   LedgerApp,
   resetWithFixedUser,
 } from './support/ledger.js';
-import { holdRowLock } from './support/locks.js';
+import { holdRowLock, NO_WAIT_MS } from './support/locks.js';
 import {
   createCategory,
   ErrorBody,
@@ -29,9 +29,6 @@ import {
   TRANSFERS,
   writePayee,
 } from './support/transactions.js';
-
-/** How long the account lock may take to count as not waiting for another user's row. */
-const NO_WAIT_MS = 1000;
 
 // Requests run as the fixed user (D-48). Another user's transaction answers
 // 404 on every route with an :id, never 403; another user's account,

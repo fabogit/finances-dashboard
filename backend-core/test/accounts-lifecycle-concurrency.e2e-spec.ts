@@ -10,7 +10,7 @@ import {
   LedgerApp,
   resetWithFixedUser,
 } from './support/ledger.js';
-import { holdRowLock, lockWaiters } from './support/locks.js';
+import { holdRowLock, lockWaiters, send, settled } from './support/locks.js';
 import {
   ACCOUNTS,
   balanceAt,
@@ -20,18 +20,6 @@ import {
   TransferBody,
   TRANSFERS,
 } from './support/transactions.js';
-
-/** Sends a request now and answers its response when it comes. */
-const send = (test: request.Test): Promise<request.Response> =>
-  new Promise((resolve, reject) => {
-    test.then(resolve, reject);
-  });
-
-/** The response of a request sent inside a held lock. */
-const settled = (
-  pending: Promise<request.Response> | undefined,
-): Promise<request.Response> =>
-  pending ?? Promise.reject(new Error('The request was not sent'));
 
 /** What closing an account answers, the field these tests read. */
 interface ClosureBody {

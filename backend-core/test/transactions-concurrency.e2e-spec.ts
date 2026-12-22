@@ -15,6 +15,8 @@ import {
   holdRowLock,
   LOCK_WAIT_TIMEOUT_MS,
   lockWaiters,
+  send,
+  settled,
 } from './support/locks.js';
 import {
   ACCOUNTS,
@@ -27,18 +29,6 @@ import {
   TransferBody,
   TRANSFERS,
 } from './support/transactions.js';
-
-/** Sends a request now and answers its response when it comes. */
-const send = (test: request.Test): Promise<request.Response> =>
-  new Promise((resolve, reject) => {
-    test.then(resolve, reject);
-  });
-
-/** The response of a request sent inside a held lock. */
-const settled = (
-  pending: Promise<request.Response> | undefined,
-): Promise<request.Response> =>
-  pending ?? Promise.reject(new Error('The request was not sent'));
 
 // Every write of a transaction takes the lock of its accounts and reads again
 // under it what it decides on (D-139, K-Q3). Each test holds a lock, sees the

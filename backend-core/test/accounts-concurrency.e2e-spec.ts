@@ -18,15 +18,10 @@ import {
   holdRowLock,
   LOCK_WAIT_TIMEOUT_MS,
   lockWaiters,
+  send,
 } from './support/locks.js';
 
 const ACCOUNTS = '/api/v1/accounts';
-
-/** Sends a request now and answers its response when it comes. */
-const send = (test: request.Test): Promise<request.Response> =>
-  new Promise((resolve, reject) => {
-    test.then(resolve, reject);
-  });
 
 // No balance is stored, so concurrent changes cannot race on one (BAL-7,
 // ADR-0003); a write that reads the balance before writing takes the account

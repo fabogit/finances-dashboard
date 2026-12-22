@@ -1,4 +1,5 @@
 import { Prisma, PrismaClient } from '@prisma/client';
+import request from 'supertest';
 
 /**
  * How long a test waits for requests to queue on a lock before it gives up,
@@ -6,6 +7,24 @@ import { Prisma, PrismaClient } from '@prisma/client';
  * runner, short enough that a request that never queues fails the test fast.
  */
 export const LOCK_WAIT_TIMEOUT_MS = 3000;
+
+/**
+ * How long a request or a query may take to count as not waiting for a lock:
+ * well under the application's lock timeout, so a wait never passes for none.
+ */
+export const NO_WAIT_MS = 1000;
+
+/** Sends a request now and answers its response when it comes. */
+export const send = (test: request.Test): Promise<request.Response> =>
+  new Promise((resolve, reject) => {
+    test.then(resolve, reject);
+  });
+
+/** The response of a request sent inside a held lock. */
+export const settled = (
+  pending: Promise<request.Response> | undefined,
+): Promise<request.Response> =>
+  pending ?? Promise.reject(new Error('The request was not sent'));
 
 /**
  * Runs `work` inside a database transaction of the test that holds the row

@@ -27,14 +27,11 @@ import {
   LedgerApp,
   resetWithFixedUser,
 } from './support/ledger.js';
-import { holdRowLock } from './support/locks.js';
+import { holdRowLock, NO_WAIT_MS } from './support/locks.js';
 
 const GROUPS = '/api/v1/category-groups';
 const CATEGORIES = '/api/v1/categories';
 const MISSING_ID = '00000000-0000-4000-8000-000000000000';
-
-/** How long a raw lock may take to count as not waiting for another user's row. */
-const NO_WAIT_MS = 1000;
 
 // Requests run as the fixed user (D-48). Another user's group or category
 // answers 404 on every route with an :id, never 403, and as a reference in a
