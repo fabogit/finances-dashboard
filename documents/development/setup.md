@@ -27,6 +27,11 @@ cp backend-core/.env.test_example backend-core/.env.test
 
 The core validates its environment at startup. A variable left empty (`PORT=`) counts as unset and takes its default; `DATABASE_URL` and `FIXED_USER_ID` have none, so leaving either empty or out stops the core. A wrong value (`PORT=0`) stops it too, with one line per variable (`PORT: Too small: expected number to be >=1`). The schema, with every default and range, is `backend-core/src/common/env.schema.ts` ([D-124](../decisions.md)).
 
+**Who can reach the core.** Until authentication exists, two settings keep the API on this machine:
+
+- `HOST`, the address the core listens on, is `127.0.0.1` in `.env.local_example`. The default of the schema stays `0.0.0.0`, which the container needs; Compose publishes the port on `127.0.0.1` ([below](#run-with-docker)).
+- `CORS_ORIGIN` is the one other origin whose pages may read the API in a browser. Without it there is none (D-148). To call a local core from `ng serve`, set `CORS_ORIGIN=http://localhost:4200`; `*` lets any page open in the browser read the data.
+
 ### The fixed user
 
 Until authentication exists (#62, #63), every request runs as one user, whose id is `FIXED_USER_ID` (D-48, D-135): the request context holds it, and the Prisma extension scopes every query to it ([architecture § Multi-tenancy](../architecture/overview.md#multi-tenancy)).

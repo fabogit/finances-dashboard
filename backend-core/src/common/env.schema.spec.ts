@@ -23,11 +23,18 @@ describe('envSchema', () => {
       NODE_ENV: 'development',
       HOST: '0.0.0.0',
       PORT: 3000,
-      CORS_ORIGIN: '*',
       SCIENCE_SERVICE_URL: 'http://backend-science:8000',
       SCIENCE_TIMEOUT_MS: DEFAULT_SCIENCE_TIMEOUT_MS,
       SCIENCE_RETRY_COUNT: DEFAULT_SCIENCE_RETRY_COUNT,
     });
+  });
+
+  // No default: an API without a login answers no other origin until one is named.
+  it('should allow no other origin unless CORS_ORIGIN names one', () => {
+    expect(parse(base).CORS_ORIGIN).toBeUndefined();
+    expect(
+      parse({ ...base, CORS_ORIGIN: 'http://localhost:4200' }).CORS_ORIGIN,
+    ).toBe('http://localhost:4200');
   });
 
   it('should convert numbers read as strings to numbers', () => {
@@ -104,7 +111,7 @@ describe('envSchema', () => {
       ['NODE_ENV', 'development'],
       ['HOST', '0.0.0.0'],
       ['PORT', 3000],
-      ['CORS_ORIGIN', '*'],
+      ['CORS_ORIGIN', undefined],
       ['SCIENCE_SERVICE_URL', 'http://backend-science:8000'],
       ['SCIENCE_TIMEOUT_MS', DEFAULT_SCIENCE_TIMEOUT_MS],
       ['SCIENCE_RETRY_COUNT', DEFAULT_SCIENCE_RETRY_COUNT],
