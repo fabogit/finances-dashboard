@@ -48,7 +48,7 @@ await this.cls.runWith({ userId }, () => this.prisma.category.count());
 
    The seed (#90, D-131) stays outside the extension: a script with its own Prisma Client that writes `userId` explicitly on every row, kept to that user by the composite foreign keys.
 
-6. **`User` (D-136).** `User` has no `userId`. Through the extension, reads and updates reach only the row of the user in the context (an `AND` passed by the caller is kept, not replaced), an update may not write a relation or the `id`, and `create`, `createMany`, `upsert`, `delete` and `deleteMany` are refused: the seed creates users, and deleting an account, which cascades to all of its rows, comes with authentication.
+6. **`User` (D-136).** `User` has no `userId`. Through the extension, reads and updates reach only the row of the user in the context (an `AND` passed by the caller is kept, not replaced), a `cursor` is refused, an update may not write a relation or the `id`, and `create`, `createMany`, `upsert`, `delete` and `deleteMany` are refused: the seed creates users, and deleting an account, which cascades to all of its rows, comes with authentication.
 7. **Raw SQL is the exception.** The model scope does not reach `$queryRaw` or `$executeRaw`: the extension only refuses them when the context has no user (rule 4), and passes them unchanged otherwise. Every raw query reads the user from the context and filters explicitly ([database-delegation-flow.md](database-delegation-flow.md)). Write it as a template, which binds its values: `$queryRawUnsafe` and `$executeRawUnsafe` take a string that a value can end up concatenated into, and `PrismaService` refuses them (`UnscopedOperationError`, D-130).
 
 ```typescript
