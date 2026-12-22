@@ -303,7 +303,7 @@ describe('Accounts under concurrent writes (E2E)', () => {
     const repository = ledger.app.get(AccountsRepository);
     const fineco = await openAccount(100000, '2026-03-01');
     const savings = await openAccount(50000, '2026-03-01', 'Savings');
-    // A write that changes both accounts, as a transfer of #74 will: each
+    // A write that changes both accounts, as a transfer does: each
     // adds an adjustment to the two accounts it names, in its own order.
     const write = (ids: string[]) =>
       asUser(ledger, FIXED_USER_ID, () =>

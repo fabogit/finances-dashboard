@@ -6,12 +6,11 @@ import { asUser, FIXED_USER_ID, LedgerApp } from './ledger.js';
 import { LOCK_WAIT_TIMEOUT_MS } from './locks.js';
 
 /*
- * The data the examples of the categories flow need and that only later
- * issues create through the API: transactions with a category (#74), payees
- * with a default category and rules (rules and payees), template mappings
- * (#93), monthly budgets (budget). Each is written through the scoped client
- * as the given user (the fixed user by default), as the acceptance criteria
- * of #92 ask; the routes of those issues will replace them.
+ * The data of other areas that the examples of the categories flow need:
+ * transactions with a category, payees with a default category, rules,
+ * template mappings and monthly budgets. Each is written through the scoped
+ * client as the given user (the fixed user by default), so that these tests
+ * need no other module.
  */
 
 /** Opens an on-budget checking account through the API (#91); answers its id. */

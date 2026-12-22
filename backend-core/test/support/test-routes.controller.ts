@@ -31,10 +31,10 @@ const zodResponseSchema = z.object({
 });
 
 /**
- * Routes that exist only in the test application. The core has no domain
- * route while the v1 modules are retired (#148), so the tests of the
+ * Routes that exist only in the test application. The tests of the
  * cross-cutting behaviour (body parsing, headers, CORS, static fallback,
- * Swagger paths, request context) run against these.
+ * Swagger paths, request context) run against these, so that they do not
+ * depend on a domain module.
  */
 @Controller('test')
 export class TestRoutesController {
