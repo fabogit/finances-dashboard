@@ -116,6 +116,27 @@ describe('Swagger (E2E)', () => {
         '200',
         ['400', '404', '409', '422', '503'],
       ],
+      // Closing, reopening and deleting (#134).
+      [
+        '/api/v1/accounts/{id}/close',
+        'post',
+        '200',
+        ['400', '404', '409', '422', '503'],
+      ],
+      ['/api/v1/accounts/{id}/reopen', 'post', '200', ['400', '404', '503']],
+      ['/api/v1/accounts/{id}', 'delete', '204', ['400', '404', '409', '503']],
+      [
+        '/api/v1/accounts/{id}/forced-deletion/preview',
+        'post',
+        '200',
+        ['400', '404', '409'],
+      ],
+      [
+        '/api/v1/accounts/{id}/forced-deletion',
+        'post',
+        '200',
+        ['400', '404', '409', '503'],
+      ],
     ];
     for (const [path, method, success, errors] of expected) {
       const operation = paths[path]?.[method];
@@ -124,7 +145,42 @@ describe('Swagger (E2E)', () => {
       expect(Object.keys(operation.responses).sort()).toEqual(
         [success, ...errors].sort(),
       );
-      expect(operation.responses[success].content).toBeDefined();
+      if (success === '204') {
+        expect(operation.responses[success].content).toBeUndefined();
+      } else {
+        expect(operation.responses[success].content).toBeDefined();
+      }
+    }
+    // The codes of a closure, by status (#134).
+    const close = paths['/api/v1/accounts/{id}/close'].post.responses;
+    expect(close['409'].description).toMatch(
+      /ACCOUNT_CLOSED[\s\S]*ACCOUNT_HAS_FUTURE_TRANSACTIONS[\s\S]*CLOSING_BALANCE_OUT_OF_RANGE/,
+    );
+    expect(close['422'].description).toMatch(
+      /TRANSFER_ACCOUNT_REQUIRED[\s\S]*CATEGORY_REQUIRED[\s\S]*TRANSFER_SAME_ACCOUNT[\s\S]*UNKNOWN_ACCOUNT[\s\S]*UNKNOWN_CATEGORY[\s\S]*COUNTERPART_BEFORE_STARTING_BALANCE[\s\S]*CATEGORY_NOT_ALLOWED/,
+    );
+    expect(
+      paths['/api/v1/accounts/{id}'].delete.responses['409'].description,
+    ).toMatch(
+      /ACCOUNT_HAS_GOAL[\s\S]*ACCOUNT_HAS_TRANSACTIONS|ACCOUNT_HAS_TRANSACTIONS[\s\S]*ACCOUNT_HAS_GOAL/,
+    );
+    for (const path of [
+      '/api/v1/accounts/{id}/forced-deletion/preview',
+      '/api/v1/accounts/{id}/forced-deletion',
+    ]) {
+      expect(paths[path].post.responses['409'].description).toContain(
+        'ACCOUNT_HAS_GOAL',
+      );
+    }
+    for (const [path, method] of [
+      ['/api/v1/accounts/{id}/close', 'post'],
+      ['/api/v1/accounts/{id}/reopen', 'post'],
+      ['/api/v1/accounts/{id}', 'delete'],
+      ['/api/v1/accounts/{id}/forced-deletion', 'post'],
+    ]) {
+      const lifecycleBusy = paths[path][method].responses['503'];
+      expect(lifecycleBusy.description).toContain('ACCOUNT_BUSY');
+      expect(lifecycleBusy.headers).toHaveProperty('Retry-After');
     }
     expect(
       paths['/api/v1/accounts/{id}/starting-balance'].patch.responses['422']
@@ -161,6 +217,9 @@ describe('Swagger (E2E)', () => {
         'SetBalance',
         'BalancePreview',
         'BalanceAdjustmentResult',
+        'CloseAccount',
+        'AccountClosure',
+        'ForcedDeletion',
       ]),
     );
   });
@@ -284,7 +343,7 @@ describe('Swagger (E2E)', () => {
         'post',
         transactions,
         '201',
-        ['400', '422', '503'],
+        ['400', '409', '422', '503'],
       ],
       ['/api/v1/transactions/search', 'post', transactions, '200', ['400']],
       ['/api/v1/transactions/{id}', 'get', transactions, '200', ['400', '404']],
@@ -302,20 +361,26 @@ describe('Swagger (E2E)', () => {
         '204',
         ['400', '404', '409', '503'],
       ],
-      ['/api/v1/transfers', 'post', transfers, '201', ['400', '422', '503']],
+      [
+        '/api/v1/transfers',
+        'post',
+        transfers,
+        '201',
+        ['400', '409', '422', '503'],
+      ],
       [
         '/api/v1/transfers/from-transaction',
         'post',
         transfers,
         '201',
-        ['400', '422', '503'],
+        ['400', '409', '422', '503'],
       ],
       [
         '/api/v1/transfers/links',
         'post',
         transfers,
         '200',
-        ['400', '422', '503'],
+        ['400', '409', '422', '503'],
       ],
     ];
     for (const [path, method, tag, success, errors] of expected) {
@@ -331,6 +396,10 @@ describe('Swagger (E2E)', () => {
       // Every write waits for the account lock: 503 with Retry-After (D-139,
       // D-140, D-141).
       if (errors.includes('503')) {
+        // A write refused on a closed account, from either side (D-115, #134).
+        expect(operation.responses['409'].description).toContain(
+          'ACCOUNT_CLOSED',
+        );
         const busy = operation.responses['503'];
         expect(busy.description).toContain('ACCOUNT_BUSY');
         expect(busy.headers).toHaveProperty('Retry-After');

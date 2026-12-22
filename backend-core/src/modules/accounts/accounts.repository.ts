@@ -21,6 +21,11 @@ import {
   AccountMissingError,
   AccountNameTakenError,
 } from './accounts.errors.js';
+import {
+  pairWriterOn,
+  type PairWriter,
+} from '../transactions/transfer-pair.js';
+import type { ForcedDeletion } from './dto/account-response.dto.js';
 
 /** An account with its starting balance. */
 export interface AccountWithStart {
@@ -38,6 +43,8 @@ export interface LockedAccount {
   id: string;
   closedAt: CalendarDate | null;
   startingBalance: StartingBalance;
+  /** The state AccountLock read, for the rules of a transfer (transfer-pair.ts). */
+  state: AccountState;
   /** The balance at a date, as `AccountsRepository.balanceAt`. */
   balanceAt(date: CalendarDate): Promise<number>;
   /** The earliest date of a transaction other than the starting balance before `date`. */
@@ -48,6 +55,39 @@ export interface LockedAccount {
   }): Promise<void>;
   /** Writes an `ADJUSTMENT`, with no category and no payee (D-69). */
   addAdjustment(amount: number, date: CalendarDate): Promise<Adjustment>;
+  /** Whether the account has a transaction other than its starting balance. */
+  hasTransactions(): Promise<boolean>;
+  /** Whether the account has a transaction dated after `date`, of any kind. */
+  hasTransactionsAfter(date: CalendarDate): Promise<boolean>;
+  /**
+   * The writes of a transfer on the transaction that holds the lock, for the
+   * closing transfer (writeTransferPair, D-70); its accounts must be locked.
+   */
+  pairWriter: PairWriter;
+  /** Sets `closedAt` (D-63). */
+  close(date: CalendarDate): Promise<void>;
+  /** Sets `closedAt` back to null (D-81). */
+  reopen(): Promise<void>;
+  /**
+   * The names of the savings goals on the account, archived ones included,
+   * by name (D-106): read under the lock, so a goal written meanwhile waits
+   * on the foreign key and then finds the account gone.
+   */
+  goalNames(): Promise<string[]>;
+  /**
+   * Deletes the account with its transactions; the rules that reference it
+   * lose those references by the cascade of their foreign keys (D-91).
+   */
+  remove(): Promise<void>;
+  /** What a forced deletion of the account deletes and converts, read under the lock. */
+  forcedDeletion(): Promise<ForcedDeletion>;
+  /**
+   * Deletes the account by force (D-80): the other sides of its transfers
+   * become `REGULAR`, with no transfer and their category unchanged, as in
+   * Actual Budget; then the account goes with its transactions, as `remove`.
+   * The accounts of those other sides must be locked too.
+   */
+  removeForced(): Promise<void>;
 }
 
 /** An `ADJUSTMENT` transaction as written. */
@@ -79,15 +119,12 @@ export interface NewAccount {
  */
 @Injectable()
 export class AccountsRepository {
-  /** The account lock, the same that AccountsModule exports (stateless). */
-  private readonly lock: AccountLock;
-
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
     private readonly cls: ClsService<RequestContext>,
-  ) {
-    this.lock = new AccountLock(prisma, cls);
-  }
+    /** The account lock, the provider AccountsModule exports (D-144). */
+    private readonly lock: AccountLock,
+  ) {}
 
   /** The user of the request context (D-128). */
   private userId(operation: string): string {
@@ -218,6 +255,25 @@ export class AccountsRepository {
     );
   }
 
+  /**
+   * The accounts of the other sides of the account's transfers, each once,
+   * in order of id: the locks a forced deletion takes besides the account's.
+   * Read before the lock, so the deletion reads them again under it.
+   */
+  async counterpartAccountIds(id: string): Promise<string[]> {
+    return (await forcedDeletionOf(this.prisma, id)).counterpartAccountIds;
+  }
+
+  /** What a forced deletion would delete and convert, read without the lock: its preview. */
+  forcedDeletion(id: string): Promise<ForcedDeletion> {
+    return forcedDeletionOf(this.prisma, id);
+  }
+
+  /** The names of the savings goals on the account, as `LockedAccount.goalNames`, without the lock. */
+  goalNames(id: string): Promise<string[]> {
+    return goalNamesOf(this.prisma, id);
+  }
+
   /** Every account of the user, by name ignoring case, with its starting balance. */
   async findAll(): Promise<AccountWithStart[]> {
     const accounts = await this.prisma.account.findMany({
@@ -340,6 +396,7 @@ function lockedAccount(
     id,
     closedAt: account.closedAt,
     startingBalance: { amount: start.amount, date: start.date },
+    state: account,
     balanceAt: async (date) => {
       const result = await tx.transaction.aggregate({
         where: { accountId: id, date: { lte: toDbDate(date) } },
@@ -371,6 +428,48 @@ function lockedAccount(
       });
       return { id: row.id, amount: row.amount, date: fromDbDate(row.date) };
     },
+    hasTransactionsAfter: async (date) =>
+      (await tx.transaction.count({
+        where: { accountId: id, date: { gt: toDbDate(date) } },
+        take: 1,
+      })) > 0,
+    pairWriter: pairWriterOn(tx, userId),
+    close: async (date) => {
+      await tx.account.update({
+        where: { id },
+        data: { closedAt: toDbDate(date) },
+      });
+    },
+    reopen: async () => {
+      await tx.account.update({ where: { id }, data: { closedAt: null } });
+    },
+    hasTransactions: async () =>
+      (await tx.transaction.count({
+        where: { accountId: id, kind: { not: 'STARTING_BALANCE' } },
+        take: 1,
+      })) > 0,
+    goalNames: () => goalNamesOf(tx, id),
+    forcedDeletion: () => forcedDeletionOf(tx, id),
+    removeForced: async () => {
+      // The foreign key of `transferId` restricts the deletion of either side
+      // of a transfer: both links go before the rows (D-80).
+      await tx.transaction.updateMany({
+        where: counterpartsOf(id),
+        data: { kind: 'REGULAR', transferId: null },
+      });
+      await tx.transaction.updateMany({
+        where: { accountId: id, transferId: { not: null } },
+        data: { transferId: null },
+      });
+      await tx.transaction.deleteMany({ where: { accountId: id } });
+      await tx.account.delete({ where: { id } });
+    },
+    remove: async () => {
+      // The foreign key of a transaction to its account restricts the
+      // deletion: the transactions go first (D-80).
+      await tx.transaction.deleteMany({ where: { accountId: id } });
+      await tx.account.delete({ where: { id } });
+    },
     updateStartingBalance: async (change) => {
       await tx.transaction.update({
         where: { id: start.id },
@@ -381,4 +480,48 @@ function lockedAccount(
       });
     },
   };
+}
+
+/** The scoped client, or a transaction of it: what the reads shared by both run on. */
+type ScopedReader = Pick<ScopedTransaction, 'transaction' | 'savingsGoal'>;
+
+/** The other sides, on other accounts, of the transfers of an account. */
+function counterpartsOf(id: string): Prisma.TransactionWhereInput {
+  return { accountId: { not: id }, transfer: { is: { accountId: id } } };
+}
+
+/** What a forced deletion of the account deletes and converts (D-80, L-Q14). */
+async function forcedDeletionOf(
+  client: ScopedReader,
+  id: string,
+): Promise<ForcedDeletion> {
+  const transactions = await client.transaction.count({
+    where: { accountId: id },
+  });
+  const counterparts = await client.transaction.findMany({
+    where: counterpartsOf(id),
+    select: { accountId: true },
+  });
+  return {
+    transactions,
+    counterparts: counterparts.length,
+    // PostgreSQL answers a uuid in lower case: the order of the strings is
+    // the order of the lock (D-139).
+    counterpartAccountIds: [
+      ...new Set(counterparts.map((row) => row.accountId)),
+    ].sort(),
+  };
+}
+
+/** The names of the savings goals on an account, archived ones included, by name (D-106). */
+async function goalNamesOf(
+  client: ScopedReader,
+  id: string,
+): Promise<string[]> {
+  const goals = await client.savingsGoal.findMany({
+    where: { accountId: id },
+    select: { name: true },
+    orderBy: { nameKey: 'asc' },
+  });
+  return goals.map((goal) => goal.name);
 }

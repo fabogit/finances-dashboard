@@ -2,6 +2,7 @@ import { Prisma } from '@prisma/client';
 import { ClsService } from 'nestjs-cls';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { RequestContext } from '../../request-context/request-context.js';
+import { AccountLock } from './account-lock.js';
 import {
   AccountBusyError,
   AccountMissingError,
@@ -24,6 +25,7 @@ const failingUpdate = (error: Error) =>
       account: { update: () => Promise.reject(error) },
     } as unknown as PrismaService,
     { get: () => 'user' } as unknown as ClsService<RequestContext>,
+    {} as AccountLock,
   );
 
 describe('AccountsRepository.update', () => {
@@ -55,13 +57,27 @@ describe('AccountsRepository.update', () => {
 
 describe('AccountsRepository.withLockedAccounts', () => {
   /** A repository whose `$transaction` fails with `error`. */
-  const failingTransaction = (error: Error) =>
-    new AccountsRepository(
-      {
-        $transaction: () => Promise.reject(error),
-      } as unknown as PrismaService,
+  const failingTransaction = (error: Error) => {
+    const prisma = {
+      $transaction: () => Promise.reject(error),
+    } as unknown as PrismaService;
+    const cls = { get: () => 'user' } as unknown as ClsService<RequestContext>;
+    return new AccountsRepository(prisma, cls, new AccountLock(prisma, cls));
+  };
+
+  it('takes the lock through the AccountLock it is given, the one AccountsModule exports', async () => {
+    const run = vi.fn(() => Promise.resolve('done'));
+    const repository = new AccountsRepository(
+      {} as PrismaService,
       { get: () => 'user' } as unknown as ClsService<RequestContext>,
+      { run } as unknown as AccountLock,
     );
+    await expect(
+      repository.withLockedAccounts(['id'], () => Promise.resolve('work')),
+    ).resolves.toBe('done');
+    expect(run).toHaveBeenCalledOnce();
+    expect(run).toHaveBeenCalledWith(['id'], expect.any(Function));
+  });
   const lock = (repository: AccountsRepository) =>
     repository.withLockedAccounts(['id'], () => Promise.resolve());
 

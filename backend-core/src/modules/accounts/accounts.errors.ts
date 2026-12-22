@@ -33,6 +33,19 @@ export class AccountMissingError extends Error {
 }
 
 /**
+ * The other sides of an account's transfers include an account that the
+ * forced deletion did not lock: a transfer was written between the read that
+ * chose the locks and the read under them. The deletion starts again once,
+ * then answers ACCOUNT_BUSY (D-144, D-147).
+ */
+export class CounterpartAccountsChangedError extends Error {
+  constructor() {
+    super('The accounts of the other sides of the transfers changed');
+    this.name = 'CounterpartAccountsChangedError';
+  }
+}
+
+/**
  * The account lock could not be taken in time: another write held it past
  * ROW_LOCK_TIMEOUT_MS, or the transaction could not start or finish (D-139).
  */
@@ -55,10 +68,83 @@ export function accountNotFound(): NotFoundException {
  * The account is closed: nothing that moves its balance is accepted until it
  * is reopened (D-115).
  */
-export function accountClosed(): ConflictException {
+export function accountClosed(name?: string): ConflictException {
+  const account = name === undefined ? 'The account' : `The account "${name}"`;
   return new ConflictException(
-    'The account is closed: reopen it first (D-115)',
+    `${account} is closed: reopen it first (D-115)`,
     'ACCOUNT_CLOSED',
+  );
+}
+
+/**
+ * The account has a transaction dated after today, its starting balance
+ * included: closing it now would leave a balance that moves later on a
+ * closed account. The user moves or deletes that transaction first.
+ */
+export function accountHasFutureTransactions(today: string): ConflictException {
+  return new ConflictException(
+    `The account has a transaction dated after today, ${today}: move it to today or earlier, or delete it, then close the account`,
+    'ACCOUNT_HAS_FUTURE_TRANSACTIONS',
+  );
+}
+
+/** A balance other than 0 is moved to another account, which the body must name (D-63). */
+export function transferAccountRequired(
+  balance: number,
+): UnprocessableEntityException {
+  return new UnprocessableEntityException(
+    `transferAccountId: the account has a balance of ${balance} cents to move to another account (D-63)`,
+    'TRANSFER_ACCOUNT_REQUIRED',
+  );
+}
+
+/**
+ * Closing an on-budget account into an off-budget one moves its balance out
+ * of the budget: that transfer counts as spending or income (D-71), so its
+ * category is asked for, as Actual Budget's closing dialog asks for it
+ * (D-147). The other way round, into the budget, it is not.
+ */
+export function closingCategoryRequired(): UnprocessableEntityException {
+  return new UnprocessableEntityException(
+    'categoryId: the balance leaves the budget for an off-budget account, so the closing transfer needs a category (D-147)',
+    'CATEGORY_REQUIRED',
+  );
+}
+
+/**
+ * The balance to move does not fit in the amount of a transaction (D-59), so
+ * no closing transfer can carry it; no value of the body changes that.
+ */
+export function closingBalanceOutOfRange(balance: number): ConflictException {
+  return new ConflictException(
+    `The balance of ${balance} cents does not fit in the amount of a transaction (D-59): it cannot be moved by one closing transfer`,
+    'CLOSING_BALANCE_OUT_OF_RANGE',
+  );
+}
+
+/**
+ * The account has transactions other than its starting balance, or a starting
+ * balance other than 0, so deleting it would change past balances and the past
+ * Net Worth: it is closed instead, or deleted by force (D-63, D-80).
+ */
+export function accountHasTransactions(): ConflictException {
+  return new ConflictException(
+    'The account has transactions, or a starting balance other than 0: close it, or delete it with its transactions by a forced deletion (D-63, D-80)',
+    'ACCOUNT_HAS_TRANSACTIONS',
+  );
+}
+
+/**
+ * Savings goals use the account, archived ones too: it cannot be deleted, with
+ * or without force, until each goal is moved to another account or deleted
+ * (D-106, GOL-8). The message names them; the foreign key, which names
+ * nothing, stays as the fallback.
+ */
+export function accountHasGoal(names: string[]): ConflictException {
+  const goals = names.map((name) => `"${name}"`).join(', ');
+  return new ConflictException(
+    `The savings ${names.length === 1 ? 'goal' : 'goals'} ${goals} ${names.length === 1 ? 'uses' : 'use'} this account: move ${names.length === 1 ? 'it' : 'them'} to another account or delete ${names.length === 1 ? 'it' : 'them'} first (D-106)`,
+    'ACCOUNT_HAS_GOAL',
   );
 }
 

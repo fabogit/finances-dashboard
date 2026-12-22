@@ -1,4 +1,8 @@
-import { categoryAllowed, payeeAllowed } from './transaction-rules.js';
+import {
+  balanceMovedByEdit,
+  categoryAllowed,
+  payeeAllowed,
+} from './transaction-rules.js';
 
 describe('categoryAllowed (D-69, D-71, D-96)', () => {
   it.each([
@@ -29,4 +33,21 @@ describe('payeeAllowed (D-72)', () => {
   ] as const)('%s: %s', (kind, allowed) => {
     expect(payeeAllowed(kind)).toBe(allowed);
   });
+});
+
+describe('balanceMovedByEdit (D-115)', () => {
+  it.each([
+    [{ amount: true, date: false }, false, { own: true, other: false }],
+    [{ amount: false, date: true }, false, { own: true, other: false }],
+    [{ amount: false, date: false }, false, { own: false, other: false }],
+    [{ amount: true, date: false }, true, { own: true, other: true }],
+    [{ amount: false, date: true }, true, { own: true, other: false }],
+    [{ amount: true, date: true }, true, { own: true, other: true }],
+    [{ amount: false, date: false }, true, { own: false, other: false }],
+  ] as const)(
+    'changes %o on a transfer side %s: moves %o',
+    (changes, transfer, moved) => {
+      expect(balanceMovedByEdit(changes, transfer)).toEqual(moved);
+    },
+  );
 });

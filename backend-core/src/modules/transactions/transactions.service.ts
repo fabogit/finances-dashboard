@@ -7,6 +7,7 @@ import {
   AccountBusyError,
   AccountMissingError,
   accountBusy,
+  accountClosed,
   dateBeforeStartingBalance,
 } from '../accounts/accounts.errors.js';
 import { CreateTransactionDto } from './dto/create-transaction.dto.js';
@@ -21,7 +22,9 @@ import {
   TransactionResponse,
 } from './dto/transaction-response.dto.js';
 import { toTransactionResponse } from './transaction.mapper.js';
+import { checkCategory } from './transfer-pair.js';
 import {
+  balanceMovedByEdit,
   categoryAllowed,
   categoryRefusal,
   payeeAllowed,
@@ -107,6 +110,7 @@ export class TransactionsService {
       row = await this.transactions.withLocked(
         [dto.accountId],
         async (ledger, [account]) => {
+          await assertOpen(ledger, [account]);
           const start = account.startingBalance.date;
           if (dto.date < start)
             throw dateBeforeStartingBalance(dto.date, start);
@@ -155,6 +159,18 @@ export class TransactionsService {
       id,
       async (ledger, { row, account, counterpart, other }) => {
         if (row.kind === 'STARTING_BALANCE') throw startingBalanceReadOnly();
+        // On a closed account only the classification changes (D-115).
+        const moved = balanceMovedByEdit(
+          {
+            amount: dto.amount !== undefined && dto.amount !== row.amount,
+            date: dto.date !== undefined && dto.date !== fromDbDate(row.date),
+          },
+          counterpart !== null,
+        );
+        await assertOpen(ledger, [
+          ...(moved.own ? [account] : []),
+          ...(moved.other && other ? [other] : []),
+        ]);
         let kind = row.kind;
         if (dto.kind === 'REGULAR' && row.kind !== 'REGULAR') {
           if (row.kind !== 'ADJUSTMENT') throw kindNotConvertible(row.kind);
@@ -209,10 +225,15 @@ export class TransactionsService {
    * only with its account (D-65).
    */
   async remove(id: string): Promise<void> {
-    await this.onTransaction(id, async (ledger, { row, counterpart }) => {
-      if (row.kind === 'STARTING_BALANCE') throw startingBalanceReadOnly();
-      await ledger.remove(counterpart ? [row.id, counterpart.id] : [row.id]);
-    });
+    await this.onTransaction(
+      id,
+      async (ledger, { row, account, counterpart, other }) => {
+        if (row.kind === 'STARTING_BALANCE') throw startingBalanceReadOnly();
+        // A deletion moves the balance of both sides of a transfer (D-115).
+        await assertOpen(ledger, other ? [account, other] : [account]);
+        await ledger.remove(counterpart ? [row.id, counterpart.id] : [row.id]);
+      },
+    );
   }
 
   /**
@@ -292,14 +313,18 @@ export interface LockedTransaction {
   other: AccountState | null;
 }
 
-/** 422 UNKNOWN_CATEGORY unless the user has the category (D-143, CAT-1). */
-export async function checkCategory(
+/**
+ * 409 ACCOUNT_CLOSED, naming the account and inviting to reopen it, when any
+ * of `accounts`, read under the lock, is closed: nothing that moves the
+ * balance of a closed account is accepted (D-115, BAL-16), from the other
+ * side of a transfer too.
+ */
+export async function assertOpen(
   ledger: LockedLedger,
-  categoryId: string,
+  accounts: AccountState[],
 ): Promise<void> {
-  if (!(await ledger.categoryExists(categoryId))) {
-    throw unknownReference('categoryId', 'UNKNOWN_CATEGORY');
-  }
+  const closed = accounts.find((account) => account.closedAt !== null);
+  if (closed) throw accountClosed(await ledger.accountName(closed.id));
 }
 
 /** 422 UNKNOWN_PAYEE unless the user has the payee (D-143). */

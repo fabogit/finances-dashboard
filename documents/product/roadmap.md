@@ -37,7 +37,7 @@ Six MVP milestones grouped by theme, plus two after the MVP (D-45). Each MVP mil
 3. **Accounts with derived balances** (#91): starting balance, reconciliation, adjustments (M2).
 4. **Category groups and categories** (#92), with deletion that moves everything to a chosen category (M2).
 5. **Payees and rules** (#79) (M3).
-6. **Transactions with `kind`, and transfers** (#74) (M2). Then **closing, reopening and deleting accounts** (#134), which needs both accounts and transactions (D-118).
+6. **Transactions with `kind`, and transfers** (#74) (M2). Then **closing, reopening and deleting accounts** (#134), which needs both accounts and transactions (D-118), and categories for the category of its closing transfer.
 7. **Guided import** (#93): templates, mapper, preview, deduplication, transfer detection (M3).
 8. **Monthly budget per category** (#75) (M4).
 9. **Savings goals on a dedicated account** (#94) (M4).
@@ -89,7 +89,7 @@ flowchart TD
     S2 --> S2i --> S3 & S4
     S4 --> S5
     S3 & S4 --> S6
-    S6 --> S6c
+    S6 & S4 --> S6c
     S5 & S6 --> S7
     S4 --> S8
     S3 --> S9

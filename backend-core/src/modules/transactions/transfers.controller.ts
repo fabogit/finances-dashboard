@@ -42,6 +42,7 @@ export class TransfersController {
     'DATE_BEFORE_STARTING_BALANCE',
     'COUNTERPART_BEFORE_STARTING_BALANCE',
     'CATEGORY_NOT_ALLOWED',
+    'ACCOUNT_CLOSED',
     'ACCOUNT_BUSY',
   )
   create(
@@ -68,6 +69,7 @@ export class TransfersController {
     'TRANSFER_AMOUNT_OUT_OF_RANGE',
     'COUNTERPART_BEFORE_STARTING_BALANCE',
     'CATEGORY_NOT_ALLOWED',
+    'ACCOUNT_CLOSED',
     'ACCOUNT_BUSY',
   )
   fromTransaction(
@@ -92,6 +94,7 @@ export class TransfersController {
     'TRANSFER_SAME_ACCOUNT',
     'AMOUNTS_NOT_OPPOSITE',
     'NOTES_DIFFER',
+    'ACCOUNT_CLOSED',
     'ACCOUNT_BUSY',
   )
   link(

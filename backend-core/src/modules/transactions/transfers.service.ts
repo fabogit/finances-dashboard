@@ -1,7 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { Transaction } from '@prisma/client';
 import { fromDbDate } from '../../common/calendar-date.js';
-import { AccountState } from '../accounts/account-lock.js';
 import {
   AccountMissingError,
   dateBeforeStartingBalance,
@@ -11,23 +10,24 @@ import { CreateTransferDto } from './dto/create-transfer.dto.js';
 import { LinkTransferDto } from './dto/link-transfer.dto.js';
 import { TransferFromTransactionDto } from './dto/transfer-from-transaction.dto.js';
 import { TransferPair } from './dto/transaction-response.dto.js';
-import { toTransactionResponse } from './transaction.mapper.js';
 import {
   amountsNotOpposite,
   notesDiffer,
-  categoryNotAllowed,
-  counterpartBeforeStartingBalance,
   notTransferable,
   transferAmountOutOfRange,
   transferAmountZero,
   transferSameAccount,
   unknownReference,
 } from './transactions.errors.js';
+import { TransactionsRepository } from './transactions.repository.js';
+import { assertOpen, translate } from './transactions.service.js';
 import {
-  LockedLedger,
-  TransactionsRepository,
-} from './transactions.repository.js';
-import { checkCategory, translate } from './transactions.service.js';
+  assertCrossing,
+  checkCategory,
+  checkCounterpartDate,
+  toTransferPair,
+  writeTransferPair,
+} from './transfer-pair.js';
 
 /**
  * The rules of a transfer (transfers.md): a pair of `TRANSFER` transactions
@@ -53,40 +53,18 @@ export class TransfersService {
       pair = await this.transactions.withLocked(
         [dto.fromAccountId, dto.toAccountId],
         async (ledger, [from, to]) => {
+          await assertOpen(ledger, [from, to]);
           const fromStart = from.startingBalance.date;
           if (dto.date < fromStart) {
             throw dateBeforeStartingBalance(dto.date, fromStart);
           }
           await checkCounterpartDate(ledger, to, dto.date);
-          let fromCategory: string | null = null;
-          let toCategory: string | null = null;
-          if (dto.categoryId !== undefined) {
-            assertCrossing(from, to);
-            await checkCategory(ledger, dto.categoryId);
-            if (from.isOnBudget) fromCategory = dto.categoryId;
-            else toCategory = dto.categoryId;
-          }
-          const source = await ledger.create({
-            accountId: from.id,
-            kind: 'TRANSFER',
-            date: dto.date,
-            amount: -dto.amount,
-            categoryId: fromCategory,
-            notes: dto.notes,
-          });
-          const destination = await ledger.create({
-            accountId: to.id,
-            kind: 'TRANSFER',
-            date: dto.date,
+          return writeTransferPair(ledger, from, to, {
             amount: dto.amount,
-            categoryId: toCategory,
+            date: dto.date,
+            categoryId: dto.categoryId,
             notes: dto.notes,
-            transferId: source.id,
           });
-          const linked = await ledger.update(source.id, {
-            transferId: destination.id,
-          });
-          return [linked, destination];
         },
       );
     } catch (error) {
@@ -98,7 +76,7 @@ export class TransfersService {
       }
       throw translate(error);
     }
-    return toPair(pair[0], pair[1]);
+    return toTransferPair(pair[0], pair[1]);
   }
 
   /**
@@ -130,6 +108,7 @@ export class TransfersService {
           if (!row || row.accountId !== sourceAccountId) {
             throw unknownReference('transactionId', 'UNKNOWN_TRANSACTION');
           }
+          await assertOpen(ledger, accounts);
           if (row.kind !== 'REGULAR') {
             throw notTransferable('transactionId', row.kind);
           }
@@ -177,7 +156,7 @@ export class TransfersService {
       }
       throw translate(error);
     }
-    return toPair(pair[0], pair[1]);
+    return toTransferPair(pair[0], pair[1]);
   }
 
   /**
@@ -210,6 +189,7 @@ export class TransfersService {
       pair = await this.transactions.withLocked(
         accountIds,
         async (ledger, accounts) => {
+          await assertOpen(ledger, accounts);
           const rows: Transaction[] = [];
           for (const [index, id] of ids.entries()) {
             const row = await ledger.find(id);
@@ -268,46 +248,6 @@ export class TransfersService {
       }
       throw translate(error);
     }
-    return toPair(pair[0], pair[1]);
+    return toTransferPair(pair[0], pair[1]);
   }
-}
-
-/**
- * 422 COUNTERPART_BEFORE_STARTING_BALANCE when the side generated on
- * `account` on `date` would fall before its starting balance (D-114).
- */
-async function checkCounterpartDate(
-  ledger: LockedLedger,
-  account: AccountState,
-  date: string,
-): Promise<void> {
-  const start = account.startingBalance.date;
-  if (date < start) {
-    throw counterpartBeforeStartingBalance(
-      date,
-      await ledger.accountName(account.id),
-      start,
-    );
-  }
-}
-
-/**
- * 422 CATEGORY_NOT_ALLOWED unless the transfer crosses the on/off-budget
- * boundary: only then does a side carry a category (D-28, D-71).
- */
-function assertCrossing(one: AccountState, other: AccountState): void {
-  if (one.isOnBudget === other.isOnBudget) {
-    throw categoryNotAllowed(
-      'only a transfer between an on-budget and an off-budget account has a category, on its on-budget side (D-71)',
-    );
-  }
-}
-
-/** The response of a pair: `from` is the side with the negative amount. */
-function toPair(one: Transaction, other: Transaction): TransferPair {
-  const [from, to] = one.amount < 0 ? [one, other] : [other, one];
-  return {
-    from: toTransactionResponse(from, to.accountId),
-    to: toTransactionResponse(to, from.accountId),
-  };
 }

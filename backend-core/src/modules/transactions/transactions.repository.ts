@@ -6,6 +6,7 @@ import { PrismaService } from '../../prisma/prisma.service.js';
 import { MissingUserContextError } from '../../prisma/user-scope.js';
 import { RequestContext } from '../../request-context/request-context.js';
 import { SearchPosition } from './search-cursor.js';
+import { pairWriterOn } from './transfer-pair.js';
 import {
   AccountLock,
   AccountState,
@@ -236,49 +237,13 @@ function oneOf(
 /** The operations of a LockedLedger, on the transaction that holds the lock. */
 function lockedLedger(tx: ScopedTransaction, userId: string): LockedLedger {
   return {
+    // create, update, categoryExists and accountName: one mapping with the
+    // closing transfer of an account (#134).
+    ...pairWriterOn(tx, userId),
     find: (id) => tx.transaction.findUnique({ where: { id } }),
-    categoryExists: async (id) =>
-      (await tx.category.findUnique({
-        where: { id },
-        select: { id: true },
-      })) !== null,
     payeeExists: async (id) =>
       (await tx.payee.findUnique({ where: { id }, select: { id: true } })) !==
       null,
-    accountName: async (id) =>
-      (
-        await tx.account.findUniqueOrThrow({
-          where: { id },
-          select: { name: true },
-        })
-      ).name,
-    create: (row) =>
-      tx.transaction.create({
-        data: {
-          userId,
-          accountId: row.accountId,
-          kind: row.kind,
-          date: toDbDate(row.date),
-          amount: row.amount,
-          categoryId: row.categoryId ?? null,
-          payeeId: row.payeeId ?? null,
-          notes: row.notes ?? null,
-          transferId: row.transferId ?? null,
-        },
-      }),
-    update: (id, change) =>
-      tx.transaction.update({
-        where: { id },
-        data: {
-          kind: change.kind,
-          date: change.date === undefined ? undefined : toDbDate(change.date),
-          amount: change.amount,
-          categoryId: change.categoryId,
-          payeeId: change.payeeId,
-          notes: change.notes,
-          transferId: change.transferId,
-        },
-      }),
     remove: async (ids) => {
       await tx.transaction.updateMany({
         where: { id: { in: ids }, transferId: { not: null } },
