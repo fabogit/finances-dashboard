@@ -35,7 +35,13 @@ export const envSchema = z.preprocess(
     HOST: z.string().default('0.0.0.0'),
     /** A TCP port: 0 would pick a random one, above 65535 does not exist. */
     PORT: z.coerce.number().int().min(1).max(65535).default(3000),
-    CORS_ORIGIN: z.string().default('*'),
+    /**
+     * The one other origin whose pages may read the API in a browser, such as
+     * the client's in development; `*` allows every page. Unset, none: the API
+     * has no login yet, so any page open in the browser could read the data
+     * (D-148). A client served by the core shares its origin and needs none.
+     */
+    CORS_ORIGIN: z.string().optional(),
     DATABASE_URL: z.string(),
     /**
      * The user every request runs as until authentication exists (D-48, #62,

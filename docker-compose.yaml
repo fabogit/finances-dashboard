@@ -60,7 +60,6 @@ services:
       - ./backend-core/prisma:/app/prisma:ro
     environment:
       - DATABASE_URL=postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@fn-postgres:5432/${POSTGRES_DB}?schema=public
-      # - DATABASE_URL=${DATABASE_URL}
       - SCIENCE_SERVICE_URL=${SCIENCE_SERVICE_URL}
     networks:
       - fn-network

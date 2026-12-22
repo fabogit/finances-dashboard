@@ -34,7 +34,8 @@ export function configureApp(app: INestApplication): void {
   );
 
   app.enableCors({
-    origin: configService.get('CORS_ORIGIN', { infer: true }),
+    // `false` sends no CORS header, so the browser allows no other origin.
+    origin: configService.get('CORS_ORIGIN', { infer: true }) ?? false,
     methods: 'GET,HEAD,PUT,PATCH,POST,DELETE',
     preflightContinue: false,
     optionsSuccessStatus: 204,
