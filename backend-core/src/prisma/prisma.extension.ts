@@ -56,9 +56,7 @@ export function scopePrisma(
       },
       $allModels: {
         $allOperations({ model, operation, args, query }) {
-          return query(
-            scopeArgs(model, operation, args, cls.get('userId')) as typeof args,
-          );
+          return query(scopeArgs(model, operation, args, cls.get('userId')));
         },
       },
     },
