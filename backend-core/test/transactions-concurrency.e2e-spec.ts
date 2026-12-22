@@ -11,7 +11,11 @@ import {
   LedgerApp,
   resetWithFixedUser,
 } from './support/ledger.js';
-import { holdRowLock, lockWaiters } from './support/locks.js';
+import {
+  holdRowLock,
+  LOCK_WAIT_TIMEOUT_MS,
+  lockWaiters,
+} from './support/locks.js';
 import {
   ACCOUNTS,
   balanceAt,
@@ -20,6 +24,7 @@ import {
   openAccount,
   TransactionBody,
   TRANSACTIONS,
+  TransferBody,
   TRANSFERS,
 } from './support/transactions.js';
 
@@ -391,6 +396,75 @@ describe('Transactions under concurrent writes (E2E)', () => {
     ).body as { from: TransactionBody; to: TransactionBody };
     return { checking, deposit, ...pair };
   };
+
+  it.each(['from-transaction', 'links'])(
+    'D-141: %s keeps the category a deletion moved the transaction to meanwhile',
+    async (route) => {
+      const checking = await openAccount(ledger, { name: 'Checking' });
+      const brokerage = await openAccount(ledger, {
+        name: 'Brokerage',
+        isOnBudget: false,
+      });
+      const { categoryId: deleted } = await createCategory(
+        ledger,
+        'Savings',
+        'Old',
+      );
+      const { categoryId: target } = await createCategory(
+        ledger,
+        'Investing',
+        'New',
+      );
+      const create = async (body: object): Promise<string> =>
+        (
+          (
+            await request(ledger.server)
+              .post(TRANSACTIONS)
+              .send({ date: '2026-03-01', ...body })
+              .expect(201)
+          ).body as TransactionBody
+        ).id;
+      const out = await create({
+        accountId: checking,
+        amount: -20000,
+        categoryId: deleted,
+      });
+      const into = await create({ accountId: brokerage, amount: 20000 });
+
+      // The writes of a category deletion, in its order: its lock, the
+      // transactions moved to the target, the category gone.
+      let pending: Promise<request.Response> | undefined;
+      await ledger.db.$transaction(
+        async (tx) => {
+          await tx.$queryRaw`SELECT 1 FROM "Category" WHERE "id" = ${deleted}::uuid FOR UPDATE`;
+          await tx.transaction.updateMany({
+            where: { categoryId: deleted },
+            data: { categoryId: target },
+          });
+          await tx.category.delete({ where: { id: deleted } });
+          pending = send(
+            request(ledger.server)
+              .post(`${TRANSFERS}/${route}`)
+              .send(
+                route === 'links'
+                  ? { transactionIds: [out, into] }
+                  : { transactionId: out, accountId: brokerage },
+              ),
+          );
+          expect(await lockWaiters(ledger.db, 1)).toBe(1);
+        },
+        { timeout: LOCK_WAIT_TIMEOUT_MS * 2 },
+      );
+
+      const res = await settled(pending);
+      expect(res.status).toBe(route === 'links' ? 200 : 201);
+      expect((res.body as TransferBody).from).toMatchObject({
+        id: out,
+        kind: 'TRANSFER',
+        categoryId: target,
+      });
+    },
+  );
 
   it("D-139: editing or deleting a side of a transfer waits for the lock of the other side's account", async () => {
     const { deposit, from, to } = await transferPair();
