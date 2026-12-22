@@ -4,6 +4,7 @@ import {
   BUSY_RETRY_AFTER_SECONDS,
   ROW_LOCK_TIMEOUT_MS,
 } from '../src/common/row-lock.js';
+import { AccountLock } from '../src/modules/accounts/account-lock.js';
 import {
   createLedgerApp,
   LedgerApp,
@@ -204,6 +205,7 @@ describe('Account lifecycle under concurrent writes (E2E)', () => {
 
     it('a transfer written into the account before the deletion is converted with the others: the deletion reads the accounts again and starts once more', async () => {
       const { oldCard, checking } = await openTwo();
+      const run = vi.spyOn(ledger.app.get(AccountLock), 'run');
 
       let transfer: Promise<request.Response> | undefined;
       let force: Promise<request.Response> | undefined;
@@ -224,6 +226,12 @@ describe('Account lifecycle under concurrent writes (E2E)', () => {
         counterparts: 1,
         counterpartAccountIds: [checking],
       });
+      // It locked Old card alone, read the new transfer under the lock, and
+      // started again with Checking locked too before converting its side.
+      const deletionLocks = run.mock.calls
+        .map(([ids]) => ids)
+        .filter((ids) => ids[0] === oldCard);
+      expect(deletionLocks).toEqual([[oldCard], [oldCard, checking]]);
       const side = await ledger.db.transaction.findUniqueOrThrow({
         where: { id: (written.body as TransferBody).from.id },
       });
@@ -234,6 +242,35 @@ describe('Account lifecycle under concurrent writes (E2E)', () => {
         amount: -10000,
       });
       expect(await balanceAt(ledger, checking, '2026-11-01')).toBe(90000);
+    });
+
+    it('two forced deletions of the two accounts of a transfer both complete: the second finds the other account gone and starts again', async () => {
+      const a = await openAccount(ledger, { name: 'A', amount: 50000 });
+      const b = await openAccount(ledger, { name: 'B' });
+      await transferRequest(a, b).expect(201);
+
+      let first: Promise<request.Response> | undefined;
+      let second: Promise<request.Response> | undefined;
+      // Each locks A and B, in order of id: both wait on the lower one.
+      await holdRowLock(ledger.db, 'Account', [a, b].sort()[0], async () => {
+        first = send(forceRequest(a));
+        expect(await lockWaiters(ledger.db, 1)).toBe(1);
+        second = send(forceRequest(b));
+        expect(await lockWaiters(ledger.db, 2)).toBe(2);
+      });
+
+      const deletedA = await settled(first);
+      expect(deletedA.status).toBe(200);
+      expect(deletedA.body).toMatchObject({ counterparts: 1 });
+      // B's side became REGULAR with A's deletion: none is left to convert.
+      const deletedB = await settled(second);
+      expect(deletedB.status).toBe(200);
+      expect(deletedB.body).toEqual({
+        transactions: 2,
+        counterparts: 0,
+        counterpartAccountIds: [],
+      });
+      expect(await ledger.db.account.count()).toBe(0);
     });
 
     it('a transfer into the account after the deletion finds no account', async () => {
