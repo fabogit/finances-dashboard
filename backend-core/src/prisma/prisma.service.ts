@@ -18,5 +18,5 @@ import type { ScopedPrismaClient } from './prisma.extension.js';
 export interface PrismaService extends ScopedPrismaClient {}
 
 // A class, so that the token is a value Nest can use.
-// oxlint-disable-next-line typescript/no-unsafe-declaration-merging -- the other half of the merge above
+// oxlint-disable-next-line typescript/no-unsafe-declaration-merging -- merges with the interface above on purpose: Nest provides the scoped client, nothing instantiates this class
 export abstract class PrismaService {}
