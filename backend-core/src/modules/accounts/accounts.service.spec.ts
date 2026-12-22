@@ -72,8 +72,12 @@ function fakeRepository(overrides: Partial<LockedAccount> = {}) {
   const repository = {
     userTimeZone: vi.fn(() => Promise.resolve('Europe/Rome')),
     findById: vi.fn(() => Promise.resolve({ account, startingBalance })),
-    balanceAt: vi.fn(() => Promise.resolve(100000)),
-    history: vi.fn(() => Promise.resolve([])),
+    findWithBalance: vi.fn(() =>
+      Promise.resolve({ account, startingBalance, balance: 100000 }),
+    ),
+    history: vi.fn((): Promise<{ date: string; balance: number }[]> =>
+      Promise.resolve([{ date: '2026-03-01', balance: 100000 }]),
+    ),
     counterpartAccountIds: vi.fn((): Promise<string[]> => Promise.resolve([])),
     withLockedAccounts: vi.fn(
       <T>(ids: string[], work: (a: LockedAccount[]) => Promise<T>) =>
@@ -131,6 +135,15 @@ describe('AccountsService', () => {
       '2026-03-01',
       '2026-11-10',
     );
+  });
+
+  it('answers 404 to the history of an account deleted after it was found', async () => {
+    const repository = fakeRepository();
+    repository.history.mockResolvedValue([]);
+
+    expect(
+      await failure(serviceWith(repository).history(ACCOUNT_ID, {})),
+    ).toEqual({ status: 404, error: 'ACCOUNT_NOT_FOUND' });
   });
 
   it('refuses a confirmation on a closed account before computing anything', async () => {

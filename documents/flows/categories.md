@@ -61,7 +61,7 @@ As in Actual Budget (D-77): an empty group is deleted directly. A group with cat
 The confirmation of a deletion first takes the **category lock**: in its database transaction it locks the rows of the categories it deletes (and of the group, for a group) in `FOR UPDATE`, and the target's row in `FOR KEY SHARE`, which is enough to stop the target from being deleted (D-141). Every write that points to a category already reads the category's row through its foreign key, which conflicts with `FOR UPDATE`, so a transaction, payee default, rule action or template mapping written on the category while it is being deleted is handled in one of two ways:
 
 - written before the lock, or still running when the lock is asked: the deletion waits for it, then sees it and moves it with the rest;
-- written after the lock: it waits for the deletion to finish, then fails, since the category no longer exists.
+- written after the lock: it waits for the deletion to finish, then fails, since the category no longer exists. Turning a transaction into a side of a transfer, or linking two, names no category: the side that keeps its own keeps the one the deletion moved it to.
 
 Without the lock, a transaction written in between would make the whole deletion fail, and a rule action or template mapping written in between would be removed by the cascade instead of moved to the target.
 

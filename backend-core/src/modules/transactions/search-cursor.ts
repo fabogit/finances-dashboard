@@ -2,6 +2,7 @@ import { z } from 'zod';
 import {
   calendarDateSchema,
   CalendarDate,
+  MIN_CALENDAR_DATE,
 } from '../../common/calendar-date.js';
 
 /*
@@ -23,7 +24,8 @@ export interface SearchPosition {
 
 const positionSchema = z.object({
   d: calendarDateSchema,
-  c: z.iso.datetime(),
+  // From year 1, as `d`: PostgreSQL has no year 0.
+  c: z.iso.datetime().refine((instant) => instant >= MIN_CALENDAR_DATE),
   i: z.uuid(),
 });
 

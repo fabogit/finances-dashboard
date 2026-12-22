@@ -33,7 +33,7 @@ Until authentication exists (#62, #63), every request runs as one user, whose id
 
 - It is required in each of the three files, and must be a UUID (`FIXED_USER_ID: Invalid UUID` otherwise). The examples carry one; CI sets its own in the `core-e2e-tests` job.
 - The seed creates the user with that id, reading the same variable ([seed § The user](seed.md#the-user), D-133). The end-to-end tests create their own users.
-- If the user is not in the database, the core starts anyway and logs a warning, `FIXED_USER_ID <id> is not in the database: create it with the seed`; it creates nothing. Until the seed runs, every list is empty and every create fails with `409`. With Docker, a fresh database is in that state until the seed service runs.
+- If the user is not in the database, the core starts anyway and logs a warning, `FIXED_USER_ID <id> is not in the database: create it with the seed`; it creates nothing. Until the seed runs, every list is empty and nothing can be created. With Docker, a fresh database is in that state until the seed service runs.
 
 ## Install
 

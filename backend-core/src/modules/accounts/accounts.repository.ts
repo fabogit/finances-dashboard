@@ -33,6 +33,11 @@ export interface AccountWithStart {
   startingBalance: StartingBalance;
 }
 
+/** An account with its starting balance and its balance at a date. */
+export interface AccountWithBalance extends AccountWithStart {
+  balance: number;
+}
+
 /**
  * An account held under its lock, inside the database transaction that took
  * it: what a write that depends on the balance or on the dates of the
@@ -45,7 +50,7 @@ export interface LockedAccount {
   startingBalance: StartingBalance;
   /** The state AccountLock read, for the rules of a transfer (transfer-pair.ts). */
   state: AccountState;
-  /** The balance at a date, as `AccountsRepository.balanceAt`. */
+  /** The balance at a date (balances.md § Balance at a date). */
   balanceAt(date: CalendarDate): Promise<number>;
   /** The earliest date of a transaction other than the starting balance before `date`. */
   earliestTransactionBefore(date: CalendarDate): Promise<CalendarDate | null>;
@@ -109,6 +114,16 @@ export interface NewAccount {
 }
 
 /**
+ * Reads that go together, such as an account and its balance, see the database
+ * at one moment: in PostgreSQL's default, READ COMMITTED, each query sees what
+ * was committed when it started, so an account deleted between two of them
+ * would show a balance of 0.
+ */
+const ONE_SNAPSHOT = {
+  isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead,
+};
+
+/**
  * The accounts and their balances in the database. The only class of the
  * module that talks to Prisma: it holds no rule and throws no HTTP error.
  * Every model query goes through the scoped client, which adds the user of
@@ -133,13 +148,16 @@ export class AccountsRepository {
     return userId;
   }
 
-  /** The time zone of the user, which decides "today" (D-30). */
-  async userTimeZone(): Promise<string> {
+  /**
+   * The time zone of the user, which decides "today" (D-30); null when the
+   * user is not in the database, as before the seed creates it (D-48).
+   */
+  async userTimeZone(): Promise<string | null> {
     // The extension limits `User` to the row of the user in the context (D-136).
-    const user = await this.prisma.user.findFirstOrThrow({
+    const user = await this.prisma.user.findFirst({
       select: { timeZone: true },
     });
-    return user.timeZone;
+    return user?.timeZone ?? null;
   }
 
   /**
@@ -214,10 +232,12 @@ export class AccountsRepository {
   async findById(id: string): Promise<AccountWithStart | null> {
     const account = await this.prisma.account.findUnique({ where: { id } });
     if (!account) return null;
-    const start = await this.prisma.transaction.findFirstOrThrow({
+    const start = await this.prisma.transaction.findFirst({
       where: { accountId: id, kind: 'STARTING_BALANCE' },
       select: { amount: true, date: true },
     });
+    // Every account has one: without it, the account was deleted meanwhile.
+    if (!start) return null;
     return {
       account,
       startingBalance: { amount: start.amount, date: fromDbDate(start.date) },
@@ -274,41 +294,79 @@ export class AccountsRepository {
     return goalNamesOf(this.prisma, id);
   }
 
-  /** Every account of the user, by name ignoring case, with its starting balance. */
-  async findAll(): Promise<AccountWithStart[]> {
-    const accounts = await this.prisma.account.findMany({
-      orderBy: { nameKey: 'asc' },
-    });
-    const starts = await this.prisma.transaction.findMany({
-      where: { kind: 'STARTING_BALANCE' },
-      select: { accountId: true, amount: true, date: true },
-    });
+  /**
+   * The account with its starting balance and its balance at a date, or null
+   * if the user has no such account. One snapshot, as `findAll`.
+   */
+  async findWithBalance(
+    id: string,
+    date: CalendarDate,
+  ): Promise<AccountWithBalance | null> {
+    const [account, start, sum] = await this.prisma.$transaction(
+      [
+        this.prisma.account.findUnique({ where: { id } }),
+        this.prisma.transaction.findFirst({
+          where: { accountId: id, kind: 'STARTING_BALANCE' },
+          select: { amount: true, date: true },
+        }),
+        this.prisma.transaction.aggregate({
+          where: { accountId: id, date: { lte: toDbDate(date) } },
+          _sum: { amount: true },
+        }),
+      ],
+      ONE_SNAPSHOT,
+    );
+    if (!account) return null;
+    if (!start) throw new Error(`Account ${id} has no starting balance`);
+    return {
+      account,
+      startingBalance: { amount: start.amount, date: fromDbDate(start.date) },
+      balance: sumToCents(sum._sum.amount),
+    };
+  }
+
+  /**
+   * Every account of the user, by name ignoring case, with its starting
+   * balance and its balance at a date: the sum of its transactions dated up
+   * to that date, of every kind (balances.md § Balance at a date). One
+   * snapshot, so an account deleted meanwhile is either there with its
+   * balance or not there.
+   */
+  async findAll(date: CalendarDate): Promise<AccountWithBalance[]> {
+    const [accounts, starts, sums] = await this.prisma.$transaction(
+      [
+        this.prisma.account.findMany({ orderBy: { nameKey: 'asc' } }),
+        this.prisma.transaction.findMany({
+          where: { kind: 'STARTING_BALANCE' },
+          select: { accountId: true, amount: true, date: true },
+        }),
+        this.prisma.transaction.groupBy({
+          by: ['accountId'],
+          where: { date: { lte: toDbDate(date) } },
+          orderBy: { accountId: 'asc' },
+          _sum: { amount: true },
+        }),
+      ],
+      ONE_SNAPSHOT,
+    );
     const startOf = new Map(
       starts.map((s) => [
         s.accountId,
         { amount: s.amount, date: fromDbDate(s.date) },
       ]),
     );
+    const balanceOf = new Map(
+      sums.map((s) => [s.accountId, sumToCents(s._sum?.amount)]),
+    );
     return accounts.map((account) => {
       const startingBalance = startOf.get(account.id);
       if (!startingBalance) {
         throw new Error(`Account ${account.id} has no starting balance`);
       }
-      return { account, startingBalance };
+      // No sum: no transaction up to the date, so the balance is 0.
+      const balance = balanceOf.get(account.id) ?? 0;
+      return { account, startingBalance, balance };
     });
-  }
-
-  /**
-   * The balance of every account of the user at a date, by account id; an
-   * account with no transaction up to that date is missing (its balance is 0).
-   */
-  async balancesAt(date: CalendarDate): Promise<Map<string, number>> {
-    const sums = await this.prisma.transaction.groupBy({
-      by: ['accountId'],
-      where: { date: { lte: toDbDate(date) } },
-      _sum: { amount: true },
-    });
-    return new Map(sums.map((s) => [s.accountId, sumToCents(s._sum.amount)]));
   }
 
   /**
@@ -316,7 +374,7 @@ export class AccountsRepository {
    * which it has transactions: a cumulative sum by date, computed by the
    * database (balances.md § Balance at a date, ADR-0003). Raw SQL, for the
    * window function: it filters on the user of the context itself, so another
-   * user's account has no rows (D-130).
+   * user's account has no rows (D-130), like one that does not exist.
    */
   async history(
     accountId: string,
@@ -330,8 +388,12 @@ export class AccountsRepository {
         WHERE "userId" = ${userId}::uuid AND "accountId" = ${accountId}::uuid
       ),
       opening AS (
-        SELECT COALESCE(SUM("amount"), 0)::bigint AS balance
-        FROM scoped WHERE "date" <= ${from}::date
+        SELECT (
+          SELECT COALESCE(SUM("amount"), 0)::bigint
+          FROM scoped WHERE "date" <= ${from}::date
+        ) AS balance
+        FROM "Account"
+        WHERE "userId" = ${userId}::uuid AND "id" = ${accountId}::uuid
       ),
       daily AS (
         SELECT "date", SUM("amount") AS delta
@@ -349,18 +411,6 @@ export class AccountsRepository {
       date: fromDbDate(row.date),
       balance: sumToCents(row.balance),
     }));
-  }
-
-  /**
-   * The balance of an account at a date: the sum of its transactions dated up
-   * to that date, of every kind (balances.md § Balance at a date).
-   */
-  async balanceAt(accountId: string, date: CalendarDate): Promise<number> {
-    const result = await this.prisma.transaction.aggregate({
-      where: { accountId, date: { lte: toDbDate(date) } },
-      _sum: { amount: true },
-    });
-    return sumToCents(result._sum.amount);
   }
 }
 

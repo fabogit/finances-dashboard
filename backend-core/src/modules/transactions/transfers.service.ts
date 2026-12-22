@@ -112,15 +112,20 @@ export class TransfersService {
           if (row.kind !== 'REGULAR') {
             throw notTransferable('transactionId', row.kind);
           }
-          if (row.amount === 0) throw transferAmountZero();
-          if (!fitsInCents(-row.amount)) throw transferAmountOutOfRange();
+          if (row.amount === 0) throw transferAmountZero('transactionId');
+          if (!fitsInCents(-row.amount)) {
+            throw transferAmountOutOfRange('transactionId');
+          }
           const source = accounts.find((a) => a.id === sourceAccountId)!;
           const target = accounts.find((a) => a.id === targetId)!;
           const date = fromDbDate(row.date);
-          await checkCounterpartDate(ledger, target, date);
+          await checkCounterpartDate(ledger, target, date, 'accountId');
           const crossing = source.isOnBudget !== target.isOnBudget;
-          let sourceCategory =
-            crossing && source.isOnBudget ? row.categoryId : null;
+          // `undefined` keeps the category as it is, `null` clears it. The one
+          // read above is not written back: the account lock does not hold the
+          // category, whose deletion may move the transaction meanwhile (D-141).
+          let sourceCategory: string | null | undefined =
+            crossing && source.isOnBudget ? undefined : null;
           let targetCategory: string | null = null;
           if (dto.categoryId !== undefined) {
             assertCrossing(source, target);
@@ -227,8 +232,9 @@ export class TransfersService {
               await ledger.update(side.id, {
                 kind: 'TRANSFER',
                 payeeId: null,
+                // `undefined` keeps it, as in `fromTransaction`.
                 categoryId:
-                  crossing && stateOf(side).isOnBudget ? side.categoryId : null,
+                  crossing && stateOf(side).isOnBudget ? undefined : null,
                 transferId: counterpart.id,
                 notes,
               }),

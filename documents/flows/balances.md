@@ -57,6 +57,8 @@ Closing an account locks it and the account its balance moves to, and reads unde
 
 A write that holds the account lock can also wait for a row that is not an account: a transaction written on a category whose deletion holds it ([categories § Concurrent writes](categories.md#concurrent-writes), D-141). That wait has the same bound and the same answer, `503 ACCOUNT_BUSY`: the request cannot tell which lock it waited for, and what the client must do is the same, since nothing was written and the same request can be sent again. A deletion that finishes first leaves the category gone, and the write answers the `409 DB_FOREIGN_KEY` of the exception filter (D-143).
 
+Reading takes no lock. An account and its balance are read in one snapshot of the database, so an account deleted meanwhile is answered with its balance or not at all, never with a balance of 0.
+
 ### Debt accounts
 
 A mortgage or a loan is an off-budget account of type `LOAN` with a negative balance: its starting balance is the debt, with a minus sign, and each repayment is a transfer into it. Its balance moves towards zero and lowers the Net Worth while negative.
