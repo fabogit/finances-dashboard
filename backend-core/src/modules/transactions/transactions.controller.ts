@@ -49,6 +49,7 @@ export class TransactionsController {
     'DATE_BEFORE_STARTING_BALANCE',
     'CATEGORY_NOT_ALLOWED',
     'ACCOUNT_CLOSED',
+    'DB_FOREIGN_KEY',
     'ACCOUNT_BUSY',
   )
   create(
@@ -107,6 +108,7 @@ export class TransactionsController {
     'TRANSFER_AMOUNT_ZERO',
     'TRANSFER_AMOUNT_OUT_OF_RANGE',
     'ACCOUNT_CLOSED',
+    'DB_FOREIGN_KEY',
     'ACCOUNT_BUSY',
   )
   update(

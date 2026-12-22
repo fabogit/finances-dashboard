@@ -44,6 +44,7 @@ export class CategoriesController {
   })
   @ApiCategoryErrors(
     'CATEGORY_NAME_TAKEN',
+    'DB_FOREIGN_KEY',
     'UNKNOWN_GROUP',
     'EXPENSE_TYPE_ON_INCOME',
   )
@@ -66,6 +67,7 @@ export class CategoriesController {
     'UNKNOWN_GROUP',
     'INCOME_SPENDING_MISMATCH',
     'EXPENSE_TYPE_ON_INCOME',
+    'DB_FOREIGN_KEY',
     'CATEGORY_BUSY',
   )
   update(

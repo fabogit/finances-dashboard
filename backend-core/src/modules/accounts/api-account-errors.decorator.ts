@@ -90,10 +90,15 @@ const ACCOUNT_ERRORS = {
     description:
       'The difference does not fit in the amount of a transaction (D-59)',
   },
+  DB_FOREIGN_KEY: {
+    status: HttpStatus.CONFLICT,
+    description:
+      'The category of categoryId was deleted by another request while this one ran: nothing was written (D-143)',
+  },
   ACCOUNT_BUSY: {
     status: HttpStatus.SERVICE_UNAVAILABLE,
     description:
-      'Another write held the account lock too long: nothing was written; send the same request again after Retry-After seconds (D-139, D-140)',
+      'Another write held the account lock too long, the database aborted this write to break a deadlock with another, or the accounts to lock for a forced deletion changed twice meanwhile: nothing was written; send the same request again after Retry-After seconds (D-139, D-140, D-141, D-147)',
   },
 } as const;
 

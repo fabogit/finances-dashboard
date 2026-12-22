@@ -153,6 +153,7 @@ export class AccountsController {
     'UNKNOWN_CATEGORY',
     'COUNTERPART_BEFORE_STARTING_BALANCE',
     'CATEGORY_NOT_ALLOWED',
+    'DB_FOREIGN_KEY',
     'ACCOUNT_BUSY',
   )
   close(

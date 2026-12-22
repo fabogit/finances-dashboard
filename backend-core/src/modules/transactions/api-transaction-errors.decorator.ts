@@ -94,10 +94,15 @@ const TRANSACTION_ERRORS = {
     description:
       'The other side of the transfer would get the opposite amount, which does not fit in an amount (D-59)',
   },
+  DB_FOREIGN_KEY: {
+    status: HttpStatus.CONFLICT,
+    description:
+      'The category or the payee of the body was deleted by another request while this one ran: nothing was written (D-143)',
+  },
   ACCOUNT_BUSY: {
     status: HttpStatus.SERVICE_UNAVAILABLE,
     description:
-      'Another write held the account lock too long, or the database aborted this write to break a deadlock with another: nothing was written; send the same request again after Retry-After seconds (D-139, D-140, D-141)',
+      'Another write held the account lock too long, the database aborted this write to break a deadlock with another, or the accounts of the transaction changed twice meanwhile: nothing was written; send the same request again after Retry-After seconds (D-139, D-140, D-141, D-144)',
   },
 } as const;
 

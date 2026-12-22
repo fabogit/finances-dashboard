@@ -43,6 +43,7 @@ export class TransfersController {
     'COUNTERPART_BEFORE_STARTING_BALANCE',
     'CATEGORY_NOT_ALLOWED',
     'ACCOUNT_CLOSED',
+    'DB_FOREIGN_KEY',
     'ACCOUNT_BUSY',
   )
   create(
@@ -70,6 +71,7 @@ export class TransfersController {
     'COUNTERPART_BEFORE_STARTING_BALANCE',
     'CATEGORY_NOT_ALLOWED',
     'ACCOUNT_CLOSED',
+    'DB_FOREIGN_KEY',
     'ACCOUNT_BUSY',
   )
   fromTransaction(

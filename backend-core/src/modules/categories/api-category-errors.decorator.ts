@@ -55,6 +55,11 @@ const CATEGORY_ERRORS = {
     description:
       'A 50/30/20 classification on a category of an income group: it classifies spending only (D-62, D-74)',
   },
+  DB_FOREIGN_KEY: {
+    status: HttpStatus.CONFLICT,
+    description:
+      'The group of groupId was deleted by another request while this one ran: nothing was written (D-143)',
+  },
   CATEGORY_BUSY: {
     status: HttpStatus.SERVICE_UNAVAILABLE,
     description:
