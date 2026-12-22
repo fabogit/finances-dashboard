@@ -198,8 +198,8 @@ export class AccountsService {
    * are checked even when there is nothing to move (D-143).
    */
   async close(id: string, dto: CloseAccountDto): Promise<AccountClosure> {
-    const targetId = dto.transferAccountId?.toLowerCase();
-    if (targetId === id.toLowerCase()) {
+    const targetId = dto.transferAccountId;
+    if (targetId === id) {
       throw transferSameAccount('transferAccountId');
     }
     const today = await this.today();
@@ -259,7 +259,7 @@ export class AccountsService {
       );
     } catch (error) {
       if (error instanceof AccountMissingError) {
-        if (error.ids.includes(id.toLowerCase())) throw accountNotFound();
+        if (error.ids.includes(id)) throw accountNotFound();
         throw unknownReference('transferAccountId', 'UNKNOWN_ACCOUNT');
       }
       throw translate(error);
@@ -358,8 +358,7 @@ export class AccountsService {
       } catch (error) {
         const changed =
           error instanceof CounterpartAccountsChangedError ||
-          (error instanceof AccountMissingError &&
-            !error.ids.includes(id.toLowerCase()));
+          (error instanceof AccountMissingError && !error.ids.includes(id));
         if (!changed) throw translate(error);
         if (attempt > 0) throw accountBusy();
       }

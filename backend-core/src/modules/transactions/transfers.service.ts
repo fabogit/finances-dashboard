@@ -45,7 +45,7 @@ export class TransfersService {
 
   /** Records a transfer by hand, both sides on the date given (D-24). */
   async create(dto: CreateTransferDto): Promise<TransferPair> {
-    if (dto.fromAccountId.toLowerCase() === dto.toAccountId.toLowerCase()) {
+    if (dto.fromAccountId === dto.toAccountId) {
       throw transferSameAccount('toAccountId');
     }
     let pair: [Transaction, Transaction];
@@ -69,7 +69,7 @@ export class TransfersService {
       );
     } catch (error) {
       if (error instanceof AccountMissingError) {
-        const field = error.ids.includes(dto.fromAccountId.toLowerCase())
+        const field = error.ids.includes(dto.fromAccountId)
           ? 'fromAccountId'
           : 'toAccountId';
         throw unknownReference(field, 'UNKNOWN_ACCOUNT');
@@ -94,7 +94,7 @@ export class TransfersService {
       throw unknownReference('transactionId', 'UNKNOWN_TRANSACTION');
     }
     const [sourceAccountId] = accountIds;
-    const targetId = dto.accountId.toLowerCase();
+    const targetId = dto.accountId;
     if (sourceAccountId === targetId) {
       throw transferSameAccount('accountId');
     }
@@ -174,7 +174,7 @@ export class TransfersService {
    * order of id.
    */
   async link(dto: LinkTransferDto): Promise<TransferPair> {
-    const ids = dto.transactionIds.map((id) => id.toLowerCase());
+    const ids = dto.transactionIds;
     const accountIds: string[] = [];
     for (const [index, id] of ids.entries()) {
       const accounts = await this.transactions.accountsOf(id);

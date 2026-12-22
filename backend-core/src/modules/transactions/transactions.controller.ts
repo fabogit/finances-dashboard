@@ -11,10 +11,10 @@ import {
   SerializeOptions,
 } from '@nestjs/common';
 import { ApiResponse, ApiTags } from '@nestjs/swagger';
+import { idSchema } from '../../common/id.schema.js';
 import { ApiTransactionErrors } from './api-transaction-errors.decorator.js';
 import { createTransactionSchema } from './dto/create-transaction.dto.js';
 import type { CreateTransactionDto } from './dto/create-transaction.dto.js';
-import { transactionIdSchema } from './dto/transaction-fields.js';
 import { updateTransactionSchema } from './dto/update-transaction.dto.js';
 import type { UpdateTransactionDto } from './dto/update-transaction.dto.js';
 import {
@@ -83,7 +83,7 @@ export class TransactionsController {
   })
   @ApiTransactionErrors('TRANSACTION_NOT_FOUND')
   get(
-    @Param('id', { schema: transactionIdSchema }) id: string,
+    @Param('id', { schema: idSchema }) id: string,
   ): Promise<TransactionResponse> {
     return this.transactions.get(id);
   }
@@ -112,7 +112,7 @@ export class TransactionsController {
     'ACCOUNT_BUSY',
   )
   update(
-    @Param('id', { schema: transactionIdSchema }) id: string,
+    @Param('id', { schema: idSchema }) id: string,
     @Body({ schema: updateTransactionSchema }) dto: UpdateTransactionDto,
   ): Promise<TransactionResponse> {
     return this.transactions.update(id, dto);
@@ -131,9 +131,7 @@ export class TransactionsController {
     'ACCOUNT_CLOSED',
     'ACCOUNT_BUSY',
   )
-  remove(
-    @Param('id', { schema: transactionIdSchema }) id: string,
-  ): Promise<void> {
+  remove(@Param('id', { schema: idSchema }) id: string): Promise<void> {
     return this.transactions.remove(id);
   }
 }

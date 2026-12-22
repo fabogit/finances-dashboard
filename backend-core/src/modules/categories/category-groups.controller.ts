@@ -10,11 +10,11 @@ import {
   SerializeOptions,
 } from '@nestjs/common';
 import { ApiResponse, ApiTags } from '@nestjs/swagger';
+import { idSchema } from '../../common/id.schema.js';
 import { ApiCategoryErrors } from './api-category-errors.decorator.js';
 import { CategoriesService } from './categories.service.js';
 import { createCategoryGroupSchema } from './dto/create-category-group.dto.js';
 import type { CreateCategoryGroupDto } from './dto/create-category-group.dto.js';
-import { idSchema } from './dto/category-fields.js';
 import {
   categoryGroupResponseSchema,
   groupDeletionPreviewSchema,

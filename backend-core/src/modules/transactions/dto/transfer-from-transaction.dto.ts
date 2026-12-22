@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { idSchema } from '../../../common/id.schema.js';
 
 /**
  * Turning a REGULAR transaction into the first side of a transfer (R7,
@@ -9,12 +10,12 @@ import { z } from 'zod';
  */
 export const transferFromTransactionSchema = z
   .object({
-    transactionId: z.uuid(),
-    accountId: z.uuid().meta({
+    transactionId: idSchema,
+    accountId: idSchema.meta({
       description:
         'The account of the counterpart, other than the transaction’s',
     }),
-    categoryId: z.uuid().optional().meta({
+    categoryId: idSchema.optional().meta({
       description:
         'Only for a transfer between an on-budget and an off-budget account: it goes on the on-budget side (D-71); without it, the transaction keeps its category only if it is that side',
     }),

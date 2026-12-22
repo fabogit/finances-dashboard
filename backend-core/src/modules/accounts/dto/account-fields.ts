@@ -31,6 +31,3 @@ export const institutionSchema = z
   .max(INSTITUTION_MAX_LENGTH)
   .check(noNulCharacter)
   .meta({ example: 'Fineco Bank' });
-
-/** The id of an account in a path. */
-export const accountIdSchema = z.uuid();

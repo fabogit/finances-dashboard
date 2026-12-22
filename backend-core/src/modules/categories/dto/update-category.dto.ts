@@ -1,9 +1,6 @@
 import { z } from 'zod';
-import {
-  categoryNameSchema,
-  expenseTypeSchema,
-  idSchema,
-} from './category-fields.js';
+import { idSchema } from '../../../common/id.schema.js';
+import { categoryNameSchema, expenseTypeSchema } from './category-fields.js';
 
 /**
  * Renaming a category, moving it to another group or changing its 50/30/20

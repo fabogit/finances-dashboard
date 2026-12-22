@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { idSchema } from '../../../common/id.schema.js';
 import { calendarDateSchema } from '../../../common/calendar-date.js';
 import { centsSchema } from '../../../common/money.schema.js';
 import { noNulCharacter } from '../../../common/text.schema.js';
@@ -24,7 +25,7 @@ export const SEARCH_MAX_IDS = 100;
 export const SEARCH_TEXT_MAX_LENGTH = 100;
 
 /** A list of ids, where `null` stands for "none" (uncategorised, no payee). */
-const idsOrNone = z.array(z.uuid().nullable()).min(1).max(SEARCH_MAX_IDS);
+const idsOrNone = z.array(idSchema.nullable()).min(1).max(SEARCH_MAX_IDS);
 
 /**
  * The search of transactions (D-40): every filter is optional, the filters
@@ -33,7 +34,7 @@ const idsOrNone = z.array(z.uuid().nullable()).min(1).max(SEARCH_MAX_IDS);
  */
 export const searchTransactionsSchema = z
   .object({
-    accountIds: z.array(z.uuid()).min(1).max(SEARCH_MAX_IDS).optional(),
+    accountIds: z.array(idSchema).min(1).max(SEARCH_MAX_IDS).optional(),
     kinds: z
       .array(transactionKindSchema)
       .min(1)

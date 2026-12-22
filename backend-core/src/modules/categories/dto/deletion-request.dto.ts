@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { idSchema } from './category-fields.js';
+import { idSchema } from '../../../common/id.schema.js';
 
 /**
  * The target of a deletion, for its preview and its confirmation
