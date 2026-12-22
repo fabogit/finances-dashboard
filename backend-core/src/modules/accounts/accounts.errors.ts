@@ -99,6 +99,19 @@ export function transferAccountRequired(
 }
 
 /**
+ * Closing an on-budget account into an off-budget one moves its balance out
+ * of the budget: that transfer counts as spending or income (D-71), so its
+ * category is asked for, as Actual Budget's closing dialog asks for it
+ * (D-147). The other way round, into the budget, it is not.
+ */
+export function closingCategoryRequired(): UnprocessableEntityException {
+  return new UnprocessableEntityException(
+    'categoryId: the balance leaves the budget for an off-budget account, so the closing transfer needs a category (D-147)',
+    'CATEGORY_REQUIRED',
+  );
+}
+
+/**
  * The balance to move does not fit in the amount of a transaction (D-59), so
  * no closing transfer can carry it; no value of the body changes that.
  */

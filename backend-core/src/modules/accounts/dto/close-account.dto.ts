@@ -14,7 +14,7 @@ export const closeAccountSchema = z
     }),
     categoryId: z.uuid().optional().meta({
       description:
-        'The category of the on-budget side of a closing transfer that crosses the on/off-budget boundary (D-71)',
+        'The category of the on-budget side of a closing transfer that crosses the on/off-budget boundary (D-71); needed when an on-budget account closes into an off-budget one (D-147)',
     }),
   })
   .meta({ id: 'CloseAccount' });

@@ -215,6 +215,52 @@ describe('Account lifecycle (E2E)', () => {
       // "November's spending includes 300.00": analytics (#95) reads this category.
     });
 
+    it('closing an on-budget account into an off-budget account needs a category, as in Actual Budget', async () => {
+      const oldChecking = await openAccount(ledger, {
+        name: 'Old checking',
+        amount: 30000,
+      });
+      const brokerage = await openAccount(ledger, {
+        name: 'Brokerage',
+        type: 'INVESTMENT',
+        isOnBudget: false,
+      });
+
+      const body = await close(
+        oldChecking,
+        { transferAccountId: brokerage },
+        422,
+      );
+
+      expect(refusal(body).error).toBe('CATEGORY_REQUIRED');
+      expect(refusal(body).message).toMatch(/^categoryId:/);
+      expect(await transactionsOf(oldChecking)).toBe(1);
+      expect(await transactionsOf(brokerage)).toBe(1);
+      const res = await request(ledger.server)
+        .get(`${ACCOUNTS}/${oldChecking}`)
+        .expect(200);
+      expect((res.body as AccountBody).closedAt).toBeNull();
+    });
+
+    it('closing an off-budget account into an on-budget account needs no category', async () => {
+      const brokerage = await openAccount(ledger, {
+        name: 'Brokerage',
+        type: 'INVESTMENT',
+        isOnBudget: false,
+        amount: 30000,
+      });
+      const checking = await openAccount(ledger, { name: 'Checking' });
+
+      const { closingTransfer } = (await close(brokerage, {
+        transferAccountId: checking,
+      })) as ClosureBody;
+
+      expect(closingTransfer).toMatchObject({
+        from: { accountId: brokerage, amount: -30000, categoryId: null },
+        to: { accountId: checking, amount: 30000, categoryId: null },
+      });
+    });
+
     it('a category on a closing transfer that does not cross the boundary is refused, and nothing is written', async () => {
       const oldChecking = await openAccount(ledger, {
         name: 'Old checking',

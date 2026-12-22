@@ -32,6 +32,11 @@ export const ACCOUNT_ERRORS = {
     description:
       'The balance to move does not fit in the amount of a transaction (D-59)',
   },
+  CATEGORY_REQUIRED: {
+    status: HttpStatus.UNPROCESSABLE_ENTITY,
+    description:
+      'The balance of an on-budget account leaves the budget for an off-budget account: categoryId names the category it counts in, as in Actual Budget (D-147)',
+  },
   TRANSFER_ACCOUNT_REQUIRED: {
     status: HttpStatus.UNPROCESSABLE_ENTITY,
     description:

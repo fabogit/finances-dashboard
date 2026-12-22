@@ -24,6 +24,7 @@ import {
   accountHasGoal,
   accountHasTransactions,
   closingBalanceOutOfRange,
+  closingCategoryRequired,
   transferAccountRequired,
   AccountBusyError,
   AccountMissingError,
@@ -210,6 +211,13 @@ export class AccountsService {
             if (!target) throw transferAccountRequired(balance);
             if (target.closedAt) {
               throw accountClosed(await writer.accountName(target.id));
+            }
+            if (
+              account.state.isOnBudget &&
+              !target.state.isOnBudget &&
+              dto.categoryId === undefined
+            ) {
+              throw closingCategoryRequired();
             }
             if (!fitsInCents(balance) || !fitsInCents(-balance)) {
               throw closingBalanceOutOfRange(balance);
