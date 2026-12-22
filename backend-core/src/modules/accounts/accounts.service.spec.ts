@@ -226,6 +226,26 @@ describe('AccountsService', () => {
       expect(removeForced).toHaveBeenCalledTimes(1);
     });
 
+    it('does not start again when a transfer went away meanwhile: it holds every lock it needs', async () => {
+      const removeForced = vi.fn(() => Promise.resolve());
+      const none = {
+        transactions: 1,
+        counterparts: 0,
+        counterpartAccountIds: [],
+      };
+      const repository = fakeRepository({
+        forcedDeletion: () => Promise.resolve(none),
+        removeForced,
+      });
+      repository.counterpartAccountIds.mockResolvedValue([OTHER_ID]);
+
+      expect(await serviceWith(repository).removeForced(ACCOUNT_ID)).toEqual(
+        none,
+      );
+      expect(repository.withLockedAccounts).toHaveBeenCalledTimes(1);
+      expect(removeForced).toHaveBeenCalledTimes(1);
+    });
+
     it('starts again once when the account of another side is gone meanwhile', async () => {
       const repository = fakeRepository();
       const lockAll = repository.withLockedAccounts.getMockImplementation()!;

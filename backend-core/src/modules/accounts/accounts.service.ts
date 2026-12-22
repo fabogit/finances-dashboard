@@ -317,9 +317,10 @@ export class AccountsService {
    * transfers become REGULAR transactions on their accounts, open or closed
    * (L-Q11), and no balance moves. Under the lock of the account and of the
    * accounts of those other sides, in order of id (D-139): they are read
-   * first, then again under the lock, and if they changed meanwhile (a
-   * transfer written or deleted, an account gone) the deletion starts again
-   * once, then answers ACCOUNT_BUSY, as a write on a transaction (D-144).
+   * first, then again under the lock, and if one is not locked (a transfer
+   * written meanwhile) or a locked one is gone, the deletion starts again
+   * once, then answers ACCOUNT_BUSY, as a write on a transaction (D-144); a
+   * transfer deleted meanwhile only leaves a lock unused.
    * Never for an account a savings goal uses (D-106).
    */
   async removeForced(id: string): Promise<ForcedDeletion> {
@@ -332,9 +333,12 @@ export class AccountsService {
             const goals = await account.goalNames();
             if (goals.length > 0) throw accountHasGoal(goals);
             const deletion = await account.forcedDeletion();
-            if (deletion.counterpartAccountIds.join() !== others.join()) {
-              throw new CounterpartAccountsChangedError();
-            }
+            // A transfer gone meanwhile leaves a lock unused, which is
+            // harmless; one written meanwhile has an account not locked.
+            const unlocked = deletion.counterpartAccountIds.some(
+              (other) => !others.includes(other),
+            );
+            if (unlocked) throw new CounterpartAccountsChangedError();
             await account.removeForced();
             return deletion;
           },

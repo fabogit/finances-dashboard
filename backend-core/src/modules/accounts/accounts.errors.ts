@@ -33,10 +33,10 @@ export class AccountMissingError extends Error {
 }
 
 /**
- * The accounts of the other sides of an account's transfers changed between
- * the read that chose the locks of a forced deletion and the read under them:
- * a transfer was written or deleted meanwhile. The deletion starts again
- * once, then answers ACCOUNT_BUSY (D-144).
+ * The other sides of an account's transfers include an account that the
+ * forced deletion did not lock: a transfer was written between the read that
+ * chose the locks and the read under them. The deletion starts again once,
+ * then answers ACCOUNT_BUSY (D-144, D-147).
  */
 export class CounterpartAccountsChangedError extends Error {
   constructor() {
