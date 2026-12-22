@@ -1,7 +1,8 @@
 import { z } from 'zod';
 import { calendarDateSchema } from '../../../common/calendar-date.js';
 import { centsSchema } from '../../../common/money.schema.js';
-import { noNulCharacter, transactionKindSchema } from './transaction-fields.js';
+import { noNulCharacter } from '../../../common/text.schema.js';
+import { transactionKindSchema } from './transaction-fields.js';
 
 /**
  * The transactions a page answers when the search names no `limit`: enough
@@ -54,7 +55,7 @@ export const searchTransactionsSchema = z
       .trim()
       .min(1)
       .max(SEARCH_TEXT_MAX_LENGTH)
-      .refine(noNulCharacter.check, { error: noNulCharacter.error })
+      .check(noNulCharacter)
       .optional()
       .meta({
         description:
@@ -63,7 +64,7 @@ export const searchTransactionsSchema = z
     limit: z.int().min(1).max(SEARCH_MAX_LIMIT).optional().meta({
       default: SEARCH_DEFAULT_LIMIT,
     }),
-    cursor: z.string().min(1).max(500).optional().meta({
+    cursor: z.string().min(1).max(500).check(noNulCharacter).optional().meta({
       description: 'The nextCursor of the previous page, with the same filters',
     }),
   })

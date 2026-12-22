@@ -1,5 +1,6 @@
 import { AccountType } from '@prisma/client';
 import { z } from 'zod';
+import { noNulCharacter } from '../../../common/text.schema.js';
 
 /**
  * The longest account name, after trimming: 100 characters hold any real bank
@@ -16,6 +17,7 @@ export const accountNameSchema = z
   .trim()
   .min(1)
   .max(ACCOUNT_NAME_MAX_LENGTH)
+  .check(noNulCharacter)
   .meta({ example: 'Fineco' });
 
 /** What the account is, for grouping in the Net Worth (D-61). */
@@ -27,6 +29,7 @@ export const institutionSchema = z
   .trim()
   .min(1)
   .max(INSTITUTION_MAX_LENGTH)
+  .check(noNulCharacter)
   .meta({ example: 'Fineco Bank' });
 
 /** The id of an account in a path. */

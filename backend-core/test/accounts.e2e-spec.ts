@@ -215,6 +215,17 @@ describe('Accounts (E2E)', () => {
         { institution: 'x'.repeat(101) },
         /^institution: /,
       ],
+      // PostgreSQL text holds no NUL character: refused as a field, not a 500.
+      [
+        'a NUL character in the name',
+        { name: 'Fine\u0000co' },
+        /^name: must not contain a NUL character$/,
+      ],
+      [
+        'a NUL character in the institution',
+        { institution: 'Fineco\u0000' },
+        /^institution: must not contain a NUL character$/,
+      ],
     ])('answers 400 naming the field to %s', async (_, overrides, message) => {
       const res = await request(ledger.server)
         .post(ACCOUNTS)
@@ -418,6 +429,27 @@ describe('Accounts (E2E)', () => {
       expect(res.body).toMatchObject({
         name: 'Old savings (closed)',
         closedAt: '2026-11-01',
+      });
+    });
+
+    it('answers 400 naming the field to a NUL character in the name or the institution', async () => {
+      const fineco = await open(opening({ institution: 'Fineco Bank' }));
+
+      // PostgreSQL text holds no NUL character: refused as a field, not a 500.
+      for (const field of ['name', 'institution']) {
+        const res = await patch(fineco.id, { [field]: 'Fine\u0000co' }).expect(
+          400,
+        );
+        expect((res.body as { message: string }).message).toBe(
+          `${field}: must not contain a NUL character`,
+        );
+      }
+      const stored = await ledger.db.account.findUniqueOrThrow({
+        where: { id: fineco.id },
+      });
+      expect(stored).toMatchObject({
+        name: 'Fineco',
+        institution: 'Fineco Bank',
       });
     });
 
