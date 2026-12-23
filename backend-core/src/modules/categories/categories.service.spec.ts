@@ -15,15 +15,16 @@ import {
   ReferenceCounts,
 } from './categories.repository.js';
 import { CategoriesService } from './categories.service.js';
+import { testId } from '../../../test/support/ids.js';
 
-const USER_ID = '3f2b8c1a-6d4e-4b7a-9c05-1e8f7a2d5b90';
-const FOOD = '1a2b3c4d-0000-4000-8000-000000000001';
-const TRANSPORT = '1a2b3c4d-0000-4000-8000-000000000002';
-const SALARY = '1a2b3c4d-0000-4000-8000-000000000003';
-const RESTAURANTS = '5e6f7a8b-0000-4000-8000-00000000000a';
-const GROCERIES = '5e6f7a8b-0000-4000-8000-00000000000b';
-const FUEL = '5e6f7a8b-0000-4000-8000-00000000000c';
-const WAGES = '5e6f7a8b-0000-4000-8000-00000000000d';
+const USER_ID = testId('user');
+const FOOD = testId('food');
+const TRANSPORT = testId('transport');
+const SALARY = testId('salary');
+const RESTAURANTS = testId('restaurants');
+const GROCERIES = testId('groceries');
+const FUEL = testId('fuel');
+const WAGES = testId('wages');
 
 const group = (id: string, name: string, isIncome = false): CategoryGroup => ({
   id,

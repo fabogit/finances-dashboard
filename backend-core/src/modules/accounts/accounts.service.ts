@@ -313,9 +313,10 @@ export class AccountsService {
   }
 
   /**
-   * What a forced deletion would do (D-80, L-Q14), for the warning the client
-   * shows first (BAL-12): read without the lock, it writes nothing. Refused,
-   * like the deletion, for an account a savings goal uses (D-106).
+   * What a forced deletion would do (D-80, balances.md § API), for the
+   * warning the client shows first (BAL-12): read without the lock, it writes
+   * nothing. Refused, like the deletion, for an account a savings goal uses
+   * (D-106).
    */
   async previewForcedDeletion(id: string): Promise<ForcedDeletion> {
     await this.find(id);
@@ -327,7 +328,7 @@ export class AccountsService {
   /**
    * Deletes an account with its transactions (D-80): the other sides of its
    * transfers become REGULAR transactions on their accounts, open or closed
-   * (L-Q11), and no balance moves. Under the lock of the account and of the
+   * (D-147), and no balance moves. Under the lock of the account and of the
    * accounts of those other sides, in order of id (D-139): they are read
    * first, then again under the lock, and if one is not locked (a transfer
    * written meanwhile) or a locked one is gone, the deletion starts again
@@ -423,8 +424,8 @@ export class AccountsService {
   }
 
   /**
-   * The balance history over a range: from the starting balance, or today if
-   * it is dated later, to today, unless the query says otherwise. Before the
+   * The balance history over a range: by default from the starting balance, or
+   * from `to` if the starting balance is dated after it, to today. Before the
    * starting balance the balance is 0, as at a date (balances.md § Edge
    * cases).
    */
@@ -443,7 +444,8 @@ export class AccountsService {
       );
     }
     const points = await this.accounts.history(id, from, to);
-    // The first point is always there: the account was deleted meanwhile.
+    // The first point is always there: without it, the account was deleted
+    // meanwhile.
     if (points.length === 0) throw accountNotFound();
     return { accountId: id, from, to, points };
   }

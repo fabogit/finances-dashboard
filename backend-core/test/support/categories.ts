@@ -214,9 +214,10 @@ export async function referencesTo(
 /**
  * Runs `write` in a database transaction of the test and keeps it open, not
  * committed, while `during` runs; then commits it. The write that a request
- * of #74 or of the rules could make at the same moment as a deletion: its
- * foreign key holds a `FOR KEY SHARE` lock on the category it points to until
- * it commits, which a deletion that locks the category waits for.
+ * recording a transaction, or a rule (#79), could make at the same moment as a
+ * deletion: its foreign key holds a `FOR KEY SHARE` lock on the category it
+ * points to until it commits, which a deletion that locks the category waits
+ * for.
  */
 export async function holdUncommittedWrite(
   db: PrismaClient,

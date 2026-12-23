@@ -22,7 +22,7 @@ import type {
  * under the lock of both accounts: by hand (TransfersService) and the closing
  * transfer of an account (#134, AccountsService). The accounts module imports
  * this file, not the transactions module, so the module graph stays one-way:
- * from accounts it imports only types and errors, never a service or a
+ * from accounts it imports only types, never an error, a service or a
  * repository (architecture § Backend core modules). What the closing
  * transfer answers with, and the errors it shares with a transfer by hand,
  * are re-exported here, so that this file stays the one way in.

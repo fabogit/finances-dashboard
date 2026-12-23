@@ -320,9 +320,10 @@ export class CategoriesRepository {
 
   /**
    * Runs `work` in an interactive transaction whose lock waits are bounded by
-   * ROW_LOCK_TIMEOUT_MS (`SET LOCAL lock_timeout`); a wait that runs out, or
-   * a transaction that cannot start or finish in time, writes nothing and
-   * throws CategoryBusyError (src/common/row-lock.ts).
+   * ROW_LOCK_TIMEOUT_MS (`SET LOCAL lock_timeout`); a wait that runs out, a
+   * transaction that cannot start or finish in time, or one the database
+   * aborts to break a deadlock (D-141), writes nothing and throws
+   * CategoryBusyError (src/common/row-lock.ts).
    */
   private async locking<T>(
     work: (tx: ScopedTransaction) => Promise<T>,

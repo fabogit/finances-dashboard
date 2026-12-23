@@ -15,13 +15,13 @@ import {
   balanceAt,
   createCategory,
   ErrorBody,
-  MISSING_ID,
   openAccount,
   TRANSACTIONS,
   TransactionBody,
   TransferBody,
   TRANSFERS,
 } from './support/transactions.js';
+import { MISSING_ID } from './support/ids.js';
 
 /** Today in the examples: 2026-11-01, in the user's time zone (Europe/Rome). */
 const NOW = new Date('2026-11-01T12:00:00.000Z');
@@ -33,7 +33,7 @@ interface AccountBody {
   balance: number;
 }
 
-/** What a forced deletion answers, and its preview (L-Q14). */
+/** What a forced deletion answers, and its preview (balances.md § API). */
 interface ForcedDeletionBody {
   transactions: number;
   counterparts: number;
@@ -509,13 +509,14 @@ describe('Account lifecycle (E2E)', () => {
   });
 
   describe('forced deletion (D-80)', () => {
-    /** Previews, then confirms, the forced deletion of an account. */
+    /** Previews the forced deletion of an account; answers the body. */
     const preview = async (id: string, status = 200) =>
       (
         await request(ledger.server)
           .post(`${ACCOUNTS}/${id}/forced-deletion/preview`)
           .expect(status)
       ).body as unknown;
+    /** Deletes an account by force; answers the body. */
     const force = async (id: string, status = 200) =>
       (
         await request(ledger.server)
@@ -610,7 +611,7 @@ describe('Account lifecycle (E2E)', () => {
       });
     });
 
-    it('L-Q11: a closed account is deleted by force, and its counterparts on a closed account are converted too, the accounts in order of id', async () => {
+    it('D-147: a closed account is deleted by force, and its counterparts on a closed account are converted too, the accounts in order of id', async () => {
       const oldSavings = await openAccount(ledger, {
         name: 'Old savings',
         amount: 30000,

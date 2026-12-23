@@ -16,6 +16,11 @@ import { Env } from './common/env.schema.js';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter.js';
 import { RetryAfterInterceptor } from './common/resource-busy.js';
 
+/**
+ * What the HTTP application needs besides its modules: security headers, CORS,
+ * the two validation systems, the error filter and the `/api/v1` prefix. The
+ * end-to-end tests call it too, so that they run on what `main.ts` starts.
+ */
 export function configureApp(app: INestApplication): void {
   const configService = app.get<ConfigService<Env, true>>(ConfigService);
 

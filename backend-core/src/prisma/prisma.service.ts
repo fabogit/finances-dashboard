@@ -20,6 +20,9 @@ import type { ScopedPrismaClient } from './prisma.extension.js';
 
 export type PrismaService = ScopedPrismaClient;
 
-// A class, so that Nest can use it as a token and `app.get()` infers its type.
+/**
+ * The injection token of the scoped client. A class, so that Nest can use it
+ * as a token and `app.get()` infers its type.
+ */
 export const PrismaService =
   class {} as unknown as abstract new () => ScopedPrismaClient;

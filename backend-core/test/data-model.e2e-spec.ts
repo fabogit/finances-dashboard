@@ -30,7 +30,7 @@ describe('Data model (E2E, database)', () => {
     const userId = await createUser(prisma);
     const accountId = await createAccount(prisma, userId, 'Checking');
 
-    // A payment dated 01/11/2026 at 00:30: in UTC the same instant in Rome
+    // A payment dated 01/11/2026 at 00:30 in Rome: in UTC the same instant
     // falls on 31 October.
     const { id } = await prisma.transaction.create({
       data: {

@@ -11,12 +11,12 @@ import {
   balanceAt,
   createCategory,
   ErrorBody,
-  MISSING_ID,
   openAccount,
   TransactionBody,
   TRANSACTIONS,
   writePayee,
 } from './support/transactions.js';
+import { MISSING_ID } from './support/ids.js';
 
 // The examples of the balances and categories flows that a transaction route
 // covers (documents/flows/balances.md, categories.md), and the rules of a
@@ -236,7 +236,7 @@ describe('Transactions (E2E)', () => {
       expect(await ledger.db.transaction.count()).toBe(1);
     });
 
-    it('accepts an amount of 0 on a REGULAR transaction (K-Q10)', async () => {
+    it('accepts an amount of 0 on a REGULAR transaction (D-145)', async () => {
       const checking = await openAccount(ledger, { name: 'Checking' });
       const body = await created({
         accountId: checking,
@@ -246,7 +246,7 @@ describe('Transactions (E2E)', () => {
       expect(body.amount).toBe(0);
     });
 
-    it('refuses empty notes, notes past their length (R3), and a NUL character', async () => {
+    it('refuses empty notes, notes past their length, and a NUL character', async () => {
       const checking = await openAccount(ledger, { name: 'Checking' });
       // PostgreSQL text holds no NUL character: refused as a field, not a 500.
       for (const notes of ['   ', 'x'.repeat(501), 'rent\u0000']) {
@@ -360,7 +360,7 @@ describe('Transactions (E2E)', () => {
       expect((read.body as TransactionBody).notes).toBe('Rent');
     });
 
-    it('refuses to move a transaction to another account (K-Q9)', async () => {
+    it('refuses to move a transaction to another account (D-145)', async () => {
       const checking = await openAccount(ledger, { name: 'Checking' });
       const deposit = await openAccount(ledger, { name: 'Deposit' });
       const row = await created({
@@ -549,7 +549,7 @@ describe('Transactions (E2E)', () => {
       });
     });
 
-    it('edits and deletes an adjustment like a regular transaction, with no payee (K-Q12, K-Q19)', async () => {
+    it('edits and deletes an adjustment like a regular transaction, with no payee (D-69, balances.md § API)', async () => {
       const { checking, adjustment } = await reconciled();
       const payee = await writePayee(ledger, 'Bank');
 

@@ -29,14 +29,14 @@ export interface BootstrapGroup {
 
 /**
  * The groups and categories every new user starts with (D-28, D-134, CAT-8).
- * The spec leaves the list to the seed (D-31): the names are the ones its
- * examples use ("Food › Groceries", "Bank › Fees", "Savings › Interest",
+ * This file defines the list (D-134): the names are the ones the examples of
+ * the spec use ("Food › Groceries", "Bank › Fees", "Savings › Interest",
  * "Home › Other", "Car › Other"), in English like the rest of the product.
  *
- * - One income group; every other group is spending (CAT-13).
- * - `Other` in each spending group is where a transaction goes when nothing
- *   fits, and the category the specs use to talk about names that repeat across
- *   groups (CAT-12).
+ * - One income group; every other group is spending (D-74).
+ * - `Other`, in every spending group except `Savings`, is where a transaction
+ *   goes when nothing fits, and the category the specs use to talk about names
+ *   that repeat across groups (CAT-12).
  * - `expenseType` is set where the 50/30/20 split is obvious (rent, utilities,
  *   groceries are needs; restaurants, travel, subscriptions are wants; saving
  *   and investing are savings) and left out elsewhere.

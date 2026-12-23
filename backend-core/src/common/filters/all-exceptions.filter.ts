@@ -36,6 +36,12 @@ interface ErrorResponseObject {
   error: string;
 }
 
+/**
+ * Answers every error with the body `ApiError`: an HTTP exception with its own
+ * status and code, the database errors a request can cause with a `DB_…` code
+ * (D-137), and anything else with a generic `500`, whose detail goes only to
+ * the log.
+ */
 @Catch()
 export class AllExceptionsFilter implements ExceptionFilter {
   private readonly logger = new Logger(AllExceptionsFilter.name);

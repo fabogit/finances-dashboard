@@ -34,7 +34,8 @@ const expectSecurityHeaders = (res: request.Response) => {
 
 // Built with NestFactory, as in main.ts: a TestingModule instantiates
 // ServeStaticModule before the HTTP adapter exists, so it would serve nothing.
-// TestAppModule adds the test-only routes, as the core has no domain route.
+// TestAppModule adds the test-only routes, so that these tests depend on no
+// domain module.
 const startApp = async (corsOrigin?: string): Promise<INestApplication> => {
   const app = await NestFactory.create(TestAppModule, new NodeAdapter(), {
     logger: false,

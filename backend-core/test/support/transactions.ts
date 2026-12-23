@@ -14,9 +14,6 @@ export const ACCOUNTS = '/api/v1/accounts';
 export const TRANSACTIONS = '/api/v1/transactions';
 export const TRANSFERS = '/api/v1/transfers';
 
-/** An id no row has. */
-export const MISSING_ID = '00000000-0000-4000-8000-000000000000';
-
 /** A transaction as the API answers it. */
 export interface TransactionBody {
   id: string;

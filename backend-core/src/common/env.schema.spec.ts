@@ -7,6 +7,7 @@ import {
   MAX_SCIENCE_RETRY_COUNT,
   MAX_SCIENCE_TIMEOUT_MS,
 } from '../modules/science/science.constants.js';
+import { testId } from '../../test/support/ids.js';
 
 /** Parses `config` against the schema; throws a ZodError naming each invalid variable. */
 const parse = (config: Record<string, unknown>): Env => envSchema.parse(config);
@@ -14,7 +15,7 @@ const parse = (config: Record<string, unknown>): Env => envSchema.parse(config);
 describe('envSchema', () => {
   const base = {
     DATABASE_URL: 'postgresql://user:pw@localhost:5432/db',
-    FIXED_USER_ID: '6f1c2d3e-4b5a-4c7d-8e9f-0a1b2c3d4e5f',
+    FIXED_USER_ID: testId('user'),
   };
 
   it('should apply the defaults of every optional variable', () => {
@@ -86,7 +87,7 @@ describe('envSchema', () => {
     ['SCIENCE_RETRY_COUNT', '1.5'],
     ['SCIENCE_RETRY_COUNT', '11'],
     ['FIXED_USER_ID', 'demo_user'],
-    ['FIXED_USER_ID', '6f1c2d3e-4b5a-4c7d-8e9f'],
+    ['FIXED_USER_ID', testId('user').slice(0, 23)],
     ['FIXED_USER_ID', ' '],
   ])('should reject %s=%s', (key, value) => {
     expect(() => parse({ ...base, [key]: value })).toThrow(key);
@@ -156,7 +157,7 @@ describe('envSchema', () => {
 
 describe('envSchema in ConfigModule', () => {
   const databaseUrl = 'postgresql://user:pw@localhost:5432/db';
-  const fixedUserId = '6f1c2d3e-4b5a-4c7d-8e9f-0a1b2c3d4e5f';
+  const fixedUserId = testId('user');
 
   const load = async () => {
     const module = await Test.createTestingModule({

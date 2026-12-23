@@ -37,6 +37,7 @@ Status lives on GitHub, how the system works and why lives in `documents/`, and 
 - **Specs** (D-46, D-47). Follow the conventions in [`documents/README.md` § Specs](documents/README.md#specs).
 - **Per-user isolation** (ADR-0001, D-48). How it works, in v1 and from Schema v2: [architecture § Multi-tenancy](documents/architecture/overview.md#multi-tenancy). Procedure: [`.agents/workflows/multi-tenancy-flow.md`](.agents/workflows/multi-tenancy-flow.md).
 - **Workflows.** A change that makes a workflow in [`.agents/workflows/`](.agents/workflows/README.md) stale updates it in the same pull request.
+- **Comments** (D-155). Every exported class, function and constant of `backend-core/src` has a JSDoc: what it is, and what its name does not say (a reason, a limit, a unit). A type, an interface or a public method has one only when its name and signature are not enough; a `z.infer` type next to its schema never has one, nor has a route method, whose text is its `summary`. A comment cites only what the repository or GitHub holds (a decision (D-73), an ADR, an example (CAT-3), a document of `documents/`, an issue (#93)) or public documentation, by its link; never a session plan (D-03).
 - **Rebase before the pull request:** `git fetch && git rebase origin/main`; the issue session resolves conflicts.
 
 ## Database sync method
@@ -71,8 +72,8 @@ This list is the single source; other documents link here.
 - [ ] Types, lint, unit and end-to-end tests (and Python tests if touched) pass, with the output reported.
 - [ ] The spec is updated: `documents/flows/<area>.md`, and `documents/domain/data-model.md` if the model changed.
 - [ ] The seed is updated if the area has new data.
-- [ ] Swagger is updated (DTOs and decorators).
-- [ ] New or changed exported constants have JSDoc: what they represent and why they have that value.
+- [ ] Swagger is updated (DTOs and decorators), by the rules of [architecture § Validation and DTOs](documents/architecture/overview.md#validation-and-dtos).
+- [ ] New or changed code has the JSDoc of the rule on [comments](#rules); a constant says why it has its value.
 - [ ] If the database sync method changed: everything listed in [Database sync method](#database-sync-method) updated.
 - [ ] Workflows in `.agents/workflows/` made stale by the change are updated.
 - [ ] No file outside the issue's perimeter changed.

@@ -6,8 +6,9 @@ import { toIsoDate } from '../dates.js';
 import { validateSeedData } from '../validate.js';
 import { buildProfile } from './index.js';
 import { secondUserId } from './edge.js';
+import { testId } from '../../../test/support/ids.js';
 
-const USER = '3f2b8c1a-6d4e-4b7a-9c05-1e8f7a2d5b90';
+const USER = testId('user');
 const TODAY = new Date(Date.UTC(2026, 11, 3));
 
 const options = (
@@ -50,7 +51,7 @@ describe.each(SEED_PROFILES)('profile %s', (profile) => {
   });
 
   it('gives other ids for another user', () => {
-    const other = '11111111-1111-4111-8111-111111111111';
+    const other = testId('other user');
     const a = build(profile);
     const b = build(profile, { userId: other });
     const ids = (data: SeedData) =>

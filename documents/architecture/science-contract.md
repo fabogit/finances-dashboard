@@ -10,7 +10,7 @@ A change to an endpoint or a Pydantic model updates, in the same pull request, t
 
   | Variable | Default | Meaning |
   | --- | --- | --- |
-  | `SCIENCE_SERVICE_URL` | `http://backend-science:8000` | Base URL of the Python service: the container name in Compose, `http://localhost:8000` when running locally |
+  | `SCIENCE_SERVICE_URL` | `http://backend-science:8000` | Base URL of the Python service: the service name in Docker Compose, `http://localhost:8000` when running locally |
   | `SCIENCE_TIMEOUT_MS` | `10000` | Timeout of the whole call, retries included, in milliseconds (integer from 1 to 2,147,483,647, the largest delay a Node.js timer holds) |
   | `SCIENCE_RETRY_COUNT` | `2` | Retries after the first attempt, for transient failures only (integer from 0 to 10) |
 
@@ -94,7 +94,7 @@ Example, the v1 route `GET /api/v1/analytics/forecast` (retired in #148) with th
 **Per endpoint:**
 
 - **Forecast** and **goal projection**: `ScienceService.getForecast` and `getGoalProjection` fail with the errors above; a failure of the call is never returned as `200 {error}`. The core has no route that calls them until M5 rebuilds them; the end-to-end tests of this mapping come back with #96, and the unit tests of `ScienceService` cover it meanwhile.
-- **"No result" outcomes are not failures yet.** When the history is too short, the dates are invalid or the goal cannot be reached, Python answers `200` with `{ "error": "..." }` and the core passes it through unchanged. The same holds for the forecast when the database has no transactions in the period (`{ "error": "No data available in DB for forecast" }`, without calling Python; a v1 behaviour, as its route is retired).
+- **"No result" outcomes are not failures yet.** When the history is too short, the dates are invalid or the goal cannot be reached, Python answers `200` with `{ "error": "..." }` and the core passes it through unchanged.
 
 **Planned:**
 

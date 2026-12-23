@@ -18,10 +18,10 @@ import {
   writeTemplate,
   writeTransactions,
 } from './support/categories.js';
+import { MISSING_ID } from './support/ids.js';
 
 const GROUPS = '/api/v1/category-groups';
 const CATEGORIES = '/api/v1/categories';
-const MISSING_ID = '00000000-0000-4000-8000-000000000000';
 
 interface CategoryBody {
   id: string;
@@ -65,9 +65,10 @@ interface ErrorBody {
 }
 
 // The examples of the categories flow (documents/flows/categories.md), on the
-// real application; what only later issues create through the API
-// (transactions, payees, rules, template mappings, monthly budgets) is written
-// at the data level through the scoped client (test/support/categories.ts).
+// real application; the rows of other areas (transactions, payees, rules,
+// template mappings, monthly budgets) are written at the data level through the
+// scoped client, so that these tests need no other module
+// (test/support/categories.ts).
 describe('Categories (E2E)', () => {
   let ledger: LedgerApp;
 
@@ -256,10 +257,7 @@ describe('Categories (E2E)', () => {
     });
 
     it('answers 422 UNKNOWN_GROUP for a group that does not exist', async () => {
-      const res = await createCategory(
-        '00000000-0000-4000-8000-000000000000',
-        'Utilities',
-      ).expect(422);
+      const res = await createCategory(MISSING_ID, 'Utilities').expect(422);
       expect(res.body).toMatchObject({
         error: 'UNKNOWN_GROUP',
         message: 'groupId: no category group of the user has this id',

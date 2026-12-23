@@ -2,11 +2,11 @@ import { z } from 'zod';
 import { idSchema } from '../../../common/id.schema.js';
 
 /**
- * Turning a REGULAR transaction into the first side of a transfer (R7,
- * transfers.md): the counterpart is generated on `accountId` with the
- * opposite amount, the same date and the same notes. `categoryId` is allowed
- * only for a transfer that crosses the on/off-budget boundary, and goes on
- * its on-budget side (D-71).
+ * Turning a REGULAR transaction into the first side of a transfer
+ * (transfers.md § Creating a transfer): the counterpart is generated on
+ * `accountId` with the opposite amount, the same date and the same notes.
+ * `categoryId` is allowed only for a transfer that crosses the on/off-budget
+ * boundary, and goes on its on-budget side (D-71).
  */
 export const transferFromTransactionSchema = z
   .object({

@@ -127,8 +127,9 @@ const ONE_SNAPSHOT = {
 };
 
 /**
- * The accounts and their balances in the database. The only class of the
- * module that talks to Prisma: it holds no rule and throws no HTTP error.
+ * The accounts and their balances in the database. With AccountLock, the only
+ * class of the module that talks to Prisma: it holds no rule and throws no
+ * HTTP error.
  * Every model query goes through the scoped client, which adds the user of
  * the request context (D-48); a create names `userId` only because Prisma's
  * types ask for it, and the extension sets it anyway. Raw SQL, which the
@@ -532,7 +533,10 @@ function counterpartsOf(id: string): Prisma.TransactionWhereInput {
   return { accountId: { not: id }, transfer: { is: { accountId: id } } };
 }
 
-/** What a forced deletion of the account deletes and converts (D-80, L-Q14). */
+/**
+ * What a forced deletion of the account deletes and converts (D-80,
+ * balances.md § API).
+ */
 async function forcedDeletionOf(
   client: ScopedReader,
   id: string,

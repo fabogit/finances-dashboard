@@ -158,8 +158,8 @@ function addEdgeCases(b: UserBuilder, demo: Demo): void {
     notes: 'Fuel',
   });
 
-  // IMP-21: a manual entry with no bank id and no hash, that a file may match
-  // (the only one among the rows that came from a file: IMP-22)
+  // IMP-21: a manual entry, with no bank id and no hash, that a row of a file
+  // may match; imported rows are never candidates (IMP-22)
   b.transaction({
     accountId: card,
     date: history.daysAgo(10),
@@ -313,7 +313,7 @@ function addEdgeCases(b: UserBuilder, demo: Demo): void {
 
 /**
  * The second user of `edge`: the names, the keys and the bank id of the first
- * (DM-2, DM-4), a Restaurants category with transactions, budgets and a rule
+ * (DM-2, DM-4), a Restaurants category with transactions, a budget and a rule
  * that a deletion by the first user must leave alone (CAT-7), one of every
  * reference between rows, so that a test can check that none crosses users
  * (DM-6), and a different time zone, so that "today" differs for part of the

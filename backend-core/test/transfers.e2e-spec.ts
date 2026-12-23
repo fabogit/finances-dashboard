@@ -10,7 +10,6 @@ import {
   balanceAt,
   createCategory,
   ErrorBody,
-  MISSING_ID,
   netWorth,
   openAccount,
   TRANSFERS,
@@ -19,6 +18,7 @@ import {
   TransferBody,
   writePayee,
 } from './support/transactions.js';
+import { MISSING_ID } from './support/ids.js';
 
 // The examples of the transfers flow (documents/flows/transfers.md) and the
 // transfer of BAL-8, on the real application. Spending, income and Net Worth
@@ -333,7 +333,7 @@ describe('Transfers (E2E)', () => {
       expect((from.body as ErrorBody).message).toMatch(/^fromAccountId: /);
     });
 
-    it('refuses an amount of 0 or below, and keeps the notes on both sides (K-Q10)', async () => {
+    it('refuses an amount of 0 or below, and keeps the notes on both sides (D-145)', async () => {
       const checking = await openAccount(ledger, { name: 'Checking' });
       const deposit = await openAccount(ledger, { name: 'Deposit' });
 
@@ -553,7 +553,7 @@ describe('Transfers (E2E)', () => {
       expect((read.body as TransactionBody).kind).toBe('REGULAR');
     });
 
-    it('refuses the same account, what is not a REGULAR transaction, and 0 (TRF-8, K-Q10, K-Q13)', async () => {
+    it('refuses the same account, what is not a REGULAR transaction, and 0 (TRF-8, D-145)', async () => {
       const checking = await openAccount(ledger, {
         name: 'Checking',
         amount: 100000,
@@ -730,7 +730,7 @@ describe('Transfers (E2E)', () => {
       });
     });
 
-    it('TRF-10: refuses amounts that are not opposite, two zeros included, and changes nothing (K-Q10)', async () => {
+    it('TRF-10: refuses amounts that are not opposite, two zeros included, and changes nothing (D-145)', async () => {
       const checking = await openAccount(ledger, { name: 'Checking' });
       const deposit = await openAccount(ledger, { name: 'Deposit' });
       const out = await regular({
@@ -844,7 +844,7 @@ describe('Transfers (E2E)', () => {
       expect(to).toMatchObject({ id: into.id, categoryId: null });
     });
 
-    it('refuses two transactions of one account and what is not a REGULAR transaction (TRF-8, K-Q13)', async () => {
+    it('refuses two transactions of one account and what is not a REGULAR transaction (TRF-8, D-145)', async () => {
       const checking = await openAccount(ledger, {
         name: 'Checking',
         amount: 100000,
@@ -989,7 +989,7 @@ describe('Transfers (E2E)', () => {
       });
     });
 
-    it('refuses a payee, a category between two on-budget accounts, 0 and a conversion on a side (D-72, D-71, K-Q8, K-Q10)', async () => {
+    it('refuses a payee, a category between two on-budget accounts, 0 and a conversion on a side (D-72, D-71, D-145)', async () => {
       const { from, to } = await trf1();
       const payee = await writePayee(ledger, 'Bank transfer');
       const { categoryId } = await createCategory(ledger, 'Home', 'Other');

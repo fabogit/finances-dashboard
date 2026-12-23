@@ -4,10 +4,11 @@ import { FixedClock } from '../../common/clock.js';
 import { AccountMissingError } from './accounts.errors.js';
 import { AccountsRepository, LockedAccount } from './accounts.repository.js';
 import { AccountsService } from './accounts.service.js';
+import { testId } from '../../../test/support/ids.js';
 
-const ACCOUNT_ID = '7d1c4a52-0b7e-4f3e-9a51-2a8c3f0e6b11';
+const ACCOUNT_ID = testId('account');
 /** An account with the other side of a transfer of ACCOUNT_ID. */
-const OTHER_ID = '0c9a2d4e-5f61-4b7a-8c3d-9e0f1a2b3c4d';
+const OTHER_ID = testId('other account');
 
 /** What a forced deletion of ACCOUNT_ID with one transfer finds under the lock. */
 const ONE_TRANSFER = {
@@ -20,7 +21,7 @@ const ONE_TRANSFER = {
 function fakeRepository(overrides: Partial<LockedAccount> = {}) {
   const account: Account = {
     id: ACCOUNT_ID,
-    userId: '3f2b8c1a-6d4e-4b7a-9c05-1e8f7a2d5b90',
+    userId: testId('user'),
     name: 'Fineco',
     nameKey: 'fineco',
     type: 'CHECKING',
@@ -211,7 +212,7 @@ describe('AccountsService', () => {
     expect(
       await failure(
         serviceWith(repository).close(ACCOUNT_ID, {
-          transferAccountId: '0c9a2d4e-5f61-4b7a-8c3d-9e0f1a2b3c4d',
+          transferAccountId: OTHER_ID,
         }),
       ),
     ).toEqual({ status: 409, error: 'CLOSING_BALANCE_OUT_OF_RANGE' });

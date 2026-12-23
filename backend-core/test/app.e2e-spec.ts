@@ -19,7 +19,7 @@ describe('Application (E2E)', () => {
   });
 
   // The end-to-end tests must never run on the development database.
-  it('Should connect to the TEST database', () => {
+  it('Should be configured with the TEST database', () => {
     const dbUrl = process.env.DATABASE_URL;
     expect(dbUrl).toContain('finance_test_db');
   });

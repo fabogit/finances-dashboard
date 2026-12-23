@@ -46,8 +46,10 @@ export class CounterpartAccountsChangedError extends Error {
 }
 
 /**
- * The account lock could not be taken in time: another write held it past
- * ROW_LOCK_TIMEOUT_MS, or the transaction could not start or finish (D-139).
+ * The write under the account lock gave up and wrote nothing: another write
+ * held a row it needed past ROW_LOCK_TIMEOUT_MS, the transaction could not
+ * start or finish in time, or the database aborted it to break a deadlock
+ * (D-139, D-141; src/common/row-lock.ts).
  */
 export class AccountBusyError extends Error {
   constructor() {
@@ -184,8 +186,9 @@ export function adjustmentOutOfRange(
 }
 
 /**
- * Another write holds the account lock: nothing was written, and the same
- * request can be sent again (D-139, D-140).
+ * 503, nothing written, the same request can be sent again (D-140): for an
+ * AccountBusyError, or when the accounts to lock changed twice while the write
+ * waited (D-144, D-147).
  */
 export function accountBusy(): ResourceBusyException {
   return new ResourceBusyException(

@@ -64,7 +64,8 @@ describe('Accounts isolation (E2E)', () => {
         },
       ],
     });
-    // Its goal and its rule on the account: a deletion would take them too.
+    // A goal and a rule on the account: no request of the fixed user may change
+    // or remove them.
     await writeGoal(
       ledger,
       { name: 'Holidays', accountId: othersAccount },

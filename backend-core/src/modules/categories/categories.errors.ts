@@ -37,9 +37,10 @@ export class CategoryGroupMissingError extends Error {
 }
 
 /**
- * A deletion could not lock its rows in time: another write held them past
- * ROW_LOCK_TIMEOUT_MS, or the transaction could not start or finish in time
- * (src/common/row-lock.ts). Nothing was written.
+ * A deletion, or a move of a category, gave up and wrote nothing: another
+ * write held a row the deletion needed past ROW_LOCK_TIMEOUT_MS, its
+ * transaction could not start or finish in time, or the database aborted the
+ * write to break a deadlock (D-141; src/common/row-lock.ts).
  */
 export class CategoryBusyError extends Error {
   constructor() {

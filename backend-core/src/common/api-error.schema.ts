@@ -33,5 +33,4 @@ export const apiErrorSchema = z
   })
   .meta({ id: 'ApiError' });
 
-/** The body of an error response. */
 export type ApiError = z.infer<typeof apiErrorSchema>;

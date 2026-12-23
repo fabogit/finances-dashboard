@@ -15,7 +15,11 @@ export const SEARCH_DEFAULT_LIMIT = 50;
 /** The most transactions a page answers: bounds the work of one request. */
 export const SEARCH_MAX_LIMIT = 200;
 
-/** The most ids a filter takes: more than any account or category list holds. */
+/**
+ * The most ids a filter takes: more than any account or category list holds.
+ * Payees can be more: a search takes at most this many of them, which bounds
+ * the query.
+ */
 export const SEARCH_MAX_IDS = 100;
 
 /**

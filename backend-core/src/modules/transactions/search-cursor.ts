@@ -11,8 +11,7 @@ import {
  * the values of the last transaction of a page, not a reference to it, so it
  * stays valid when that transaction is deleted, and it can only position the
  * search inside the transactions of the user, which the scoped client reads:
- * a cursor made from another user's row finds nothing of theirs (F2 of the
- * plan of #74).
+ * a cursor made from another user's row finds nothing of theirs.
  */
 
 /** The position after which the next page starts. */

@@ -119,6 +119,8 @@ The routes of the core, under `/api/v1`; Swagger (`/docs`) has every schema. Err
 | `POST /categories/:id/deletion/preview` | `{ targetCategoryId }`, `null` for none: the counts and the warnings; writes nothing | `404`, `422 UNKNOWN_DELETION_TARGET`, `422 DELETION_TARGET_IS_SELF`, `422 INCOME_SPENDING_MISMATCH` |
 | `POST /categories/:id/deletion` | `{ targetCategoryId }`: deletes the category; answers what it did | as the preview, and `503 CATEGORY_BUSY` |
 
+The table leaves out `409 DB_FOREIGN_KEY`, the answer when a row named in the body is deleted by another request between the check and the write (D-143); Swagger lists it on the routes concerned.
+
 `targetCategoryId` is required, so a deletion with no target is written `null` on purpose. The counts are `transactions`, `monthlyBudgets`, `payees`, `ruleActions` and `templateMappings`; `warnings` lists what the deletion drops rather than moves: `MONTHLY_BUDGETS_DELETED`, and with no target `RULE_ACTIONS_REMOVED` and `TEMPLATE_MAPPINGS_REMOVED` (CAT-4). A group or category of another user answers `404` on every route, as one that does not exist (D-48); as `groupId` or `targetCategoryId` in a body, it answers the `422` of an id that does not exist, `UNKNOWN_GROUP` or `UNKNOWN_DELETION_TARGET` (D-143). The statuses follow the convention of [architecture § Backend core modules](../architecture/overview.md#backend-core-modules) (D-140).
 
 ## Examples

@@ -206,7 +206,7 @@ export class TransactionsRepository {
 
   /**
    * The account of the other side of each transfer among `rows`, by the id of
-   * that side: one query for a whole page (indication 2 of the plan).
+   * that side: one query for a whole page, not one per row.
    */
   async transferAccounts(rows: Transaction[]): Promise<Map<string, string>> {
     const ids = rows.flatMap((row) => (row.transferId ? [row.transferId] : []));

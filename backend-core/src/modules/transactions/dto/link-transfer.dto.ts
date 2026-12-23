@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { idSchema } from '../../../common/id.schema.js';
 
 /**
- * Linking two existing transactions as the sides of a transfer (R8, TRF-10):
+ * Linking two existing transactions as the sides of a transfer (D-73, TRF-10):
  * two REGULAR transactions on different accounts, with opposite amounts.
  */
 export const linkTransferSchema = z

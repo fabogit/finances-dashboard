@@ -7,7 +7,7 @@ import {
   resetWithFixedUser,
   writeTransaction,
 } from './support/ledger.js';
-import { MISSING_ID } from './support/transactions.js';
+import { MISSING_ID } from './support/ids.js';
 
 const ACCOUNTS = '/api/v1/accounts';
 
@@ -363,7 +363,7 @@ describe('Accounts (E2E)', () => {
 
     it('answers 404 ACCOUNT_NOT_FOUND to an account that does not exist', async () => {
       const res = await request(ledger.server)
-        .get(`${ACCOUNTS}/00000000-0000-4000-8000-000000000000`)
+        .get(`${ACCOUNTS}/${MISSING_ID}`)
         .expect(404);
       expect(res.body).toMatchObject({ error: 'ACCOUNT_NOT_FOUND' });
     });
@@ -477,7 +477,7 @@ describe('Accounts (E2E)', () => {
     });
 
     it('answers 404 ACCOUNT_NOT_FOUND to an account that does not exist', async () => {
-      const res = await patch('00000000-0000-4000-8000-000000000000', {
+      const res = await patch(MISSING_ID, {
         name: 'X',
       }).expect(404);
       expect(res.body).toMatchObject({ error: 'ACCOUNT_NOT_FOUND' });
@@ -601,7 +601,7 @@ describe('Accounts (E2E)', () => {
     });
 
     it('answers 404 ACCOUNT_NOT_FOUND to an account that does not exist', async () => {
-      const res = await patchStart('00000000-0000-4000-8000-000000000000', {
+      const res = await patchStart(MISSING_ID, {
         amount: 0,
       }).expect(404);
       expect(res.body).toMatchObject({ error: 'ACCOUNT_NOT_FOUND' });
@@ -833,7 +833,7 @@ describe('Accounts (E2E)', () => {
     });
 
     it('answers 404 ACCOUNT_NOT_FOUND to an account that does not exist', async () => {
-      const id = '00000000-0000-4000-8000-000000000000';
+      const id = MISSING_ID;
       for (const call of [preview, confirm]) {
         const res = await call(id, { balance: 0 }).expect(404);
         expect(res.body).toMatchObject({ error: 'ACCOUNT_NOT_FOUND' });
@@ -956,9 +956,7 @@ describe('Accounts (E2E)', () => {
     });
 
     it('answers 404 ACCOUNT_NOT_FOUND to an account that does not exist', async () => {
-      const res = await history('00000000-0000-4000-8000-000000000000').expect(
-        404,
-      );
+      const res = await history(MISSING_ID).expect(404);
       expect(res.body).toMatchObject({ error: 'ACCOUNT_NOT_FOUND' });
     });
   });
@@ -1062,7 +1060,7 @@ describe('Accounts (E2E)', () => {
 
     it('answers 404 ACCOUNT_NOT_FOUND to an account that does not exist', async () => {
       const res = await request(ledger.server)
-        .get(`${ACCOUNTS}/00000000-0000-4000-8000-000000000000/balance`)
+        .get(`${ACCOUNTS}/${MISSING_ID}/balance`)
         .expect(404);
       expect(res.body).toMatchObject({
         error: 'ACCOUNT_NOT_FOUND',

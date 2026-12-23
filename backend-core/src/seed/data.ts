@@ -13,9 +13,10 @@ import type {
 /*
  * One interface per table, with every column written out: strict where the
  * Prisma input types are loose (a `Date | string`, an optional id), so that the
- * generator and its validation read the rows without guessing. A column left
- * out of the data model fails to compile here, because `createMany` takes
- * these rows as they are. Every id and timestamp is set by the generator, not
+ * generator and its validation read the rows without guessing. A missing
+ * required column, or a wrong type, fails to compile at `createMany`; an extra
+ * column or a missing optional one does not, and only `seed.e2e-spec.ts` can
+ * show it. Every id and timestamp is set by the generator, not
  * by the database, so that two runs give identical data (D-132).
  */
 interface Row {

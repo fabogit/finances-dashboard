@@ -47,7 +47,7 @@ describe('BOOTSTRAP_CATEGORY_GROUPS', () => {
     }
   });
 
-  it('has one income group, and no income category in a spending group (CAT-13)', () => {
+  it('has one income group, `Income` (D-74)', () => {
     expect(groups.filter((g) => g.isIncome).map((g) => g.name)).toEqual([
       'Income',
     ]);

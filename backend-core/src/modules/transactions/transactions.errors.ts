@@ -62,7 +62,7 @@ export function categoryNotAllowed(
   );
 }
 
-/** The payee may not be on this transaction (D-72, K-Q12). */
+/** The payee may not be on this transaction (D-72, data model § Transaction). */
 export function payeeNotAllowed(reason: string): UnprocessableEntityException {
   return new UnprocessableEntityException(
     `payeeId: ${reason}`,
@@ -102,7 +102,7 @@ export function kindNotConvertible(kind: string): ConflictException {
 }
 
 /**
- * A side of a transfer cannot be 0: there would be nothing to move (K-Q10).
+ * A side of a transfer cannot be 0: there would be nothing to move (D-145).
  * `field` is the one the body has: the amount, or the transaction it is of.
  */
 export function transferAmountZero(
@@ -157,7 +157,7 @@ export function counterpartBeforeStartingBalance(
 
 /**
  * Only a REGULAR transaction becomes a side of a transfer: a starting
- * balance, an adjustment or a side of another transfer does not (K-Q13).
+ * balance, an adjustment or a side of another transfer does not (D-145).
  */
 export function notTransferable(
   field: string,
@@ -171,7 +171,7 @@ export function notTransferable(
 
 /**
  * Two transactions are linked as a transfer only with opposite amounts other
- * than 0 (TRF-10, K-Q10).
+ * than 0 (TRF-10, D-145).
  */
 export function amountsNotOpposite(): UnprocessableEntityException {
   return new UnprocessableEntityException(

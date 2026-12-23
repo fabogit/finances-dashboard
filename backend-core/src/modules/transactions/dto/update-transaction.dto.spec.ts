@@ -1,4 +1,5 @@
 import { updateTransactionSchema } from './update-transaction.dto.js';
+import { testId } from '../../../../test/support/ids.js';
 
 describe('updateTransactionSchema', () => {
   it('parses an empty body to an empty object: no default is written (ADR-0010)', () => {
@@ -27,7 +28,7 @@ describe('updateTransactionSchema', () => {
   it('refuses the account and empty notes', () => {
     expect(
       updateTransactionSchema.safeParse({
-        accountId: '00000000-0000-4000-8000-000000000000',
+        accountId: testId('account'),
       }).success,
     ).toBe(false);
     expect(updateTransactionSchema.safeParse({ notes: '  ' }).success).toBe(
@@ -38,7 +39,7 @@ describe('updateTransactionSchema', () => {
   it('drops the transfer id, which no route writes', () => {
     expect(
       updateTransactionSchema.parse({
-        transferId: '00000000-0000-4000-8000-000000000000',
+        transferId: testId('transfer'),
       }),
     ).toEqual({});
   });
