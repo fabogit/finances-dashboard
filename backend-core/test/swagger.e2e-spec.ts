@@ -445,6 +445,26 @@ describe('Swagger (E2E)', () => {
     );
   });
 
+  // Without isArray, the document would promise one object.
+  it('/docs-json (GET) - Should document a list as an array', async () => {
+    const res = await request(server).get('/docs-json').expect(200);
+    const { paths } = res.body as OpenApiDocument;
+
+    for (const [path, component] of [
+      ['/api/v1/accounts', 'Account'],
+      ['/api/v1/category-groups', 'CategoryGroup'],
+    ]) {
+      expect(paths[path].get.responses['200'].content).toEqual({
+        'application/json': {
+          schema: {
+            type: 'array',
+            items: { $ref: `#/components/schemas/${component}` },
+          },
+        },
+      });
+    }
+  });
+
   // A row the body names, deleted between the check of the module and the
   // write: the foreign key refuses it (D-143). Only the routes that take the
   // id of a row they do not lock.
