@@ -9,3 +9,12 @@ import { z } from 'zod';
  * response come from the database.
  */
 export const idSchema = z.uuid().toLowerCase();
+
+/**
+ * `idSchema` for the `id` of a path, with the description Swagger shows on
+ * the parameter. A schema of its own: a description on `idSchema` would also
+ * reach every body field built from it that has none.
+ */
+export const pathIdSchema = idSchema.meta({
+  description: 'The id of the resource, a UUID in upper or lower case',
+});

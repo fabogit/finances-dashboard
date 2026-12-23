@@ -11,8 +11,8 @@ import {
   Query,
   SerializeOptions,
 } from '@nestjs/common';
-import { ApiResponse, ApiTags } from '@nestjs/swagger';
-import { idSchema } from '../../common/id.schema.js';
+import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import { pathIdSchema } from '../../common/id.schema.js';
 import { ApiAccountErrors } from './api-account-errors.decorator.js';
 import { AccountsService } from './accounts.service.js';
 import {
@@ -55,6 +55,7 @@ export class AccountsController {
   constructor(private readonly accounts: AccountsService) {}
 
   @Post()
+  @ApiOperation({ summary: 'Open an account with its starting balance' })
   @SerializeOptions({ schema: accountResponseSchema })
   @ApiResponse({
     status: HttpStatus.CREATED,
@@ -69,6 +70,7 @@ export class AccountsController {
   }
 
   @Get()
+  @ApiOperation({ summary: 'List the accounts, with their current balances' })
   @SerializeOptions({ schema: accountResponseSchema })
   @ApiResponse({
     status: HttpStatus.OK,
@@ -82,6 +84,7 @@ export class AccountsController {
   }
 
   @Get(':id')
+  @ApiOperation({ summary: 'Get an account' })
   @SerializeOptions({ schema: accountResponseSchema })
   @ApiResponse({
     status: HttpStatus.OK,
@@ -89,11 +92,14 @@ export class AccountsController {
     standardSchema: accountResponseSchema,
   })
   @ApiAccountErrors('ACCOUNT_NOT_FOUND')
-  get(@Param('id', { schema: idSchema }) id: string): Promise<AccountResponse> {
+  get(
+    @Param('id', { schema: pathIdSchema }) id: string,
+  ): Promise<AccountResponse> {
     return this.accounts.get(id);
   }
 
   @Patch(':id')
+  @ApiOperation({ summary: 'Edit the name, type or institution of an account' })
   @SerializeOptions({ schema: accountResponseSchema })
   @ApiResponse({
     status: HttpStatus.OK,
@@ -103,13 +109,14 @@ export class AccountsController {
   })
   @ApiAccountErrors('ACCOUNT_NOT_FOUND', 'ACCOUNT_NAME_TAKEN')
   update(
-    @Param('id', { schema: idSchema }) id: string,
+    @Param('id', { schema: pathIdSchema }) id: string,
     @Body({ schema: updateAccountSchema }) dto: UpdateAccountDto,
   ): Promise<AccountResponse> {
     return this.accounts.update(id, dto);
   }
 
   @Patch(':id/starting-balance')
+  @ApiOperation({ summary: 'Change the starting balance of an account' })
   @SerializeOptions({ schema: accountResponseSchema })
   @ApiResponse({
     status: HttpStatus.OK,
@@ -123,7 +130,7 @@ export class AccountsController {
     'ACCOUNT_BUSY',
   )
   updateStartingBalance(
-    @Param('id', { schema: idSchema }) id: string,
+    @Param('id', { schema: pathIdSchema }) id: string,
     @Body({ schema: updateStartingBalanceSchema })
     dto: UpdateStartingBalanceDto,
   ): Promise<AccountResponse> {
@@ -131,6 +138,9 @@ export class AccountsController {
   }
 
   @Post(':id/close')
+  @ApiOperation({
+    summary: 'Close an account, moving its balance to another when it is not 0',
+  })
   @HttpCode(HttpStatus.OK)
   @SerializeOptions({ schema: accountClosureSchema })
   @ApiResponse({
@@ -155,13 +165,14 @@ export class AccountsController {
     'ACCOUNT_BUSY',
   )
   close(
-    @Param('id', { schema: idSchema }) id: string,
+    @Param('id', { schema: pathIdSchema }) id: string,
     @Body({ schema: closeAccountSchema }) dto: CloseAccountDto,
   ): Promise<AccountClosure> {
     return this.accounts.close(id, dto);
   }
 
   @Post(':id/forced-deletion/preview')
+  @ApiOperation({ summary: 'Preview the forced deletion of an account' })
   @HttpCode(HttpStatus.OK)
   @SerializeOptions({ schema: forcedDeletionSchema })
   @ApiResponse({
@@ -172,12 +183,13 @@ export class AccountsController {
   })
   @ApiAccountErrors('ACCOUNT_NOT_FOUND', 'ACCOUNT_HAS_GOAL')
   previewForcedDeletion(
-    @Param('id', { schema: idSchema }) id: string,
+    @Param('id', { schema: pathIdSchema }) id: string,
   ): Promise<ForcedDeletion> {
     return this.accounts.previewForcedDeletion(id);
   }
 
   @Post(':id/forced-deletion')
+  @ApiOperation({ summary: 'Delete an account with all its transactions' })
   @HttpCode(HttpStatus.OK)
   @SerializeOptions({ schema: forcedDeletionSchema })
   @ApiResponse({
@@ -188,12 +200,13 @@ export class AccountsController {
   })
   @ApiAccountErrors('ACCOUNT_NOT_FOUND', 'ACCOUNT_HAS_GOAL', 'ACCOUNT_BUSY')
   removeForced(
-    @Param('id', { schema: idSchema }) id: string,
+    @Param('id', { schema: pathIdSchema }) id: string,
   ): Promise<ForcedDeletion> {
     return this.accounts.removeForced(id);
   }
 
   @Post(':id/reopen')
+  @ApiOperation({ summary: 'Reopen a closed account' })
   @HttpCode(HttpStatus.OK)
   @SerializeOptions({ schema: accountResponseSchema })
   @ApiResponse({
@@ -204,12 +217,15 @@ export class AccountsController {
   })
   @ApiAccountErrors('ACCOUNT_NOT_FOUND', 'ACCOUNT_BUSY')
   reopen(
-    @Param('id', { schema: idSchema }) id: string,
+    @Param('id', { schema: pathIdSchema }) id: string,
   ): Promise<AccountResponse> {
     return this.accounts.reopen(id);
   }
 
   @Delete(':id')
+  @ApiOperation({
+    summary: 'Delete an account that has only a starting balance of 0',
+  })
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiResponse({
     status: HttpStatus.NO_CONTENT,
@@ -222,11 +238,12 @@ export class AccountsController {
     'ACCOUNT_HAS_TRANSACTIONS',
     'ACCOUNT_BUSY',
   )
-  remove(@Param('id', { schema: idSchema }) id: string): Promise<void> {
+  remove(@Param('id', { schema: pathIdSchema }) id: string): Promise<void> {
     return this.accounts.remove(id);
   }
 
   @Get(':id/balance')
+  @ApiOperation({ summary: 'Get the balance of an account at a date' })
   @SerializeOptions({ schema: balanceResponseSchema })
   @ApiResponse({
     status: HttpStatus.OK,
@@ -235,13 +252,16 @@ export class AccountsController {
   })
   @ApiAccountErrors('ACCOUNT_NOT_FOUND')
   balance(
-    @Param('id', { schema: idSchema }) id: string,
+    @Param('id', { schema: pathIdSchema }) id: string,
     @Query({ schema: balanceQuerySchema }) query: BalanceQueryDto,
   ): Promise<BalanceResponse> {
     return this.accounts.balance(id, query.date);
   }
 
   @Get(':id/balance-history')
+  @ApiOperation({
+    summary: 'Get the balance of an account over a range of dates',
+  })
   @SerializeOptions({ schema: balanceHistorySchema })
   @ApiResponse({
     status: HttpStatus.OK,
@@ -251,13 +271,16 @@ export class AccountsController {
   })
   @ApiAccountErrors('ACCOUNT_NOT_FOUND')
   history(
-    @Param('id', { schema: idSchema }) id: string,
+    @Param('id', { schema: pathIdSchema }) id: string,
     @Query({ schema: balanceHistoryQuerySchema }) query: BalanceHistoryQueryDto,
   ): Promise<BalanceHistory> {
     return this.accounts.history(id, query);
   }
 
   @Post(':id/balance-adjustments/preview')
+  @ApiOperation({
+    summary: 'Preview the adjustment that sets the balance of an account',
+  })
   @HttpCode(HttpStatus.OK)
   @SerializeOptions({ schema: balancePreviewSchema })
   @ApiResponse({
@@ -272,13 +295,14 @@ export class AccountsController {
     'ADJUSTMENT_OUT_OF_RANGE',
   )
   previewBalance(
-    @Param('id', { schema: idSchema }) id: string,
+    @Param('id', { schema: pathIdSchema }) id: string,
     @Body({ schema: setBalanceSchema }) dto: SetBalanceDto,
   ): Promise<BalancePreview> {
     return this.accounts.previewBalance(id, dto);
   }
 
   @Post(':id/balance-adjustments')
+  @ApiOperation({ summary: 'Set the balance of an account at a date' })
   @HttpCode(HttpStatus.OK)
   @SerializeOptions({ schema: balanceAdjustmentResultSchema })
   @ApiResponse({
@@ -295,7 +319,7 @@ export class AccountsController {
     'ACCOUNT_BUSY',
   )
   setBalance(
-    @Param('id', { schema: idSchema }) id: string,
+    @Param('id', { schema: pathIdSchema }) id: string,
     @Body({ schema: setBalanceSchema }) dto: SetBalanceDto,
   ): Promise<BalanceAdjustmentResult> {
     return this.accounts.setBalance(id, dto);
