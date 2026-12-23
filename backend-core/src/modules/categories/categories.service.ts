@@ -131,18 +131,19 @@ export class CategoriesService {
     if (!category) throw categoryNotFound();
     // An empty body changes nothing, not even updatedAt.
     if (Object.keys(dto).length === 0) return toCategoryResponse(category);
-    const from = await this.categories.findGroup(category.groupId);
-    let to = from;
-    if (dto.groupId !== undefined && dto.groupId !== category.groupId) {
+    const from = await this.categories.findGroupOf(id);
+    if (!from) throw categoryNotFound();
+    let to: CategoryGroup | null = from;
+    if (dto.groupId !== undefined && dto.groupId !== from.id) {
       to = await this.categories.findGroup(dto.groupId);
       if (!to) throw unknownGroup();
-      if (from?.isIncome !== to.isIncome) {
+      if (from.isIncome !== to.isIncome) {
         throw incomeSpendingMismatch('groupId');
       }
     }
     const expenseType =
       dto.expenseType === undefined ? category.expenseType : dto.expenseType;
-    if (expenseType !== null && to?.isIncome) throw expenseTypeOnIncome();
+    if (expenseType !== null && to.isIncome) throw expenseTypeOnIncome();
     try {
       return toCategoryResponse(
         await this.categories.updateCategory(id, {

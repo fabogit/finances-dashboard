@@ -18,7 +18,14 @@ import {
   LedgerApp,
   resetWithFixedUser,
 } from './support/ledger.js';
-import { holdRowLock, lockWaiters, NO_WAIT_MS, send } from './support/locks.js';
+import {
+  holdRowLock,
+  LOCK_WAIT_TIMEOUT_MS,
+  lockWaiters,
+  NO_WAIT_MS,
+  send,
+  settled,
+} from './support/locks.js';
 
 const GROUPS = '/api/v1/category-groups';
 const CATEGORIES = '/api/v1/categories';
@@ -398,6 +405,159 @@ describe('Categories under concurrent writes (E2E)', () => {
       expect(await ledger.db.category.count({ where: { groupId: food } })).toBe(
         0,
       );
+    });
+  });
+
+  // A preview and a change of a category read the category, then its group,
+  // with no lock: another request can delete or move the category in between.
+  // The test holds the table of the groups, so that the request stops between
+  // the two reads, and commits the other write there.
+  describe('a category deleted or moved between two reads of a request', () => {
+    const preview = (id: string, targetCategoryId: string | null) =>
+      request(ledger.server)
+        .post(`${CATEGORIES}/${id}/deletion/preview`)
+        .send({ targetCategoryId });
+
+    const change = (id: string, body: object) =>
+      request(ledger.server).patch(`${CATEGORIES}/${id}`).send(body);
+
+    /** Commits `write` while no request can read the groups. */
+    const withGroupsHeld = (
+      write: (tx: TransactionClient) => Promise<unknown>,
+    ) =>
+      ledger.db.$transaction(
+        async (tx) => {
+          await tx.$executeRaw`LOCK TABLE "CategoryGroup" IN ACCESS EXCLUSIVE MODE`;
+          await write(tx);
+        },
+        { timeout: LOCK_WAIT_TIMEOUT_MS * 2 },
+      );
+
+    /** The response of `call`, with `write` committed between its two reads. */
+    const between = async (
+      call: request.Test,
+      write: (tx: TransactionClient) => Promise<unknown>,
+    ) => {
+      let pending: Promise<request.Response> | undefined;
+      await withGroupsHeld(async (tx) => {
+        pending = send(call);
+        expect(await lockWaiters(ledger.db, 1)).toBe(1);
+        await write(tx);
+      });
+      return settled(pending);
+    };
+
+    /** Deletes a category and its group, as the deletion of the group does. */
+    const deleting =
+      (id: string, groupId: string) => async (tx: TransactionClient) => {
+        await tx.category.delete({ where: { id } });
+        await tx.categoryGroup.delete({ where: { id: groupId } });
+      };
+
+    /** Moves a category to another group, then deletes the one it was in. */
+    const movingOut =
+      (id: string, from: string, to: string) =>
+      async (tx: TransactionClient) => {
+        await tx.category.update({ where: { id }, data: { groupId: to } });
+        await tx.categoryGroup.delete({ where: { id: from } });
+      };
+
+    it('answers 404 CATEGORY_NOT_FOUND to a preview and to a move of a category deleted with its group', async () => {
+      const general = await group('General');
+      for (const call of [
+        (id: string) => preview(id, null),
+        (id: string) => change(id, { groupId: general }),
+      ]) {
+        const food = await group('Food');
+        const restaurants = await category(food, 'Restaurants');
+
+        const res = await between(
+          call(restaurants),
+          deleting(restaurants, food),
+        );
+
+        expect(res.status).toBe(404);
+        expect(res.body).toMatchObject({ error: 'CATEGORY_NOT_FOUND' });
+      }
+    });
+
+    it('answers 422 UNKNOWN_DELETION_TARGET to a preview whose target is deleted with its group', async () => {
+      const food = await group('Food');
+      const restaurants = await category(food, 'Restaurants');
+      const general = await group('General');
+      const expenses = await category(general, 'Expenses');
+      let pending: Promise<request.Response> | undefined;
+      let deletion: Promise<unknown> | undefined;
+
+      // The request stops at the group of the category. The second hold
+      // queues behind it, so the request goes on only as far as the group of
+      // the target.
+      await withGroupsHeld(async () => {
+        pending = send(preview(restaurants, expenses));
+        expect(await lockWaiters(ledger.db, 1)).toBe(1);
+        deletion = withGroupsHeld(async (tx) => {
+          expect(await lockWaiters(ledger.db, 1)).toBe(1);
+          await deleting(expenses, general)(tx);
+        });
+        expect(await lockWaiters(ledger.db, 2)).toBe(2);
+      });
+      await deletion;
+
+      const res = await settled(pending);
+      expect(res.status).toBe(422);
+      expect(res.body).toMatchObject({ error: 'UNKNOWN_DELETION_TARGET' });
+    });
+
+    it('previews and moves a category that left its group, deleted since', async () => {
+      const general = await group('General');
+      const dining = await group('Dining');
+      for (const [name, call] of [
+        ['Restaurants', (id: string) => preview(id, null)],
+        ['Bars', (id: string) => change(id, { groupId: general })],
+      ] as const) {
+        const food = await group('Food');
+        const moved = await category(food, name);
+
+        const res = await between(call(moved), movingOut(moved, food, dining));
+
+        expect(res.status).toBe(200);
+      }
+      expect(
+        await ledger.db.category.findMany({
+          select: { name: true, groupId: true },
+          orderBy: { name: 'asc' },
+        }),
+      ).toEqual([
+        { name: 'Bars', groupId: general },
+        { name: 'Restaurants', groupId: dining },
+      ]);
+    });
+
+    it('refuses a 50/30/20 classification on an income category that left its group, deleted since (D-142)', async () => {
+      const [work, investments] = await Promise.all(
+        ['Work', 'Investments'].map((name) =>
+          ledger.db.categoryGroup.create({
+            data: {
+              userId: FIXED_USER_ID,
+              name,
+              nameKey: name.toLowerCase(),
+              isIncome: true,
+            },
+          }),
+        ),
+      );
+      const salary = await category(work.id, 'Salary');
+
+      const res = await between(
+        change(salary, { expenseType: 'NEEDS' }),
+        movingOut(salary, work.id, investments.id),
+      );
+
+      expect(res.status).toBe(422);
+      expect(res.body).toMatchObject({ error: 'EXPENSE_TYPE_ON_INCOME' });
+      expect(
+        await ledger.db.category.findUnique({ where: { id: salary } }),
+      ).toMatchObject({ groupId: investments.id, expenseType: null });
     });
   });
 
