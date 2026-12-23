@@ -4,8 +4,8 @@ import { noNulCharacter } from '../../../common/text.schema.js';
 
 /**
  * The longest notes of a transaction, after trimming: 500 characters hold a
- * note a person writes by hand, and keep a row of the list readable (R3 of
- * the plan of #74, approved by the maintainer).
+ * note a person writes by hand, and keep a row of the list readable
+ * (balances.md § API).
  */
 export const NOTES_MAX_LENGTH = 500;
 

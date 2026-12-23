@@ -49,8 +49,8 @@ export function categoryRefusal(
 
 /**
  * Whether a transaction may have a payee: only a `REGULAR` one. A transfer
- * has none on either side (D-72); an adjustment is no payment (K-Q12); the
- * starting balance has none (D-65).
+ * has none on either side (D-72); an adjustment is no payment (data model
+ * § Transaction); the starting balance has none (D-65).
  */
 export function payeeAllowed(kind: TransactionKind): boolean {
   return kind === 'REGULAR';

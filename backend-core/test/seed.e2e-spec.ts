@@ -161,7 +161,7 @@ describe('Seed generator (E2E, database)', () => {
     },
   );
 
-  it('refuses a database that already has a user, and changes nothing (E1)', async () => {
+  it('refuses a database that already has a user, and changes nothing (D-131)', async () => {
     expect((await seed(['minimal', ...ARGS])).code).toBe(0);
     const before = await dump(prisma);
     const again = await seed(['demo', ...ARGS]);

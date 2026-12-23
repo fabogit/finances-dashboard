@@ -33,7 +33,7 @@ interface AccountBody {
   balance: number;
 }
 
-/** What a forced deletion answers, and its preview (L-Q14). */
+/** What a forced deletion answers, and its preview (balances.md § API). */
 interface ForcedDeletionBody {
   transactions: number;
   counterparts: number;
@@ -610,7 +610,7 @@ describe('Account lifecycle (E2E)', () => {
       });
     });
 
-    it('L-Q11: a closed account is deleted by force, and its counterparts on a closed account are converted too, the accounts in order of id', async () => {
+    it('D-147: a closed account is deleted by force, and its counterparts on a closed account are converted too, the accounts in order of id', async () => {
       const oldSavings = await openAccount(ledger, {
         name: 'Old savings',
         amount: 30000,

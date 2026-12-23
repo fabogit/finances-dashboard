@@ -532,7 +532,10 @@ function counterpartsOf(id: string): Prisma.TransactionWhereInput {
   return { accountId: { not: id }, transfer: { is: { accountId: id } } };
 }
 
-/** What a forced deletion of the account deletes and converts (D-80, L-Q14). */
+/**
+ * What a forced deletion of the account deletes and converts (D-80,
+ * balances.md § API).
+ */
 async function forcedDeletionOf(
   client: ScopedReader,
   id: string,

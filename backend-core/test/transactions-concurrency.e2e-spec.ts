@@ -31,7 +31,7 @@ import {
 } from './support/transactions.js';
 
 // Every write of a transaction takes the lock of its accounts and reads again
-// under it what it decides on (D-139, K-Q3). Each test holds a lock, sees the
+// under it what it decides on (D-139, D-144). Each test holds a lock, sees the
 // requests wait in pg_stat_activity, then releases it: the requests run in the
 // order they queued, one after the other.
 describe('Transactions under concurrent writes (E2E)', () => {
@@ -275,7 +275,7 @@ describe('Transactions under concurrent writes (E2E)', () => {
   );
 
   it(
-    'R2: a write that waits past the limit on a category being deleted answers 503 ACCOUNT_BUSY (D-141)',
+    'D-144: a write that waits past the limit on a category being deleted answers 503 ACCOUNT_BUSY (D-141)',
     async () => {
       const checking = await openAccount(ledger, { name: 'Checking' });
       const { categoryId } = await createCategory(ledger, 'Food', 'Groceries');
@@ -309,7 +309,7 @@ describe('Transactions under concurrent writes (E2E)', () => {
   );
 
   it(
-    'R4: a link the database aborts in a deadlock with a category deletion answers 503 ACCOUNT_BUSY (D-141)',
+    'D-141: a link the database aborts in a deadlock with a category deletion answers 503 ACCOUNT_BUSY',
     async () => {
       const checking = await openAccount(ledger, { name: 'Checking' });
       const deposit = await openAccount(ledger, { name: 'Deposit' });

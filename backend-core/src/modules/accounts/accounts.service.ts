@@ -313,9 +313,10 @@ export class AccountsService {
   }
 
   /**
-   * What a forced deletion would do (D-80, L-Q14), for the warning the client
-   * shows first (BAL-12): read without the lock, it writes nothing. Refused,
-   * like the deletion, for an account a savings goal uses (D-106).
+   * What a forced deletion would do (D-80, balances.md § API), for the
+   * warning the client shows first (BAL-12): read without the lock, it writes
+   * nothing. Refused, like the deletion, for an account a savings goal uses
+   * (D-106).
    */
   async previewForcedDeletion(id: string): Promise<ForcedDeletion> {
     await this.find(id);
@@ -327,7 +328,7 @@ export class AccountsService {
   /**
    * Deletes an account with its transactions (D-80): the other sides of its
    * transfers become REGULAR transactions on their accounts, open or closed
-   * (L-Q11), and no balance moves. Under the lock of the account and of the
+   * (D-147), and no balance moves. Under the lock of the account and of the
    * accounts of those other sides, in order of id (D-139): they are read
    * first, then again under the lock, and if one is not locked (a transfer
    * written meanwhile) or a locked one is gone, the deletion starts again

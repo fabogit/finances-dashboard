@@ -80,11 +80,11 @@ export class TransfersService {
   }
 
   /**
-   * Turns a REGULAR transaction into the first side of a transfer (R7): it
-   * loses its payee (D-72) and keeps its category only on the on-budget side
-   * of a crossing (D-71); the counterpart gets the opposite amount, the same
-   * date and the same notes on `accountId`, which must not open after that
-   * date (D-114).
+   * Turns a REGULAR transaction into the first side of a transfer
+   * (transfers.md § Creating a transfer, D-145): it loses its payee
+   * (D-72) and keeps its category only on the on-budget side of a crossing
+   * (D-71); the counterpart gets the opposite amount, the same date and the
+   * same notes on `accountId`, which must not open after that date (D-114).
    */
   async fromTransaction(
     dto: TransferFromTransactionDto,
@@ -166,7 +166,7 @@ export class TransfersService {
 
   /**
    * Links two REGULAR transactions with opposite amounts as the sides of a
-   * transfer (R8, TRF-10): they keep their dates and amounts, lose their payee
+   * transfer (D-73, TRF-10): they keep their dates and amounts, lose their payee
    * (D-72), keep a category only on the on-budget side of a crossing (D-71),
    * and share the notes of the one that has them; two different notes are
    * refused (D-146). Neither side is new, so neither can fall before its account's

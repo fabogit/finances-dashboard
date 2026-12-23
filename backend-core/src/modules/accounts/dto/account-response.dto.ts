@@ -139,8 +139,8 @@ export const accountClosureSchema = z
 export type AccountClosure = z.infer<typeof accountClosureSchema>;
 
 /**
- * What a forced deletion deletes and converts (D-80, L-Q14): the preview
- * answers what it would do, the confirmation what it did.
+ * What a forced deletion deletes and converts (D-80, balances.md § API): the
+ * preview answers what it would do, the confirmation what it did.
  */
 export const forcedDeletionSchema = z
   .object({

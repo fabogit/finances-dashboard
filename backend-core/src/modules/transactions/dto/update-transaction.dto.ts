@@ -9,7 +9,7 @@ import { notesSchema } from './transaction-fields.js';
  * On a side of a transfer the amount and the notes change on both sides, the
  * date and the category on this one only (D-73). `kind` takes only
  * `REGULAR`: it converts an `ADJUSTMENT` (D-69). `accountId` is named and
- * refused: a transaction stays on its account (K-Q9). Unknown fields, such as
+ * refused: a transaction stays on its account (D-145). Unknown fields, such as
  * `transferId`, are dropped (ADR-0010).
  */
 export const updateTransactionSchema = z
