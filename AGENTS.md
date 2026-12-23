@@ -31,7 +31,7 @@ Status lives on GitHub, how the system works and why lives in `documents/`, and 
 
 ## Rules
 
-- **Perimeter.** Touch only the modules of the issue's area. A bug found elsewhere becomes a new issue, not a drive-by fix.
+- **Perimeter.** Touch only the modules of the issue's area. A bug found elsewhere is not fixed on the way: [roadmap § Work that emerges](documents/product/roadmap.md#work-that-emerges) says where it goes.
 - **Schema ownership.** An issue that changes `backend-core/prisma/schema.prisma` says so in its description, and no other open session changes the schema at the same time. Procedure: [`.agents/workflows/database-migration-flow.md`](.agents/workflows/database-migration-flow.md).
 - **Database sync method.** The schema is applied with `prisma db push` until the MVP (D-19). A change of method follows [Database sync method](#database-sync-method).
 - **Specs** (D-46, D-47). Follow the conventions in [`documents/README.md` § Specs](documents/README.md#specs).
