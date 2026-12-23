@@ -92,7 +92,7 @@ export function unknownGroup(): UnprocessableEntityException {
   );
 }
 
-/** The 50/30/20 split classifies spending, not income (D-62, D-74). */
+/** The 50/30/20 split classifies spending, not income (D-142). */
 export function expenseTypeOnIncome(): UnprocessableEntityException {
   return new UnprocessableEntityException(
     'expenseType: only a category of a spending group has a 50/30/20 classification',

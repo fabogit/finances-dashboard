@@ -19,7 +19,7 @@ export const updateCategorySchema = z
     }),
     expenseType: expenseTypeSchema.nullable().optional().meta({
       description:
-        'The 50/30/20 classification, only in a spending group; null clears it (D-62)',
+        'The 50/30/20 classification, only in a spending group; null clears it (D-142)',
     }),
   })
   .meta({ id: 'UpdateCategory' });

@@ -14,7 +14,7 @@ export const createCategorySchema = z
     name: categoryNameSchema.meta({ example: 'Utilities' }),
     expenseType: expenseTypeSchema.optional().meta({
       description:
-        'The 50/30/20 classification; only in a spending group (D-62). Left out: not classified',
+        'The 50/30/20 classification; only in a spending group (D-142). Left out: not classified',
     }),
   })
   .meta({ id: 'CreateCategory' });

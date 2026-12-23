@@ -101,6 +101,9 @@ const repositoryWith = (
   ),
   findCategory: vi.fn((): Promise<Category | null> => Promise.resolve(null)),
   findGroup: vi.fn((): Promise<CategoryGroup | null> => Promise.resolve(null)),
+  findGroupOf: vi.fn((): Promise<CategoryGroup | null> =>
+    Promise.resolve(null),
+  ),
   updateCategory: vi.fn((): Promise<Category> =>
     Promise.reject(fail ?? new Error('no write')),
   ),
@@ -300,7 +303,7 @@ describe('CategoriesService', () => {
         createdAt: new Date('2026-03-01T10:00:00.000Z'),
         updatedAt: new Date('2026-03-01T10:00:00.000Z'),
       });
-      repository.findGroup.mockResolvedValue(group(FOOD, 'Food'));
+      repository.findGroupOf.mockResolvedValue(group(FOOD, 'Food'));
 
       expect(
         await failure(

@@ -68,7 +68,7 @@ export class CategoryGroupsController {
   @ApiResponse({
     status: HttpStatus.OK,
     description:
-      'The group with its categories; isIncome is refused with a 400 (D-74)',
+      'The group with its categories; isIncome is refused with a 400 (D-142)',
     standardSchema: categoryGroupResponseSchema,
   })
   @ApiCategoryErrors('CATEGORY_GROUP_NOT_FOUND', 'CATEGORY_GROUP_NAME_TAKEN')

@@ -157,6 +157,11 @@ export class CategoriesRepository {
     return this.prisma.categoryGroup.findUnique({ where: { id } });
   }
 
+  /** The group that holds the category, or null if the category is gone. */
+  findGroupOf(categoryId: string): Promise<CategoryGroup | null> {
+    return readGroupOf(this.prisma, categoryId);
+  }
+
   /**
    * Throws CategoryNameTakenError when the group already has the name key
    * (D-75, D-110).
@@ -410,6 +415,22 @@ async function lockInOrder(
   return locked;
 }
 
+/**
+ * The group that holds the category when the query runs, or null if the
+ * category is gone. It looks for the category, not for the group id an
+ * earlier read gave: another request can move the category and delete that
+ * group in between. One statement sees one state, where a category always
+ * has its group.
+ */
+function readGroupOf(
+  client: ScopedClient,
+  categoryId: string,
+): Promise<CategoryGroup | null> {
+  return client.categoryGroup.findFirst({
+    where: { categories: { some: { id: categoryId } } },
+  });
+}
+
 /** A category with the side of its group, read through `client`. */
 async function readSide(
   client: ScopedClient,
@@ -417,12 +438,11 @@ async function readSide(
 ): Promise<CategorySide | null> {
   const category = await client.category.findUnique({ where: { id } });
   if (!category) return null;
-  const group = await client.categoryGroup.findUniqueOrThrow({
-    where: { id: category.groupId },
-  });
+  const group = await readGroupOf(client, id);
+  if (!group) return null;
   return {
     id: category.id,
-    groupId: category.groupId,
+    groupId: group.id,
     name: category.name,
     isIncome: group.isIncome,
   };
