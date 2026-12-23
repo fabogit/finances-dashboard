@@ -21,7 +21,10 @@ export const accountNameSchema = z
   .meta({ example: 'Fineco' });
 
 /** What the account is, for grouping in the Net Worth (D-61). */
-export const accountTypeSchema = z.enum(AccountType);
+export const accountTypeSchema = z.enum(AccountType).meta({
+  description:
+    'What the account is, for grouping in the Net Worth; it changes no rule (D-61)',
+});
 
 /** The bank or broker, for display. */
 export const institutionSchema = z
@@ -30,4 +33,7 @@ export const institutionSchema = z
   .min(1)
   .max(INSTITUTION_MAX_LENGTH)
   .check(noNulCharacter)
-  .meta({ example: 'Fineco Bank' });
+  .meta({
+    description: 'The bank or broker, for display',
+    example: 'Fineco Bank',
+  });

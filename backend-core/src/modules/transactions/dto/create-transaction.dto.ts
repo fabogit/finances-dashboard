@@ -21,7 +21,9 @@ export const createTransactionSchema = z
       description:
         'A category, never a group (D-27); only on an on-budget account (D-96). Left out: uncategorised (D-28).',
     }),
-    payeeId: idSchema.optional(),
+    payeeId: idSchema
+      .optional()
+      .meta({ description: 'The payee; left out: none' }),
     notes: notesSchema.optional(),
     kind: z
       .never({

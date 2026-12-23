@@ -13,7 +13,10 @@ export const setBalanceSchema = z
       description:
         'The balance the account should have at the date, in cents: the bank statement, or the value of the investment',
     }),
-    date: calendarDateSchema.optional(),
+    date: calendarDateSchema.optional().meta({
+      description:
+        "The date of the balance, YYYY-MM-DD; left out: today in the user's time zone (D-30). Not before the starting balance (D-65)",
+    }),
   })
   .meta({ id: 'SetBalance' });
 
