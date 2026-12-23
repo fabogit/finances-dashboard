@@ -15,13 +15,13 @@ import {
   balanceAt,
   createCategory,
   ErrorBody,
-  MISSING_ID,
   openAccount,
   TRANSACTIONS,
   TransactionBody,
   TransferBody,
   TRANSFERS,
 } from './support/transactions.js';
+import { MISSING_ID } from './support/ids.js';
 
 /** Today in the examples: 2026-11-01, in the user's time zone (Europe/Rome). */
 const NOW = new Date('2026-11-01T12:00:00.000Z');

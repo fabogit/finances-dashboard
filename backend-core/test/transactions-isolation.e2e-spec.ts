@@ -22,13 +22,13 @@ import { holdRowLock, NO_WAIT_MS } from './support/locks.js';
 import {
   createCategory,
   ErrorBody,
-  MISSING_ID,
   openAccount,
   TRANSACTIONS,
   TransactionBody,
   TRANSFERS,
   writePayee,
 } from './support/transactions.js';
+import { MISSING_ID } from './support/ids.js';
 
 // Requests run as the fixed user (D-48). Another user's transaction answers
 // 404 on every route with an :id, never 403; another user's account,

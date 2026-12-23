@@ -16,6 +16,7 @@ import {
   TRANSFERS,
   writePayee,
 } from './support/transactions.js';
+import { MISSING_ID } from './support/ids.js';
 
 const CATEGORIES = '/api/v1/categories';
 const GROUPS = '/api/v1/category-groups';
@@ -170,7 +171,7 @@ describe('Ids in upper case (E2E)', () => {
     });
 
     it('POST /accounts/:id/close tells the missing account of the path from that of the body', async () => {
-      const missing = upper('aaaaaaaa-0000-4000-8000-00000000000a');
+      const missing = upper(MISSING_ID);
 
       const path = await post(`${ACCOUNTS}/${missing}/close`, {
         transferAccountId: deposit,
@@ -272,7 +273,7 @@ describe('Ids in upper case (E2E)', () => {
 
     it('POST /transfers refuses one account in two cases, and names the missing one', async () => {
       const body = { amount: 100, date: DATE };
-      const missing = upper('aaaaaaaa-0000-4000-8000-00000000000a');
+      const missing = upper(MISSING_ID);
 
       const same = await post(TRANSFERS, {
         ...body,
@@ -304,7 +305,7 @@ describe('Ids in upper case (E2E)', () => {
       }).expect(422);
       const missing = await post(`${TRANSFERS}/from-transaction`, {
         transactionId: upper(id),
-        accountId: upper('aaaaaaaa-0000-4000-8000-00000000000a'),
+        accountId: upper(MISSING_ID),
       }).expect(422);
       const res = await post(`${TRANSFERS}/from-transaction`, {
         transactionId: upper(id),

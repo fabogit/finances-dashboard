@@ -10,7 +10,6 @@ import {
   balanceAt,
   createCategory,
   ErrorBody,
-  MISSING_ID,
   netWorth,
   openAccount,
   TRANSFERS,
@@ -19,6 +18,7 @@ import {
   TransferBody,
   writePayee,
 } from './support/transactions.js';
+import { MISSING_ID } from './support/ids.js';
 
 // The examples of the transfers flow (documents/flows/transfers.md) and the
 // transfer of BAL-8, on the real application. Spending, income and Net Worth

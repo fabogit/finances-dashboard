@@ -5,9 +5,10 @@ import {
   SeedValidationError,
   validateSeedData,
 } from './validate.js';
+import { MISSING_ID, testId } from '../../test/support/ids.js';
 
-const USER_A = '3f2b8c1a-6d4e-4b7a-9c05-1e8f7a2d5b90';
-const USER_B = '11111111-1111-4111-8111-111111111111';
+const USER_A = testId('user');
+const USER_B = testId('other user');
 const STAMP = new Date(Date.UTC(2026, 11, 3));
 const d = (y: number, m: number, day: number) =>
   new Date(Date.UTC(y, m - 1, day));
@@ -206,7 +207,7 @@ describe('validateSeedData', () => {
     [
       'a reference to a row that is not written',
       (x) => {
-        x.transactions[1].payeeId = '00000000-0000-4000-8000-000000000000';
+        x.transactions[1].payeeId = MISSING_ID;
       },
       /not written/,
     ],

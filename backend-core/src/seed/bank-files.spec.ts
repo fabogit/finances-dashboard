@@ -5,6 +5,7 @@ import { FIXTURE_TODAY } from './constants.js';
 import type { SeedData } from './data.js';
 import { parseIsoDate } from './dates.js';
 import { buildProfile } from './profiles/index.js';
+import { testId } from '../../test/support/ids.js';
 
 /*
  * The example bank files of the import's end-to-end tests (test/fixtures/
@@ -18,7 +19,7 @@ import { buildProfile } from './profiles/index.js';
  * The files and this test then follow it.
  */
 
-const USER = '3f2b8c1a-6d4e-4b7a-9c05-1e8f7a2d5b90';
+const USER = testId('user');
 const DIR = resolve(import.meta.dirname, '../../test/fixtures/bank-files');
 
 interface Row {

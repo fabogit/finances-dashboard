@@ -16,6 +16,7 @@ import {
 } from './support/database.js';
 import { OwnedDelegate, ROWS } from './support/rows.js';
 import { TestAppModule } from './support/test-app.module.js';
+import { MISSING_ID } from './support/ids.js';
 
 type Data = Record<string, unknown>;
 type Build = (db: PrismaClient, userId: string) => Promise<Data> | Data;
@@ -167,7 +168,7 @@ describe('Unique constraints scoped by a parent (E2E, database)', () => {
       const free = answer(
         await post(model, {
           ...own,
-          id: '00000000-0000-4000-8000-0000000000ff',
+          id: MISSING_ID,
         }),
       );
 

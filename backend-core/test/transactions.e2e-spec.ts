@@ -11,12 +11,12 @@ import {
   balanceAt,
   createCategory,
   ErrorBody,
-  MISSING_ID,
   openAccount,
   TransactionBody,
   TRANSACTIONS,
   writePayee,
 } from './support/transactions.js';
+import { MISSING_ID } from './support/ids.js';
 
 // The examples of the balances and categories flows that a transaction route
 // covers (documents/flows/balances.md, categories.md), and the rules of a

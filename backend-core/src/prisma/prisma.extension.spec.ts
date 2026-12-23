@@ -7,6 +7,7 @@ import {
   MissingUserContextError,
   UnscopedOperationError,
 } from './user-scope.js';
+import { testId } from '../../test/support/ids.js';
 
 // A client on a port where nothing listens: a query that reached the database
 // would fail to connect, so an error of another kind was thrown before it.
@@ -54,10 +55,7 @@ describe('scopePrisma', () => {
   });
 
   it('should send the query to the database when the context has a user', async () => {
-    const prisma = scopePrisma(
-      unreachable(),
-      contextWith('6f1c2d3e-4b5a-4c7d-8e9f-0a1b2c3d4e5f'),
-    );
+    const prisma = scopePrisma(unreachable(), contextWith(testId('user')));
 
     const error = await prisma.payee.findMany().catch((e: unknown) => e);
 
@@ -71,10 +69,7 @@ describe('scopePrisma', () => {
   it.each(['$queryRawUnsafe', '$executeRawUnsafe'] as const)(
     'should refuse %s before the database',
     async (method) => {
-      const prisma = scopePrisma(
-        unreachable(),
-        contextWith('6f1c2d3e-4b5a-4c7d-8e9f-0a1b2c3d4e5f'),
-      );
+      const prisma = scopePrisma(unreachable(), contextWith(testId('user')));
 
       await expect(prisma[method]('SELECT 1')).rejects.toBeInstanceOf(
         UnscopedOperationError,
@@ -83,10 +78,7 @@ describe('scopePrisma', () => {
   );
 
   it('should send a raw query written as a template to the database', async () => {
-    const prisma = scopePrisma(
-      unreachable(),
-      contextWith('6f1c2d3e-4b5a-4c7d-8e9f-0a1b2c3d4e5f'),
-    );
+    const prisma = scopePrisma(unreachable(), contextWith(testId('user')));
 
     for (const error of [
       await prisma.$queryRaw`SELECT 1`.catch((e: unknown) => e),

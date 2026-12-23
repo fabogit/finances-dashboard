@@ -6,8 +6,9 @@ import { run, type RunIo } from '../src/seed/main.js';
 import { buildProfile } from '../src/seed/profiles/index.js';
 import { writeSeed, SeedSchemaMissingError } from '../src/seed/write.js';
 import { createTestPrisma, resetDatabase } from './support/database.js';
+import { MISSING_ID, testId } from './support/ids.js';
 
-const FIXED_USER_ID = '3f2b8c1a-6d4e-4b7a-9c05-1e8f7a2d5b90';
+const FIXED_USER_ID = testId('user');
 const ARGS = ['--today', FIXTURE_TODAY, '--seed', '1'];
 
 /** `run` with its own output captured, and the environment of the tests. */
@@ -173,9 +174,8 @@ describe('Seed generator (E2E, database)', () => {
   it('writes nothing when the write fails half way', async () => {
     const data = buildProfile(parseArgs(['demo', ...ARGS], { FIXED_USER_ID }));
     // the last table written: a goal on an account that is not there
-    data.savingsGoals[0].accountId = '00000000-0000-4000-8000-000000000000';
-    data.savingsGoals[0].activeAccountId =
-      '00000000-0000-4000-8000-000000000000';
+    data.savingsGoals[0].accountId = MISSING_ID;
+    data.savingsGoals[0].activeAccountId = MISSING_ID;
     await expect(writeSeed(prisma, data)).rejects.toThrow();
     expect(await prisma.user.count()).toBe(0);
     expect(await prisma.transaction.count()).toBe(0);

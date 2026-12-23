@@ -19,6 +19,7 @@ import {
   resetDatabase,
 } from './support/database.js';
 import { OwnedDelegate, ROWS } from './support/rows.js';
+import { MISSING_ID, testId } from './support/ids.js';
 
 /** A row as every model returns it: the fields the test reads. */
 interface OwnedRow {
@@ -333,7 +334,7 @@ describe('User isolation through PrismaService (E2E, database)', () => {
       };
 
       const taken = await attempts(othersIds[0]);
-      const free = await attempts('00000000-0000-4000-8000-0000000000ff');
+      const free = await attempts(MISSING_ID);
 
       expect(taken).toEqual(free);
       await as(userA, async () => {
@@ -400,14 +401,10 @@ describe('User isolation through PrismaService (E2E, database)', () => {
   // A cursor is a unique where of its own: Prisma reads its row in a
   // subquery, and unscoped the answer tells whether another user's row exists.
   describe('a cursor', () => {
-    const missing = '00000000-0000-4000-8000-0000000000ff';
-
     it('on another user row behaves as on a row that does not exist', async () => {
       // B's payee sorts before the two of A. The ids are given, since a count
       // takes a cursor only with an order on a unique field.
-      const others = '00000000-0000-4000-8000-000000000001';
-      const own = '00000000-0000-4000-8000-000000000002';
-      const last = '00000000-0000-4000-8000-000000000003';
+      const [others, own, last] = ['lidl', 'coop', 'zeta'].map(testId).sort();
       await db.payee.createMany({
         data: [
           { id: others, userId: userB, name: 'Lidl', nameKey: 'lidl' },
@@ -424,7 +421,7 @@ describe('User isolation through PrismaService (E2E, database)', () => {
 
       await as(userA, async () => {
         await expect(from(last)).resolves.toBe(1);
-        await expect(from(missing)).resolves.toBe(0);
+        await expect(from(MISSING_ID)).resolves.toBe(0);
         await expect(from(others)).resolves.toBe(0);
       });
     });
@@ -444,7 +441,7 @@ describe('User isolation through PrismaService (E2E, database)', () => {
       };
 
       await as(userA, async () => {
-        expect(await refusal(userB)).toBe(await refusal(missing));
+        expect(await refusal(userB)).toBe(await refusal(MISSING_ID));
       });
     });
   });

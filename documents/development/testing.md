@@ -51,6 +51,8 @@ The domain modules come back one step at a time (#148, D-125; v1 stays readable 
 
 The test-only routes, `POST /api/v1/test/echo`, `GET /api/v1/test/ping`, `GET /api/v1/test/whoami`, `POST /api/v1/test/validated/…`, `POST /api/v1/test/rows/:model`, `DELETE /api/v1/test/rows/:model/:id` and `DELETE /api/v1/test/raw/rows/:model/:id`, exist only in the test application: `test/support/test-routes.controller.ts`, registered by `TestAppModule` next to `AppModule`, never in `src/`. A test builds its application with `createApp()` from `test/create-app.ts`, on the same HTTP adapter as `main.ts` ([ADR-0011](../adr/0011-native-http-adapter.md)); `static-assets.e2e-spec.ts` and `swagger.e2e-spec.ts` build it with `NestFactory.create(TestAppModule)`, as `main.ts` does, so that the static files and the Swagger UI are served; `openapi-document.e2e-spec.ts` does the same with `AppModule`. A route that comes back with a rebuilt module (the upload limit with #93 and #142, the science error mapping with #96) is tested on its own route, not on the test one.
 
+An id in a test, unit or end-to-end, comes from `testId('checking')` in `test/support/ids.ts`, never written by hand: the same name always gives the same id. `MISSING_ID`, from the same file, is the id no row has. The only ids written out are the known values that `src/seed/ids.spec.ts` checks the function against.
+
 If a run fails or is interrupted, the container stays up: `pnpm run db:test:down`. To apply a schema change to a test database that is already up, recreate it (`db:test:down`, `db:test:up`, `db:test:push`): its data is in memory, so `db push` never needs `--accept-data-loss`.
 
 ## Time zone

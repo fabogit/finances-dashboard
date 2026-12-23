@@ -3,9 +3,10 @@ import {
   scopeArgs,
   UnscopedOperationError,
 } from './user-scope.js';
+import { testId } from '../../test/support/ids.js';
 
-const A = '6f1c2d3e-4b5a-4c7d-8e9f-0a1b2c3d4e5f';
-const B = '0b6e1c8a-2f4d-4e3b-9a7c-5d1e2f3a4b5c';
+const A = testId('user');
+const B = testId('other user');
 
 // The Prisma extension's rule (D-48, D-130): every query is scoped to the user
 // of the request context, whatever the caller passes.

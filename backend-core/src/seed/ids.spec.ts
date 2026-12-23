@@ -1,4 +1,5 @@
 import { deriveId, uuidV5 } from './ids.js';
+import { testId } from '../../test/support/ids.js';
 
 const UUID_V5 =
   /^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -12,8 +13,8 @@ describe('uuidV5', () => {
 });
 
 describe('deriveId', () => {
-  const user = '3f2b8c1a-6d4e-4b7a-9c05-1e8f7a2d5b90';
-  const other = '11111111-1111-4111-8111-111111111111';
+  const user = testId('user');
+  const other = testId('other user');
 
   it('gives a valid version 5 UUID', () => {
     expect(deriveId(user, 'Account', 'checking')).toMatch(UUID_V5);

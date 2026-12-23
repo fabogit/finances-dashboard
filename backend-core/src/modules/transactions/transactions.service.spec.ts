@@ -7,10 +7,11 @@ import {
   TransactionsRepository,
 } from './transactions.repository.js';
 import { TransactionsService } from './transactions.service.js';
+import { testId } from '../../../test/support/ids.js';
 
-const ROW_ID = '7d1c4a52-0b7e-4f3e-9a51-2a8c3f0e6b11';
-const CHECKING = '0c9a2d4e-5f61-4b7a-8c3d-9e0f1a2b3c4d';
-const DEPOSIT = '1d0b3e5f-6072-4c8b-9d4e-0f1a2b3c4d5e';
+const ROW_ID = testId('transaction');
+const CHECKING = testId('checking');
+const DEPOSIT = testId('deposit');
 
 const account = (id: string): AccountState => ({
   id,
