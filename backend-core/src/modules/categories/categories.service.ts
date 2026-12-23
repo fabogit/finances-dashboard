@@ -55,7 +55,7 @@ import {
 export class CategoriesService {
   constructor(private readonly categories: CategoriesRepository) {}
 
-  /** Creates a group with no categories, on its side for good (D-74). */
+  /** Creates a group with no categories, on its side for good (D-142). */
   async createGroup(
     dto: CreateCategoryGroupDto,
   ): Promise<CategoryGroupResponse> {
@@ -71,7 +71,7 @@ export class CategoriesService {
     }
   }
 
-  /** Renames a group; its side never changes (D-74). */
+  /** Renames a group; its side never changes (D-142). */
   async renameGroup(
     id: string,
     dto: UpdateCategoryGroupDto,
@@ -120,8 +120,8 @@ export class CategoriesService {
   /**
    * Renames a category, moves it to another group of the same side (D-74),
    * or sets or clears its 50/30/20 classification, only in a spending group
-   * (D-62). Its transactions, budget amounts, payee defaults and rules follow
-   * it unchanged, and a bootstrap category keeps its systemKey (CAT-8).
+   * (D-142). Its transactions, budget amounts, payee defaults and rules
+   * follow it unchanged, and a bootstrap category keeps its systemKey (CAT-8).
    */
   async updateCategory(
     id: string,

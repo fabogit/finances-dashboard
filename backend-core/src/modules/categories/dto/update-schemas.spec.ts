@@ -10,13 +10,13 @@ describe('update schemas of the categories module (ADR-0010)', () => {
     expect(updateCategorySchema.parse({})).toEqual({});
   });
 
-  it('refuse isIncome on a group, whatever its value (D-74)', () => {
+  it('refuse isIncome on a group, whatever its value (D-142)', () => {
     for (const isIncome of [true, false, null, 'yes']) {
       const result = updateCategoryGroupSchema.safeParse({ isIncome });
       expect(result.success).toBe(false);
       expect(result.error?.issues[0]).toMatchObject({
         path: ['isIncome'],
-        message: 'cannot be changed after the group is created (D-74)',
+        message: 'cannot be changed after the group is created (D-142)',
       });
     }
   });

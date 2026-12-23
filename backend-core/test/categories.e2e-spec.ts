@@ -266,7 +266,7 @@ describe('Categories (E2E)', () => {
       });
     });
 
-    it('refuses a classification on an income category (D-62, D-74)', async () => {
+    it('refuses a classification on an income category (D-142)', async () => {
       const income = await group('Income', true);
       const res = await createCategory(income, 'Salary', 'NEEDS').expect(422);
       expect(res.body).toMatchObject({
@@ -332,12 +332,12 @@ describe('Categories (E2E)', () => {
       expect(await paths()).toEqual(['HOME']);
     });
 
-    it('refuses to change the side of a group, whatever the value (D-74)', async () => {
+    it('refuses to change the side of a group, whatever the value (D-142)', async () => {
       const home = await group('Home');
       for (const isIncome of [true, false]) {
         const res = await renameGroup(home, { isIncome }).expect(400);
         expect((res.body as ErrorBody).message).toContain(
-          'isIncome: cannot be changed after the group is created (D-74)',
+          'isIncome: cannot be changed after the group is created (D-142)',
         );
       }
       expect((await tree())[0].isIncome).toBe(false);

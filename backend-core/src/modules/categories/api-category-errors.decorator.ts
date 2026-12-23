@@ -53,7 +53,7 @@ const CATEGORY_ERRORS = {
   EXPENSE_TYPE_ON_INCOME: {
     status: HttpStatus.UNPROCESSABLE_ENTITY,
     description:
-      'A 50/30/20 classification on a category of an income group: it classifies spending only (D-62, D-74)',
+      'A 50/30/20 classification on a category of an income group: it classifies spending only (D-142)',
   },
   DB_FOREIGN_KEY: {
     status: HttpStatus.CONFLICT,
