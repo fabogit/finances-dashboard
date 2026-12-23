@@ -110,10 +110,17 @@ create(@Body({ schema: createImportTemplateSchema }) dto: CreateImportTemplateDt
 ```
 
 - **Where:** one file per schema in the module's `dto/` folder, exporting the schema and its type (`createXSchema`, `CreateXDto`). Other schemas derive from it with `.partial()`, `.pick()`, `.omit()` and `.extend()`.
-- **Swagger:** `.meta({ id })` names the component; `.meta({ description, example })` documents a field. A response is documented with `@ApiResponse({ standardSchema })`, with `isArray: true` for a list.
+- **Swagger:** `.meta({ id })` names the component; `.meta({ description, example })` documents a field. A response is documented with `@ApiResponse({ standardSchema })`, with `isArray: true` for a list. The rules of the document (D-154), which `test/openapi-document.e2e-spec.ts` checks on every route and field:
+  - every route has a summary, `@ApiOperation({ summary })`: a JSDoc comment does not reach the document;
+  - every response but a `204` has a schema, the one of `@SerializeOptions` for a success and `ApiError` (`src/common/api-error.schema.ts`) for an error, which `apiErrorsOf` adds;
+  - a field has a description where its name is not enough: what `null` or leaving it out means, a default, an enum. `id`, `name`, `createdAt`, `updatedAt` and an `…Id` that is always there need none;
+  - an amount says it is in cents: a description of its own replaces the one of `centsSchema` or `balanceSchema`, so it repeats the unit;
+  - an example fits its schema.
+
+  What holds on every route is in the introduction of the document (`setupSwagger`), not on each route.
 - **Amounts:** `centsSchema` from `src/common/money.schema.ts`, `z.int()` within the bounds of `Int`; never a decimal, never a string (D-59). A sum, such as a balance, is `balanceSchema`, which may pass the bounds of `Int`; `sumToCents` reads the `bigint` of a raw `SUM`.
 - **Dates:** `calendarDateSchema` from `src/common/calendar-date.ts`, `YYYY-MM-DD` with days the calendar has (D-30).
-- **Ids:** `idSchema` from `src/common/id.schema.ts` for every id of a request, in the path, in a field or in a list: a UUID, read in lower case, as the database answers it. Services and repositories compare ids as strings and need no conversion of their own; only `AccountLock`, the entry other modules call, still makes one.
+- **Ids:** `idSchema` from `src/common/id.schema.ts` for every id of a request, in a field or in a list, and `pathIdSchema`, the same with a description, for the `id` of the path: a UUID, read in lower case, as the database answers it. Services and repositories compare ids as strings and need no conversion of their own; only `AccountLock`, the entry other modules call, still makes one.
 - **Text:** every text field of a request body, names and notes as much as an opaque token such as the search cursor, ends with `.check(noNulCharacter)` from `src/common/text.schema.ts`, after its `trim`, `min` and `max`. PostgreSQL `text` cannot hold a NUL character (`\u0000`): without the check the request reaches the database and answers `500`; with it, a `400` on the field (`name: must not contain a NUL character`, D-140). The check adds nothing to Swagger.
 - **Query schemas** have no `.meta({ id })`: a named schema becomes a reference, which `@nestjs/swagger` does not expand into query parameters.
 - **Integers in a query string:** through a shared strict parser in `src/common/`, to be written by the first module that takes one: digits with an optional sign, then the range. `z.coerce.number()` is not used for them: it reads an empty value as `0` and `12.00` as twelve. A client that wants no filter leaves the parameter out.
