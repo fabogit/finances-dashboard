@@ -33,6 +33,10 @@ interface FastApiErrorResponse {
 /** Upstream statuses that signal a momentary outage, worth retrying. */
 const TRANSIENT_STATUSES = new Set([502, 503, 504]);
 
+/**
+ * Calls the computation service over HTTP, and turns its failures into a 502,
+ * 503 or 504 (science-contract.md).
+ */
 @Injectable()
 export class ScienceService {
   private readonly logger = new Logger(ScienceService.name);

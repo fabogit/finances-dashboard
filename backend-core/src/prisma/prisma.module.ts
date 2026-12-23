@@ -78,6 +78,11 @@ class PrismaLifecycle implements OnModuleInit, OnModuleDestroy {
   }
 }
 
+/**
+ * Provides `PrismaService`, the client scoped to the user of the request, to
+ * every module, and connects it to the database. The unscoped client is not
+ * exported (D-129).
+ */
 @Global()
 @Module({
   providers: [

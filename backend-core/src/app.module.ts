@@ -11,6 +11,10 @@ import { CategoriesModule } from './modules/categories/categories.module.js';
 import { ScienceModule } from './modules/science/science.module.js';
 import { TransactionsModule } from './modules/transactions/transactions.module.js';
 
+/**
+ * The modules of the core. What is set on the application itself, such as the
+ * validation pipes and the error filter, is in `configureApp`.
+ */
 @Module({
   imports: [
     ConfigModule.forRoot({

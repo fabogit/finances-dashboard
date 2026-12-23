@@ -24,7 +24,8 @@ const emptyIsUnset = (config: unknown): unknown =>
  * The environment of the core, passed to `ConfigModule.forRoot({ validationSchema })`.
  * The only place where the defaults of the variables are written, except the ones
  * of the science client, which live in `science.constants.ts` with their reasons.
- * Variables not declared here are not part of the validated result.
+ * Variables not declared here are not part of the validated result, which the
+ * code reads through `ConfigService<Env, true>`.
  */
 export const envSchema = z.preprocess(
   emptyIsUnset,
@@ -68,5 +69,4 @@ export const envSchema = z.preprocess(
   }),
 );
 
-/** The validated environment: what `ConfigService<Env, true>` returns. */
 export type Env = z.infer<typeof envSchema>;
