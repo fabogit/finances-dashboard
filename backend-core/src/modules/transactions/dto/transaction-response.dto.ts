@@ -15,9 +15,18 @@ export const transactionResponseSchema = z
       example: '00:30:00',
     }),
     amount: centsSchema,
-    categoryId: z.uuid().nullable(),
-    payeeId: z.uuid().nullable(),
-    notes: z.string().nullable(),
+    categoryId: z.uuid().nullable().meta({
+      description:
+        'null when uncategorised (D-28), or when the transaction may not have a category (D-69)',
+    }),
+    payeeId: z
+      .uuid()
+      .nullable()
+      .meta({ description: 'null when it has no payee' }),
+    notes: z
+      .string()
+      .nullable()
+      .meta({ description: 'Free text; null when it has none' }),
     transferId: z.uuid().nullable().meta({
       description: 'The other side of a transfer (D-70)',
     }),

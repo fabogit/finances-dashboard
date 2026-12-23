@@ -19,7 +19,7 @@ const ACCOUNT_ERRORS = {
   ACCOUNT_CLOSED: {
     status: HttpStatus.CONFLICT,
     description:
-      'The account is closed: nothing that moves its balance is accepted until it is reopened (D-115)',
+      'The account is closed: nothing that moves its balance is accepted until it is reopened (D-115). When an account is being closed, it can also be the account of transferAccountId: the message then gives its name (D-147)',
   },
   ACCOUNT_HAS_FUTURE_TRANSACTIONS: {
     status: HttpStatus.CONFLICT,

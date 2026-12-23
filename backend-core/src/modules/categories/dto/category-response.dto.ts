@@ -28,7 +28,10 @@ export const categoryGroupResponseSchema = z
   .object({
     id: z.uuid(),
     name: z.string().meta({ example: 'Home' }),
-    isIncome: z.boolean(),
+    isIncome: z.boolean().meta({
+      description:
+        'Whether its categories are income; fixed when the group is created (D-142)',
+    }),
     categories: z.array(categoryResponseSchema),
     createdAt: z.iso.datetime(),
     updatedAt: z.iso.datetime(),
@@ -43,7 +46,10 @@ export type CategoryGroupResponse = z.infer<typeof categoryGroupResponseSchema>;
  */
 export const deletionCountsSchema = z
   .object({
-    transactions: z.int().min(0),
+    transactions: z.int().min(0).meta({
+      description:
+        'Moved to the target, or uncategorised with no target (D-29)',
+    }),
     monthlyBudgets: z.int().min(0).meta({
       description: 'Deleted, never moved to the target (D-29)',
     }),
@@ -77,9 +83,15 @@ export type DeletionWarning = (typeof DELETION_WARNINGS)[number];
 export const categoryDeletionPreviewSchema = z
   .object({
     categoryId: z.uuid(),
-    targetCategoryId: z.uuid().nullable(),
+    targetCategoryId: z.uuid().nullable().meta({
+      description:
+        'The category that receives what pointed to the deleted one; null for none',
+    }),
     counts: deletionCountsSchema,
-    warnings: z.array(z.enum(DELETION_WARNINGS)),
+    warnings: z.array(z.enum(DELETION_WARNINGS)).meta({
+      description:
+        'What the deletion removes rather than moves; empty when it removes nothing (CAT-4)',
+    }),
   })
   .meta({ id: 'CategoryDeletionPreview' });
 
@@ -108,7 +120,10 @@ export type CategoryDeletionResult = z.infer<
 export const groupDeletionPreviewSchema = z
   .object({
     groupId: z.uuid(),
-    targetCategoryId: z.uuid().nullable(),
+    targetCategoryId: z.uuid().nullable().meta({
+      description:
+        'The category that receives what pointed to the deleted one; null for none',
+    }),
     categories: z.array(
       z.object({
         id: z.uuid(),
@@ -119,7 +134,10 @@ export const groupDeletionPreviewSchema = z
     counts: deletionCountsSchema.meta({
       description: 'The sum of the counts of its categories',
     }),
-    warnings: z.array(z.enum(DELETION_WARNINGS)),
+    warnings: z.array(z.enum(DELETION_WARNINGS)).meta({
+      description:
+        'What the deletion removes rather than moves; empty when it removes nothing (CAT-4)',
+    }),
   })
   .meta({ id: 'CategoryGroupDeletionPreview' });
 

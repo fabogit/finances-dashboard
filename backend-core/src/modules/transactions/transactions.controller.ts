@@ -10,8 +10,8 @@ import {
   Post,
   SerializeOptions,
 } from '@nestjs/common';
-import { ApiResponse, ApiTags } from '@nestjs/swagger';
-import { idSchema } from '../../common/id.schema.js';
+import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import { pathIdSchema } from '../../common/id.schema.js';
 import { ApiTransactionErrors } from './api-transaction-errors.decorator.js';
 import { createTransactionSchema } from './dto/create-transaction.dto.js';
 import type { CreateTransactionDto } from './dto/create-transaction.dto.js';
@@ -36,6 +36,7 @@ export class TransactionsController {
   constructor(private readonly transactions: TransactionsService) {}
 
   @Post()
+  @ApiOperation({ summary: 'Create a transaction' })
   @SerializeOptions({ schema: transactionResponseSchema })
   @ApiResponse({
     status: HttpStatus.CREATED,
@@ -59,6 +60,7 @@ export class TransactionsController {
   }
 
   @Post('search')
+  @ApiOperation({ summary: 'Search the transactions' })
   @HttpCode(HttpStatus.OK)
   @SerializeOptions({ schema: searchPageSchema })
   @ApiResponse({
@@ -75,6 +77,7 @@ export class TransactionsController {
   }
 
   @Get(':id')
+  @ApiOperation({ summary: 'Get a transaction' })
   @SerializeOptions({ schema: transactionResponseSchema })
   @ApiResponse({
     status: HttpStatus.OK,
@@ -83,12 +86,13 @@ export class TransactionsController {
   })
   @ApiTransactionErrors('TRANSACTION_NOT_FOUND')
   get(
-    @Param('id', { schema: idSchema }) id: string,
+    @Param('id', { schema: pathIdSchema }) id: string,
   ): Promise<TransactionResponse> {
     return this.transactions.get(id);
   }
 
   @Patch(':id')
+  @ApiOperation({ summary: 'Edit a transaction' })
   @SerializeOptions({ schema: transactionResponseSchema })
   @ApiResponse({
     status: HttpStatus.OK,
@@ -112,13 +116,14 @@ export class TransactionsController {
     'ACCOUNT_BUSY',
   )
   update(
-    @Param('id', { schema: idSchema }) id: string,
+    @Param('id', { schema: pathIdSchema }) id: string,
     @Body({ schema: updateTransactionSchema }) dto: UpdateTransactionDto,
   ): Promise<TransactionResponse> {
     return this.transactions.update(id, dto);
   }
 
   @Delete(':id')
+  @ApiOperation({ summary: 'Delete a transaction' })
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiResponse({
     status: HttpStatus.NO_CONTENT,
@@ -131,7 +136,7 @@ export class TransactionsController {
     'ACCOUNT_CLOSED',
     'ACCOUNT_BUSY',
   )
-  remove(@Param('id', { schema: idSchema }) id: string): Promise<void> {
+  remove(@Param('id', { schema: pathIdSchema }) id: string): Promise<void> {
     return this.transactions.remove(id);
   }
 }

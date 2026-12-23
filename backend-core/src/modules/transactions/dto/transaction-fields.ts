@@ -10,7 +10,10 @@ import { noNulCharacter } from '../../../common/text.schema.js';
 export const NOTES_MAX_LENGTH = 500;
 
 /** What a transaction is (D-25, ADR-0008). */
-export const transactionKindSchema = z.enum(TransactionKind);
+export const transactionKindSchema = z.enum(TransactionKind).meta({
+  description:
+    'REGULAR: income or spending, or neither on an off-budget account (D-96); TRANSFER: one side of a transfer between two accounts of the user; STARTING_BALANCE: the balance an account opens with; ADJUSTMENT: a change of value with no real movement',
+});
 
 /** Plain free text; empty after trimming is refused, `null` clears it in an update. */
 export const notesSchema = z
@@ -19,4 +22,4 @@ export const notesSchema = z
   .min(1)
   .max(NOTES_MAX_LENGTH)
   .check(noNulCharacter)
-  .meta({ example: 'Emergency fund' });
+  .meta({ description: 'Free text', example: 'Emergency fund' });

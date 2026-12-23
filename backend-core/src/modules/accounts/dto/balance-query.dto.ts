@@ -7,7 +7,10 @@ import { calendarDateSchema } from '../../../common/calendar-date.js';
  * a reference, and cannot expand a reference into query parameters.
  */
 export const balanceQuerySchema = z.object({
-  date: calendarDateSchema.optional(),
+  date: calendarDateSchema.optional().meta({
+    description:
+      "The date of the balance, YYYY-MM-DD; left out: today in the user's time zone (D-30)",
+  }),
 });
 
 export type BalanceQueryDto = z.infer<typeof balanceQuerySchema>;

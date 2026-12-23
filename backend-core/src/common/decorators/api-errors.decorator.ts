@@ -1,5 +1,6 @@
 import { applyDecorators, HttpStatus } from '@nestjs/common';
 import { ApiResponse } from '@nestjs/swagger';
+import { apiErrorSchema } from '../api-error.schema.js';
 
 /** The error codes of a module, with their status and what they mean. */
 type ApiErrorTable = Record<
@@ -19,10 +20,9 @@ const RETRY_AFTER_HEADER = {
  * The decorator that documents the errors of a module's routes in Swagger,
  * from the table of its codes. On a route it takes the codes the route
  * answers and documents them grouped by status, a 503 with its `Retry-After`
- * header, besides the `400` every route answers to a failed validation, whose
- * message starts with the path of the field. Bodies follow the global
- * exception filter, `{ statusCode, timestamp, path, message, error }`;
- * `error` carries the code (D-140).
+ * header, besides the `400` every route with an input answers when it is not
+ * valid. Every body is `apiErrorSchema`, as the global exception filter writes
+ * it; `error` carries the code (D-140).
  */
 export function apiErrorsOf<T extends ApiErrorTable>(table: T) {
   return (...codes: (keyof T & string)[]) => {
@@ -38,12 +38,14 @@ export function apiErrorsOf<T extends ApiErrorTable>(table: T) {
       ApiResponse({
         status: HttpStatus.BAD_REQUEST,
         description:
-          'A field fails validation; the message starts with its path (`error: Bad Request`)',
+          'The request is not valid (`error: Bad Request`). The message starts with the path of the field that fails, `name: …`; it has no path when the id in the URL, the body as a whole or its JSON is wrong',
+        standardSchema: apiErrorSchema,
       }),
       ...[...byStatus].map(([status, lines]) =>
         ApiResponse({
           status,
           description: lines.join('; '),
+          standardSchema: apiErrorSchema,
           headers:
             status === HttpStatus.SERVICE_UNAVAILABLE
               ? RETRY_AFTER_HEADER

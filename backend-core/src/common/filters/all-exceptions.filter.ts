@@ -9,6 +9,7 @@ import {
 import { HttpAdapterHost } from '@nestjs/core';
 import { Prisma } from '@prisma/client';
 import { STATUS_CODES } from 'node:http';
+import type { ApiError } from '../api-error.schema.js';
 import { sqlStateOf, uniqueFieldsOf } from '../prisma-errors.js';
 
 /**
@@ -152,7 +153,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
 
     const requestUrl = httpAdapter.getRequestUrl(ctx.getRequest()) as string;
 
-    const responseBody = {
+    const responseBody: ApiError = {
       statusCode: httpStatus,
       timestamp: new Date().toISOString(),
       path: requestUrl,

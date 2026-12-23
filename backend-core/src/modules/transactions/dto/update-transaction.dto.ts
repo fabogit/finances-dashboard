@@ -16,9 +16,18 @@ export const updateTransactionSchema = z
   .object({
     date: calendarDateSchema.optional(),
     amount: centsSchema.optional(),
-    categoryId: idSchema.nullable().optional(),
-    payeeId: idSchema.nullable().optional(),
-    notes: notesSchema.nullable().optional(),
+    categoryId: idSchema.nullable().optional().meta({
+      description:
+        'A category, never a group (D-27); null clears it: uncategorised (D-28)',
+    }),
+    payeeId: idSchema.nullable().optional().meta({
+      description: 'Only on a REGULAR transaction (D-72); null clears it',
+    }),
+    notes: notesSchema.nullable().optional().meta({
+      description:
+        'Free text; null clears it. On a side of a transfer it changes on both sides (D-73)',
+      example: 'Emergency fund',
+    }),
     kind: z.literal('REGULAR').optional().meta({
       description:
         'Converts an ADJUSTMENT into a REGULAR transaction (D-69); a REGULAR one stays as it is.',

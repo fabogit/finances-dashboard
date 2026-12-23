@@ -3,10 +3,12 @@ import {
   BadRequestException,
   HttpException,
   Logger,
+  NotFoundException,
   PayloadTooLargeException,
 } from '@nestjs/common';
 import type { HttpAdapterHost } from '@nestjs/core';
 import { Prisma } from '@prisma/client';
+import { apiErrorSchema } from '../api-error.schema.js';
 import { AllExceptionsFilter } from './all-exceptions.filter.js';
 
 /** A Prisma error as the PostgreSQL driver adapter of Prisma 7 reports it. */
@@ -82,6 +84,37 @@ describe('AllExceptionsFilter', () => {
     expect(res).toBe(response);
     return { body, status };
   };
+
+  // The schema Swagger shows for every error: a field added, dropped or
+  // renamed on one side only fails here.
+  it.each([
+    [
+      400,
+      'a failed validation',
+      new BadRequestException(['name: Too small', 'type: Invalid option']),
+    ],
+    [
+      404,
+      'an exception with a code',
+      new NotFoundException('Account not found', 'ACCOUNT_NOT_FOUND'),
+    ],
+    [
+      409,
+      'a database error',
+      prismaError('P2003', 'Foreign key constraint violated', foreignKeyCause),
+    ],
+    [413, 'a bare message', new HttpException('request entity too large', 413)],
+    [500, 'an unexpected error', new Error('unexpected')],
+  ])(
+    'should answer the body Swagger documents: %i, %s',
+    (status, _, exception) => {
+      filter.catch(exception, host);
+
+      const { body } = replied();
+      expect(apiErrorSchema.strict().parse(body)).toEqual(body);
+      expect(body.statusCode).toBe(status);
+    },
+  );
 
   describe('an HttpException built from a bare message', () => {
     it('should use the reason phrase of the status as the error code', () => {

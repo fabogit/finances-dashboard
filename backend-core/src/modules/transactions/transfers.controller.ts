@@ -6,7 +6,7 @@ import {
   Post,
   SerializeOptions,
 } from '@nestjs/common';
-import { ApiResponse, ApiTags } from '@nestjs/swagger';
+import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { ApiTransactionErrors } from './api-transaction-errors.decorator.js';
 import { createTransferSchema } from './dto/create-transfer.dto.js';
 import { linkTransferSchema } from './dto/link-transfer.dto.js';
@@ -28,6 +28,7 @@ export class TransfersController {
   constructor(private readonly transfers: TransfersService) {}
 
   @Post()
+  @ApiOperation({ summary: 'Create a transfer between two accounts' })
   @SerializeOptions({ schema: transferPairSchema })
   @ApiResponse({
     status: HttpStatus.CREATED,
@@ -53,6 +54,7 @@ export class TransfersController {
   }
 
   @Post('from-transaction')
+  @ApiOperation({ summary: 'Turn a transaction into a transfer' })
   @SerializeOptions({ schema: transferPairSchema })
   @ApiResponse({
     status: HttpStatus.CREATED,
@@ -82,6 +84,7 @@ export class TransfersController {
   }
 
   @Post('links')
+  @ApiOperation({ summary: 'Link two transactions as a transfer' })
   @HttpCode(HttpStatus.OK)
   @SerializeOptions({ schema: transferPairSchema })
   @ApiResponse({

@@ -16,7 +16,10 @@ export const updateAccountSchema = z
   .object({
     name: accountNameSchema.optional(),
     type: accountTypeSchema.optional(),
-    institution: institutionSchema.nullable().optional(),
+    institution: institutionSchema
+      .nullable()
+      .optional()
+      .meta({ description: 'The bank or broker, for display; null clears it' }),
     isOnBudget: z
       .never({
         error: 'cannot be changed after the account is created (D-64)',

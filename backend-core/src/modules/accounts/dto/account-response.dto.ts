@@ -11,15 +11,29 @@ export const accountResponseSchema = z
     id: z.uuid(),
     name: z.string(),
     type: accountTypeSchema,
-    isOnBudget: z.boolean(),
-    currency: z.string().meta({ example: 'EUR' }),
-    institution: z.string().nullable(),
-    defaultImportTemplateId: z.uuid().nullable(),
-    closedAt: calendarDateSchema.nullable(),
+    isOnBudget: z.boolean().meta({
+      description:
+        'Whether its transactions count as income and spending; fixed when the account is opened (D-64)',
+    }),
+    currency: z.string().meta({
+      description: 'The ISO 4217 code; always EUR for now (D-07)',
+      example: 'EUR',
+    }),
+    institution: z.string().nullable().meta({
+      description: 'The bank or broker, for display; null when not given',
+    }),
+    defaultImportTemplateId: z.uuid().nullable().meta({
+      description:
+        'The import template used when an upload names none (D-43); null when there is none',
+    }),
+    closedAt: calendarDateSchema.nullable().meta({
+      description:
+        'The day the account was closed, YYYY-MM-DD; null while it is open',
+    }),
     startingBalance: startingBalanceSchema,
     balance: balanceSchema.meta({
       description:
-        "The current balance: the sum of the transactions dated up to today in the user's time zone (D-30, D-66).",
+        "The current balance, in cents: the sum of the transactions dated up to today in the user's time zone (D-30, D-66).",
     }),
     createdAt: z.iso.datetime(),
     updatedAt: z.iso.datetime(),
@@ -45,12 +59,15 @@ export const balancePreviewSchema = z
     accountId: z.uuid(),
     date: calendarDateSchema,
     derivedBalance: balanceSchema.meta({
-      description: 'The balance derived from the transactions at the date',
+      description:
+        'The balance derived from the transactions at the date, in cents',
     }),
-    balance: balanceSchema.meta({ description: 'The balance asked for' }),
+    balance: balanceSchema.meta({
+      description: 'The balance asked for, in cents',
+    }),
     difference: balanceSchema.meta({
       description:
-        'balance − derivedBalance: the amount of the adjustment a confirmation writes',
+        'balance − derivedBalance, in cents: the amount of the adjustment a confirmation writes',
     }),
   })
   .meta({ id: 'BalancePreview' });
@@ -61,7 +78,9 @@ export type BalancePreview = z.infer<typeof balancePreviewSchema>;
 export const adjustmentSchema = z
   .object({
     id: z.uuid(),
-    kind: z.literal('ADJUSTMENT'),
+    kind: z
+      .literal('ADJUSTMENT')
+      .meta({ description: 'The kind of the transaction written' }),
     amount: centsSchema,
     date: calendarDateSchema,
   })
@@ -73,7 +92,12 @@ export const adjustmentSchema = z
  * (BAL-4).
  */
 export const balanceAdjustmentResultSchema = balancePreviewSchema
-  .extend({ adjustment: adjustmentSchema.nullable() })
+  .extend({
+    adjustment: adjustmentSchema.nullable().meta({
+      description:
+        'The adjustment written; null when there was no difference, so nothing was written (BAL-4)',
+    }),
+  })
   .meta({ id: 'BalanceAdjustmentResult' });
 
 export type BalanceAdjustmentResult = z.infer<
@@ -90,9 +114,12 @@ export const balanceHistorySchema = z
     accountId: z.uuid(),
     from: calendarDateSchema,
     to: calendarDateSchema,
-    points: z.array(
-      z.object({ date: calendarDateSchema, balance: balanceSchema }),
-    ),
+    points: z
+      .array(z.object({ date: calendarDateSchema, balance: balanceSchema }))
+      .meta({
+        description:
+          'The balance at `from`, then at each later date with a transaction; between two points it does not change',
+      }),
   })
   .meta({ id: 'BalanceHistory' });
 

@@ -34,14 +34,24 @@ const idsOrNone = z.array(idSchema.nullable()).min(1).max(SEARCH_MAX_IDS);
  */
 export const searchTransactionsSchema = z
   .object({
-    accountIds: z.array(idSchema).min(1).max(SEARCH_MAX_IDS).optional(),
+    accountIds: z
+      .array(idSchema)
+      .min(1)
+      .max(SEARCH_MAX_IDS)
+      .optional()
+      .meta({ description: 'Accounts; a transaction of any of them is found' }),
     kinds: z
       .array(transactionKindSchema)
       .min(1)
       .max(transactionKindSchema.options.length)
-      .optional(),
-    dateFrom: calendarDateSchema.optional().meta({ description: 'Included' }),
-    dateTo: calendarDateSchema.optional().meta({ description: 'Included' }),
+      .optional()
+      .meta({ description: 'Kinds; a transaction of any of them is found' }),
+    dateFrom: calendarDateSchema
+      .optional()
+      .meta({ description: 'The first date, included, YYYY-MM-DD' }),
+    dateTo: calendarDateSchema
+      .optional()
+      .meta({ description: 'The last date, included, YYYY-MM-DD' }),
     categoryIds: idsOrNone.optional().meta({
       description:
         'Categories; null stands for the uncategorised transactions (D-28, CAT-3)',
@@ -49,8 +59,13 @@ export const searchTransactionsSchema = z
     payeeIds: idsOrNone.optional().meta({
       description: 'Payees; null stands for the transactions with no payee',
     }),
-    amountMin: centsSchema.optional().meta({ description: 'Included' }),
-    amountMax: centsSchema.optional().meta({ description: 'Included' }),
+    amountMin: centsSchema.optional().meta({
+      description:
+        'The lowest amount, included, in cents, signed: −5000 is −50.00 €',
+    }),
+    amountMax: centsSchema
+      .optional()
+      .meta({ description: 'The highest amount, included, in cents, signed' }),
     text: z
       .string()
       .trim()
@@ -63,6 +78,7 @@ export const searchTransactionsSchema = z
           'Found in the notes, the bank description or the bank payee text, ignoring case',
       }),
     limit: z.int().min(1).max(SEARCH_MAX_LIMIT).optional().meta({
+      description: 'The most transactions a page has',
       default: SEARCH_DEFAULT_LIMIT,
     }),
     cursor: z.string().min(1).max(500).check(noNulCharacter).optional().meta({

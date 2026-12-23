@@ -8,8 +8,8 @@ import {
   Post,
   SerializeOptions,
 } from '@nestjs/common';
-import { ApiResponse, ApiTags } from '@nestjs/swagger';
-import { idSchema } from '../../common/id.schema.js';
+import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import { pathIdSchema } from '../../common/id.schema.js';
 import { ApiCategoryErrors } from './api-category-errors.decorator.js';
 import { CategoriesService } from './categories.service.js';
 import { createCategorySchema } from './dto/create-category.dto.js';
@@ -36,6 +36,7 @@ export class CategoriesController {
   constructor(private readonly categories: CategoriesService) {}
 
   @Post()
+  @ApiOperation({ summary: 'Create a category in a group' })
   @SerializeOptions({ schema: categoryResponseSchema })
   @ApiResponse({
     status: HttpStatus.CREATED,
@@ -55,6 +56,7 @@ export class CategoriesController {
   }
 
   @Patch(':id')
+  @ApiOperation({ summary: 'Rename, move or classify a category' })
   @SerializeOptions({ schema: categoryResponseSchema })
   @ApiResponse({
     status: HttpStatus.OK,
@@ -71,13 +73,14 @@ export class CategoriesController {
     'CATEGORY_BUSY',
   )
   update(
-    @Param('id', { schema: idSchema }) id: string,
+    @Param('id', { schema: pathIdSchema }) id: string,
     @Body({ schema: updateCategorySchema }) dto: UpdateCategoryDto,
   ): Promise<CategoryResponse> {
     return this.categories.updateCategory(id, dto);
   }
 
   @Post(':id/deletion/preview')
+  @ApiOperation({ summary: 'Preview the deletion of a category' })
   @HttpCode(HttpStatus.OK)
   @SerializeOptions({ schema: categoryDeletionPreviewSchema })
   @ApiResponse({
@@ -93,19 +96,23 @@ export class CategoriesController {
     'INCOME_SPENDING_MISMATCH',
   )
   previewDeletion(
-    @Param('id', { schema: idSchema }) id: string,
+    @Param('id', { schema: pathIdSchema }) id: string,
     @Body({ schema: deletionRequestSchema }) dto: DeletionRequestDto,
   ): Promise<CategoryDeletionPreview> {
     return this.categories.previewCategoryDeletion(id, dto);
   }
 
   @Post(':id/deletion')
+  @ApiOperation({
+    summary:
+      'Delete a category, with or without a target for what points to it',
+  })
   @HttpCode(HttpStatus.OK)
   @SerializeOptions({ schema: categoryDeletionResultSchema })
   @ApiResponse({
     status: HttpStatus.OK,
     description:
-      'The category is deleted; what pointed to it moved to the target, or with none was uncategorised or removed, in one database transaction; the counts are what the deletion did (D-29, D-76, D-95)',
+      'The category and its monthly budgets are deleted. With a target, the transactions, payee defaults, rule actions and template mappings move to it; with none, the transactions and payee defaults become uncategorised and the rule actions and template mappings are removed. All in one database transaction; the counts are what the deletion did (D-29, D-76, D-95)',
     standardSchema: categoryDeletionResultSchema,
   })
   @ApiCategoryErrors(
@@ -116,7 +123,7 @@ export class CategoriesController {
     'CATEGORY_BUSY',
   )
   confirmDeletion(
-    @Param('id', { schema: idSchema }) id: string,
+    @Param('id', { schema: pathIdSchema }) id: string,
     @Body({ schema: deletionRequestSchema }) dto: DeletionRequestDto,
   ): Promise<CategoryDeletionResult> {
     return this.categories.confirmCategoryDeletion(id, dto);

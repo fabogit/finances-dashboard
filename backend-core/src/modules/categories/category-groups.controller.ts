@@ -9,8 +9,8 @@ import {
   Post,
   SerializeOptions,
 } from '@nestjs/common';
-import { ApiResponse, ApiTags } from '@nestjs/swagger';
-import { idSchema } from '../../common/id.schema.js';
+import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import { pathIdSchema } from '../../common/id.schema.js';
 import { ApiCategoryErrors } from './api-category-errors.decorator.js';
 import { CategoriesService } from './categories.service.js';
 import { createCategoryGroupSchema } from './dto/create-category-group.dto.js';
@@ -37,6 +37,7 @@ export class CategoryGroupsController {
   constructor(private readonly categories: CategoriesService) {}
 
   @Post()
+  @ApiOperation({ summary: 'Create a category group' })
   @SerializeOptions({ schema: categoryGroupResponseSchema })
   @ApiResponse({
     status: HttpStatus.CREATED,
@@ -51,6 +52,7 @@ export class CategoryGroupsController {
   }
 
   @Get()
+  @ApiOperation({ summary: 'List the category groups with their categories' })
   @SerializeOptions({ schema: categoryGroupResponseSchema })
   @ApiResponse({
     status: HttpStatus.OK,
@@ -64,6 +66,7 @@ export class CategoryGroupsController {
   }
 
   @Patch(':id')
+  @ApiOperation({ summary: 'Rename a category group' })
   @SerializeOptions({ schema: categoryGroupResponseSchema })
   @ApiResponse({
     status: HttpStatus.OK,
@@ -73,13 +76,14 @@ export class CategoryGroupsController {
   })
   @ApiCategoryErrors('CATEGORY_GROUP_NOT_FOUND', 'CATEGORY_GROUP_NAME_TAKEN')
   rename(
-    @Param('id', { schema: idSchema }) id: string,
+    @Param('id', { schema: pathIdSchema }) id: string,
     @Body({ schema: updateCategoryGroupSchema }) dto: UpdateCategoryGroupDto,
   ): Promise<CategoryGroupResponse> {
     return this.categories.renameGroup(id, dto);
   }
 
   @Post(':id/deletion/preview')
+  @ApiOperation({ summary: 'Preview the deletion of a category group' })
   @HttpCode(HttpStatus.OK)
   @SerializeOptions({ schema: groupDeletionPreviewSchema })
   @ApiResponse({
@@ -95,19 +99,20 @@ export class CategoryGroupsController {
     'INCOME_SPENDING_MISMATCH',
   )
   previewDeletion(
-    @Param('id', { schema: idSchema }) id: string,
+    @Param('id', { schema: pathIdSchema }) id: string,
     @Body({ schema: deletionRequestSchema }) dto: DeletionRequestDto,
   ): Promise<GroupDeletionPreview> {
     return this.categories.previewGroupDeletion(id, dto);
   }
 
   @Post(':id/deletion')
+  @ApiOperation({ summary: 'Delete a category group with its categories' })
   @HttpCode(HttpStatus.OK)
   @SerializeOptions({ schema: groupDeletionResultSchema })
   @ApiResponse({
     status: HttpStatus.OK,
     description:
-      'The group and its categories are deleted, as one deletion of all of them with one target, in one database transaction; the counts are what the deletion did (D-77)',
+      'The group and its categories are deleted, as one deletion of all of them with one target, in one database transaction. The counts of each category are those read just before the writes; the total is what the deletion did (D-77)',
     standardSchema: groupDeletionResultSchema,
   })
   @ApiCategoryErrors(
@@ -118,7 +123,7 @@ export class CategoryGroupsController {
     'CATEGORY_BUSY',
   )
   confirmDeletion(
-    @Param('id', { schema: idSchema }) id: string,
+    @Param('id', { schema: pathIdSchema }) id: string,
     @Body({ schema: deletionRequestSchema }) dto: DeletionRequestDto,
   ): Promise<GroupDeletionResult> {
     return this.categories.confirmGroupDeletion(id, dto);
