@@ -81,7 +81,7 @@ Deleting either side deletes both, in one database transaction (D-24, as in Actu
 
 ## API
 
-The routes of the core, under `/api/v1`; Swagger (`/docs`) has every schema. Amounts are in cents, dates are `YYYY-MM-DD`. Errors use the format of the exception filter, with the code in `error`; a failed validation is a `400` whose message starts with the field. A creation answers both sides, `{ from, to }`, `from` being the side with the negative amount.
+The routes of the core, under `/api/v1`; Swagger (`/docs`) has every schema. Amounts are in cents, dates are `YYYY-MM-DD`. Errors use the format of the exception filter, with the code in `error`; a request that is not valid is a `400` whose message starts with the path of the field, or has no path when the id in the URL, the body as a whole or its JSON is wrong. A creation answers both sides, `{ from, to }`, `from` being the side with the negative amount.
 
 | Route | What | Errors |
 | --- | --- | --- |

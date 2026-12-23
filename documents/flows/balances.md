@@ -141,7 +141,7 @@ An account that a savings goal uses, archived or not, cannot be deleted, with or
 
 ## API
 
-The routes of the core, under `/api/v1`; Swagger (`/docs`) has every schema. Amounts and balances are in cents, dates are `YYYY-MM-DD`. Errors use the format of the exception filter, with the code in `error`; a failed validation is a `400` whose message starts with the field.
+The routes of the core, under `/api/v1`; Swagger (`/docs`) has every schema. Amounts and balances are in cents, dates are `YYYY-MM-DD`. Errors use the format of the exception filter, with the code in `error`; a request that is not valid is a `400` whose message starts with the path of the field, or has no path when the id in the URL, the body as a whole or its JSON is wrong.
 
 | Route | What | Errors |
 | --- | --- | --- |
