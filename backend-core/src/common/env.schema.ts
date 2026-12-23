@@ -52,7 +52,7 @@ export const envSchema = z.preprocess(
      * creates this user; if it does not exist, the core starts with a warning.
      */
     FIXED_USER_ID: z.uuid(),
-    /** The container name in Docker Compose; `http://localhost:8000` when running locally. */
+    /** The service name in Docker Compose; `http://localhost:8000` when running locally. */
     SCIENCE_SERVICE_URL: z.string().default('http://backend-science:8000'),
     SCIENCE_TIMEOUT_MS: z.coerce
       .number()

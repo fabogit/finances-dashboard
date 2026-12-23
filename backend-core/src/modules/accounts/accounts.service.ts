@@ -424,8 +424,8 @@ export class AccountsService {
   }
 
   /**
-   * The balance history over a range: from the starting balance, or today if
-   * it is dated later, to today, unless the query says otherwise. Before the
+   * The balance history over a range: by default from the starting balance, or
+   * from `to` if the starting balance is dated after it, to today. Before the
    * starting balance the balance is 0, as at a date (balances.md § Edge
    * cases).
    */
@@ -444,7 +444,8 @@ export class AccountsService {
       );
     }
     const points = await this.accounts.history(id, from, to);
-    // The first point is always there: the account was deleted meanwhile.
+    // The first point is always there: without it, the account was deleted
+    // meanwhile.
     if (points.length === 0) throw accountNotFound();
     return { accountId: id, from, to, points };
   }

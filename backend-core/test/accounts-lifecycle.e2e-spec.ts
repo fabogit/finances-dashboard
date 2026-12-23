@@ -509,13 +509,14 @@ describe('Account lifecycle (E2E)', () => {
   });
 
   describe('forced deletion (D-80)', () => {
-    /** Previews, then confirms, the forced deletion of an account. */
+    /** Previews the forced deletion of an account; answers the body. */
     const preview = async (id: string, status = 200) =>
       (
         await request(ledger.server)
           .post(`${ACCOUNTS}/${id}/forced-deletion/preview`)
           .expect(status)
       ).body as unknown;
+    /** Deletes an account by force; answers the body. */
     const force = async (id: string, status = 200) =>
       (
         await request(ledger.server)

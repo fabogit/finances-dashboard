@@ -297,7 +297,7 @@ describe('validateSeedData', () => {
     [
       'a closed account with a balance (BAL-9)',
       (x) => {
-        // the closing transfer takes 99,000.00 out of an account that has 100,000.00
+        // the closing transfer takes 990.00 out of an account that has 1,000.00
         x.transactions.find(
           (r) => r.notes === 'Closing account' && r.amount < 0,
         )!.amount = -99_000;

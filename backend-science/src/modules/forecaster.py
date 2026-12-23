@@ -168,7 +168,7 @@ class Forecaster:
         Returns:
             tuple[list[float], float]: A tuple containing:
                 - A list of projected total amounts for each future month.
-                - The total monthly value of identified 'Fixed' items.
+                - The sum of the mean amounts of the 'Fixed' items, one occurrence of each.
         """
         if df.empty:
             return [0.0] * months_to_predict, 0.0
@@ -298,7 +298,7 @@ class Forecaster:
         model = LinearRegression()
         model.fit(x, y)
 
-        # Current monthly velocity (slope)
+        # Projected monthly velocity: the mean of the next three predicted months
         last_idx = monthly_savings["month_idx"].max()
         # predict the next few months to get an average velocity including trend
         future_indices = np.array([[last_idx + i] for i in range(1, 4)])

@@ -1,8 +1,8 @@
 import { z } from 'zod';
 
 /**
- * The message of a text field that holds a NUL character; the exception
- * filter prefixes it with the path of the field (`name: must not …`).
+ * The message of a text field that holds a NUL character; the validation
+ * pipe prefixes it with the path of the field (`name: must not …`).
  */
 export const NUL_CHARACTER_ERROR = 'must not contain a NUL character';
 

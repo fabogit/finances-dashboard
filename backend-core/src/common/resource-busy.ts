@@ -12,8 +12,9 @@ import { BUSY_RETRY_AFTER_SECONDS } from './row-lock.js';
 /**
  * 503: the resource is busy with another write, retry (D-140). A module
  * throws it, with its own code (`ACCOUNT_BUSY`, `CATEGORY_BUSY`), when a
- * write could not get the row lock in time (src/common/row-lock.ts);
- * RetryAfterInterceptor adds the `Retry-After` header.
+ * write could not get its row locks in time, or was aborted to break a
+ * deadlock (src/common/row-lock.ts); RetryAfterInterceptor adds the
+ * `Retry-After` header.
  */
 export class ResourceBusyException extends ServiceUnavailableException {
   constructor(

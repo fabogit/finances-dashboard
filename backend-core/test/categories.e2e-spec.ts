@@ -65,9 +65,10 @@ interface ErrorBody {
 }
 
 // The examples of the categories flow (documents/flows/categories.md), on the
-// real application; what only later issues create through the API
-// (transactions, payees, rules, template mappings, monthly budgets) is written
-// at the data level through the scoped client (test/support/categories.ts).
+// real application; the rows of other areas (transactions, payees, rules,
+// template mappings, monthly budgets) are written at the data level through the
+// scoped client, so that these tests need no other module
+// (test/support/categories.ts).
 describe('Categories (E2E)', () => {
   let ledger: LedgerApp;
 

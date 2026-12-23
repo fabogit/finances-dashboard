@@ -68,7 +68,8 @@ const optionsSchema = z.object({
  * Reads `<profile> [--months N] [--seed N] [--today YYYY-MM-DD]` and
  * `FIXED_USER_ID` from the environment (an empty variable counts as unset, as
  * in D-124). `today` defaults to today in the time zone of the seed user
- * (D-30, D-132). Throws `SeedArgsError` listing every problem.
+ * (D-30, D-132). Throws `SeedArgsError`: for an unknown option alone, otherwise
+ * listing every problem of the values.
  */
 export function parseArgs(
   argv: readonly string[],

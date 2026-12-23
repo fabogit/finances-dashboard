@@ -6,10 +6,10 @@ import { toIsoDate } from './dates.js';
  * SHA-256 of the account, the date, the amount, the description and the
  * occurrence number among identical rows, in hex.
  *
- * [TECHNICAL DEBT] The real composition is the import's (#93, D-86). Until it
- * is decided the seed only needs a value that is stable, different for
- * identical rows (IMP-9) and unique per account; when #93 picks the
- * composition, the seeded rows and the example bank files are aligned with it.
+ * [TECHNICAL DEBT] D-86 fixes the real composition (import.md § The exact
+ * hash): it has the time and not the account. This one has the account and not
+ * the time. #93 implements D-86 and aligns the seeded rows and the example
+ * bank files with it.
  */
 export function provisionalImportHash(
   accountId: string,

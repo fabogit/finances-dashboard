@@ -14,8 +14,8 @@ import { buildProfile } from './profiles/index.js';
  * ledger, the ones that are new, and the two that exercise IMP-9 and IMP-21.
  *
  * [TECHNICAL DEBT] The minimal reader below is not the import's parser: #93
- * decides the shape of `columns` and the hash (D-84, D-85, D-86). When it does,
- * the files and this test follow its choice.
+ * decides the shape of `columns` (D-84, D-85) and implements the hash of D-86.
+ * The files and this test then follow it.
  */
 
 const USER = '3f2b8c1a-6d4e-4b7a-9c05-1e8f7a2d5b90';
