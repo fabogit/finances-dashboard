@@ -83,6 +83,18 @@ export function configureApp(app: INestApplication): void {
  */
 export const SWAGGER_PATH = 'docs';
 
+/**
+ * The introduction of the OpenAPI document, in Markdown: what holds on every
+ * route, so that no route repeats it.
+ */
+const API_DESCRIPTION = `API for managing and analyzing personal expenses.
+
+- **Amounts** are integers in cents: 1234 is 12.34 €.
+- **Dates** are calendar dates, \`YYYY-MM-DD\`.
+- **Updates:** a field left out stays as it is; \`null\` clears it, where \`null\` is allowed.
+- **Errors:** every error has the body \`ApiError\`, whose \`error\` is the code to test. Besides the errors listed on a route, any route can answer \`500\`, and a route with a body \`413\` (too large) or \`415\` (an encoding or charset that is not supported).
+- **Ids in the texts:** those such as D-73 are decisions, in \`documents/decisions.md\`; those such as CAT-3 are examples, in \`documents/flows/\`.`;
+
 /** Serves the Swagger UI and the OpenAPI document of the API. */
 export function setupSwagger(app: INestApplication): void {
   // The same relative path from src/ (tests) and from dist/ (build).
@@ -94,7 +106,7 @@ export function setupSwagger(app: INestApplication): void {
     app,
     new DocumentBuilder()
       .setTitle('Finance Dashboard API')
-      .setDescription('API for managing and analyzing personal expenses')
+      .setDescription(API_DESCRIPTION)
       .setVersion(version)
       .build(),
   );
