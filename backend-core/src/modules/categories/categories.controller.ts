@@ -105,7 +105,7 @@ export class CategoriesController {
   @ApiResponse({
     status: HttpStatus.OK,
     description:
-      'The category is deleted; what pointed to it moved to the target, or with none was uncategorised or removed, in one database transaction; the counts are what the deletion did (D-29, D-76, D-95)',
+      'The category and its monthly budgets are deleted. With a target, the transactions, payee defaults, rule actions and template mappings move to it; with none, the transactions and payee defaults become uncategorised and the rule actions and template mappings are removed. All in one database transaction; the counts are what the deletion did (D-29, D-76, D-95)',
     standardSchema: categoryDeletionResultSchema,
   })
   @ApiCategoryErrors(

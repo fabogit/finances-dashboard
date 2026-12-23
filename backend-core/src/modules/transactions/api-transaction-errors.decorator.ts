@@ -24,7 +24,7 @@ const TRANSACTION_ERRORS = {
   ACCOUNT_CLOSED: {
     status: HttpStatus.CONFLICT,
     description:
-      'An account the write would move the balance of is closed, on either side of a transfer: only the category, the payee and the notes of its transactions change; reopen it first (D-115)',
+      'An account of the transaction, or of either side of the transfer, is closed. A closed account accepts no new transaction, no deletion, no change of amount or of the date of its transactions, and no new transfer: by hand, from a transaction or by linking. The category, the payee and the notes of its transactions can change, and an ADJUSTMENT can become REGULAR; for the rest, reopen it first (D-115, D-147)',
   },
   UNKNOWN_ACCOUNT: {
     status: HttpStatus.UNPROCESSABLE_ENTITY,

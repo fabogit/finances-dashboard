@@ -107,7 +107,7 @@ export class CategoryGroupsController {
   @ApiResponse({
     status: HttpStatus.OK,
     description:
-      'The group and its categories are deleted, as one deletion of all of them with one target, in one database transaction; the counts are what the deletion did (D-77)',
+      'The group and its categories are deleted, as one deletion of all of them with one target, in one database transaction. The counts of each category are those read just before the writes; the total is what the deletion did (D-77)',
     standardSchema: groupDeletionResultSchema,
   })
   @ApiCategoryErrors(
