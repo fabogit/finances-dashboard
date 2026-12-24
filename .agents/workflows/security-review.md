@@ -8,14 +8,14 @@ When it runs, and why, is in the [roadmap § Security check](../../documents/pro
 
 | Moment | What to do |
 | --- | --- |
-| A milestone opens | List the surfaces it adds: routes, files, text of the user that is executed, services, origins, secrets. Each becomes an acceptance criterion of the issue that builds it. Create the security issue of the milestone |
+| A milestone opens | List the surfaces it adds: routes, files, text of the user that is executed, services, origins, secrets. Each becomes an acceptance criterion of the issue that builds it. Create the security issue of the milestone, and check that the weekly job still runs (D4) |
 | A pull request | Only the checks that concern what it adds ([below](#which-checks-in-a-pull-request)) |
 | A milestone ends | Every check, on `main`, and the attacks on the surfaces listed in the security issue |
 
 ## Rules
 
 - **A defence is valid only after an attack on it.** Report the command and the real answer, not a tick. Reading the code is not a check, except where [this page says so](#what-no-command-proves).
-- **Only generated data, only this machine.** No request to another host, except the registries of packages and advisories (D1, D2) and this repository on GitHub (C1, C3).
+- **Only generated data, only this machine.** No request to another host, except the registries of packages and advisories (D1, D2) and this repository on GitHub (C1, C3, D4).
 - **Every check has an outcome:** passed, with the answer; failed; or does not apply, with the reason. A search that finds nothing passes only if it also finds its control example.
 - **A gap** follows [roadmap § Work that emerges](../../documents/product/roadmap.md#work-that-emerges). In public (issue, comment, pull request) goes the problem and the fix, never the steps to exploit it: those go to the maintainer.
 - **An accepted risk** goes in [roadmap § Open risks](../../documents/product/roadmap.md#open-risks) with its reason, what reopens it and the milestone that looks at it again.
@@ -345,7 +345,9 @@ grep -nEA20 '^audit' backend-core/pnpm-workspace.yaml client-preview/pnpm-worksp
 
 Expected: no advisory in production and in Python. One in a development tool of npm is updated in the review of the milestone, or at once if it is critical. The CLI of `prisma` counts as a development tool, but `fn-core` runs it when it starts: read its advisories as if they were in production.
 
-**An advisory with no fix** can be accepted, one at a time and by its id, only when no fixed version can be installed and the vulnerability does not reach us. The maintainer decides, in a pull request that writes the id with a comment in `audit.ignore` of the side's `pnpm-workspace.yaml` ([pnpm](https://pnpm.io/cli/audit#auditignore)), or passes `--ignore-vuln <id>` to `pip-audit`, and adds the risk to the open risks. Never `--ignore-unfixable`, which accepts everything that has no fix. Neither tool lets an exception expire or says that a fix came out: this check reads every exception again.
+`.github/workflows/dependency-audit.yaml` asks the same every Monday, and by hand with `gh workflow run dependency-audit.yaml`. It fails for any advisory in production or in Python and for a critical one in a development tool of npm, the rule of [roadmap § Security check](../../documents/product/roadmap.md#security-check); the others are only in its summary, so a green job is not an empty list. An exception written as below holds for the job too.
+
+**An advisory with no fix** can be accepted, one at a time and by its id, only when no fixed version can be installed and the vulnerability does not reach us. The maintainer decides, in a pull request that writes the id with a comment in `audit.ignore` of the side's `pnpm-workspace.yaml` ([pnpm](https://pnpm.io/cli/audit#auditignore)), or passes `--ignore-vuln <id>` to `pip-audit` in the job and in the command above, and adds the risk to the open risks. Never `--ignore-unfixable`, which accepts everything that has no fix. Neither tool lets an exception expire or says that a fix came out: this check reads every exception again.
 
 ### D2. New dependencies
 
@@ -367,6 +369,19 @@ grep -nHE -A5 'permissions:' .github/workflows/*
 ```
 
 Expected: no secret; none of the three triggers, which run with the rights of the repository on the text of others; no text of an event inside a script; no permission wider than `contents: read` (with none written, the default of C3). For each `uses:`, a known owner and at least a version tag: a tag can be moved by its owner, a commit cannot.
+
+### D4. The weekly job
+
+GitHub [turns off](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/disable-and-enable-workflows) the schedules of a public repository after 60 days without activity, and a job that no longer runs never fails. When a milestone opens and when it ends:
+
+```bash
+gh workflow list --all
+gh run list --workflow dependency-audit.yaml --limit 5 --json createdAt,event,conclusion,url --jq '.[] | "\(.createdAt) \(.event) \(.conclusion) \(.url)"'
+```
+
+Expected: `Dependency audit` is `active`, and its last `schedule` run is at most eight days old. If it is `disabled_inactivity`, turn it on with `gh workflow enable dependency-audit.yaml` and start it by hand. A run that failed is read, not only counted: an advisory, or a registry that did not answer.
+
+The notice of a failed scheduled run goes to whoever last changed its `cron` line, or turned the workflow on again, if their [notifications](https://docs.github.com/en/actions/concepts/workflows-and-actions/notifications-for-workflow-runs) for Actions are on.
 
 ## E. Containers and network
 

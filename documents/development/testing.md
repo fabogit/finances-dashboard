@@ -1,6 +1,6 @@
 # Testing
 
-The verification commands, how the end-to-end tests get their database, and what CI runs. Every pull request reports the output of the verification commands ([`AGENTS.md`](../../AGENTS.md#definition-of-done)).
+The verification commands, how the end-to-end tests get their database, and what CI and the weekly dependency audit run. Every pull request reports the output of the verification commands ([`AGENTS.md`](../../AGENTS.md#definition-of-done)).
 
 ## Verification commands
 
@@ -91,6 +91,17 @@ Four checks, each with the command CI runs ([CI](#ci)), so a failure reproduces 
 | `client-quality` | client | `pnpm install --frozen-lockfile`, `pnpm run lint`, `pnpm run format:check`, `pnpm test --watch=false`, `pnpm build`; not a required check |
 
 CI reads the Node version from `backend-core/.nvmrc` and the pnpm version from `packageManager` in `backend-core/package.json`, the same versions as local development and the core image; `client-quality` takes Node from the same file and pnpm from `client-preview/package.json`. `format:check` fails on unformatted code. The required checks of the `main` ruleset are `core-quality`, `core-unit-tests` and `core-e2e-tests`; `core-build`, `science-build`, `compose-check` and `compose-smoke` are not required. `docker-compose.yaml`, `docker-compose.test.yml` and the `core-e2e-tests` service use the same PostgreSQL minor version (`postgres:19.0-alpine`): raise the three together. The end-to-end tests depend on it: from PostgreSQL 18 on a delete that a `RESTRICT` foreign key refuses has SQLSTATE `23001`, not `23503` ([PostgreSQL 18 release notes](https://www.postgresql.org/docs/18/release-18.html)), and the tests expect `23001`.
+
+### Dependency audit
+
+`.github/workflows/dependency-audit.yaml` looks for known vulnerabilities in the locked dependencies (D-157) every Monday, and when it is started by hand (`gh workflow run dependency-audit.yaml`). It never runs on a pull request, so it is not a required check and blocks none. It installs no dependency of the project: both tools read the lockfiles.
+
+| Job | Side | Steps |
+| --- | --- | --- |
+| `npm-audit` | core and client, one run each | `pnpm audit` for the whole list, in the summary of the run; `pnpm audit --prod`, which fails for any advisory; `pnpm audit --audit-level critical`, which fails for a critical one, development tools included |
+| `python-audit` | science | `uv export --frozen`, then `pip-audit` on the result, which fails for any advisory |
+
+A registry that does not answer fails the job too. The commands to run locally, what to do with an advisory and how to check that the schedule is still on: [`security-review.md` § D1 and § D4](../../.agents/workflows/security-review.md#d-dependencies-and-ci).
 
 ## Database sync method and CI
 
