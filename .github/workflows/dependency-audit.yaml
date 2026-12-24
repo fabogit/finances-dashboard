@@ -1,0 +1,102 @@
+name: Dependency audit
+
+# Looks for known vulnerabilities in the locked dependencies (D-157). It runs
+# on its own and never on a pull request: an advisory published overnight must
+# not block a change that has nothing to do with it. What fails it, and how an
+# advisory with no fix is accepted: .agents/workflows/security-review.md § D1.
+on:
+  workflow_dispatch:
+  schedule:
+    # Monday, 05:23 UTC. Not at the start of an hour, when GitHub delays or
+    # drops scheduled runs.
+    - cron: "23 5 * * 1"
+
+permissions:
+  contents: read
+
+env:
+  # Force all GitHub Actions to run on Node.js 24 runtime
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+# `shell: bash` is written out in each job on purpose: only then does GitHub turn
+# on `pipefail`, without which `audit | tee` passes whatever the audit finds. Not
+# once for the workflow: the `defaults.run` of a job replaces that one whole.
+jobs:
+  # --- NPM: core and client ---
+  # `pnpm audit` reads the lockfile: nothing is installed, no script is run.
+  npm-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [backend-core, client-preview]
+    defaults:
+      run:
+        shell: bash
+        working-directory: ${{ matrix.side }}
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version-file: backend-core/.nvmrc
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          package_json_file: ${{ matrix.side }}/package.json
+
+      # Only a report: the two steps below decide, and fail if the registry
+      # does not answer.
+      - name: List every advisory
+        run: |
+          {
+            echo '## ${{ matrix.side }}, every advisory'
+            echo '```'
+            pnpm audit 2>&1 || true
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Production, any severity
+        run: pnpm audit --prod
+
+      # `!cancelled()`: it runs even when the step above is red
+      - name: Development tools, critical only
+        if: ${{ !cancelled() }}
+        run: pnpm audit --audit-level critical
+
+  # --- PYTHON: science service ---
+  # `pip-audit` gives no severity, so any advisory fails.
+  python-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+        working-directory: backend-science
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Setup uv
+        uses: astral-sh/setup-uv@v10.3.3
+        with:
+          version: "0.13.7"
+          enable-cache: false
+
+      - name: Export the locked dependencies
+        run: uv export --frozen --no-emit-project -q -o "$RUNNER_TEMP/requirements.txt"
+
+      - name: Every dependency, any severity
+        run: |
+          echo '## backend-science, every advisory' >> "$GITHUB_STEP_SUMMARY"
+          uvx pip-audit@2.10.1 -r "$RUNNER_TEMP/requirements.txt" --disable-pip 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
