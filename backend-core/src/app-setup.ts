@@ -1,5 +1,6 @@
 import {
   ClassSerializerInterceptor,
+  ForbiddenException,
   INestApplication,
   NestApplicationOptions,
   StandardSchemaSerializerInterceptor,
@@ -9,6 +10,7 @@ import {
   VersioningType,
 } from '@nestjs/common';
 import { readFileSync } from 'node:fs';
+import type { IncomingMessage, ServerResponse } from 'node:http';
 import { join } from 'node:path';
 import { HttpAdapterHost, NestFactory, Reflector } from '@nestjs/core';
 import { ConfigService } from '@nestjs/config';
@@ -65,9 +67,36 @@ export function configureApp(app: NestNodeApplication): void {
     }),
   );
 
+  // Refuses a write that the page of another site sends (D-156), before
+  // anything reads its body. `*` names no origin to trust: it lets every page
+  // write, as it lets every page read.
+  const corsOrigin = configService.get('CORS_ORIGIN', { infer: true });
+  if (corsOrigin !== '*') {
+    app.enableCsrfProtection({
+      trustedOrigins: corsOrigin ? [corsOrigin] : [],
+    });
+    // Nest refuses with the code of every 403, `Forbidden`: this gives it one
+    // of its own. It sees only the errors of what is registered above it, and
+    // has to stay right here. A route's own 403 never comes this way.
+    app.use(
+      (
+        error: unknown,
+        _req: IncomingMessage,
+        _res: ServerResponse,
+        next: (error: unknown) => void,
+      ) => {
+        next(
+          error instanceof ForbiddenException
+            ? new ForbiddenException(error.message, 'CROSS_SITE_REQUEST')
+            : error,
+        );
+      },
+    );
+  }
+
   app.enableCors({
     // `false` sends no CORS header, so the browser allows no other origin.
-    origin: configService.get('CORS_ORIGIN', { infer: true }) ?? false,
+    origin: corsOrigin ?? false,
     methods: 'GET,HEAD,PUT,PATCH,POST,DELETE',
     preflightContinue: false,
     optionsSuccessStatus: 204,
