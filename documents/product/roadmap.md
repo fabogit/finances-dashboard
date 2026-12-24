@@ -37,7 +37,7 @@ Six MVP milestones grouped by theme, plus two after the MVP (D-45). Each MVP mil
 3. **Accounts with derived balances** (#91): starting balance, reconciliation, adjustments (M2).
 4. **Category groups and categories** (#92), with deletion that moves everything to a chosen category (M2).
 5. **Transactions with `kind`, and transfers** (#74) (M2). Then **closing, reopening and deleting accounts** (#134), which needs both accounts and transactions (D-118), and categories for the category of its closing transfer.
-6. **Payees**, then **rules** (#79) (M3), after the transactions they are applied to.
+6. **Payees**, then **rules** (#79) (M3), after the transactions they are applied to. Work that emerged during M3: writes from other sites and unknown hosts refused (#185), before the import brings real bank data and an upload.
 7. **Guided import** (#93): templates, mapper, preview, deduplication, transfer detection (M3).
 8. **Monthly budget per category** (#75), with the budget analysis and the shared query of what counts as income and spending (M4).
 9. **Savings goals on a dedicated account** (#94), without the projection (M4).
@@ -72,6 +72,7 @@ flowchart TD
     S5c["#134 Closing accounts"]
     S6["6 · Payees and rules"]
     S7["7 · Import"]
+    S7w["#185 Other sites refused"]
     S8["8 · Monthly budget"]
     S9["9 · Goals"]
     S10["10 · Analytics + Net Worth"]
@@ -92,7 +93,7 @@ flowchart TD
     S3 & S4 --> S5
     S5 & S4 --> S5c
     S4 & S5 --> S6
-    S5 & S6 --> S7
+    S5 & S6 & S7w --> S7
     S4 & S5 --> S8
     S3 & S5c --> S9
     S5 & S8 --> S10
@@ -157,7 +158,7 @@ M1 (#98) pilots the step.
 - **The schema as a bottleneck.** Every module depends on it. An issue declares when it touches the schema, and two open sessions never change it at the same time; with `db push` and a reset a conflict can be resolved, but it costs.
 - **Database sync method tied to CI and scripts.** The schema is applied with `prisma db push` until the MVP, then a `prisma migrate` baseline (D-19). Every place that applies the schema (Dockerfile, CI, scripts) must follow the same method ([`AGENTS.md` § Database sync method](../../AGENTS.md#database-sync-method)): a mismatch already broke CI once (fixed in #83). The leftovers of `migrate` were removed in #89, and `prisma:reset` resets with `db push --force-reset`.
 - **No durable data before the migrate baseline.** `db push` with resets erases the database, so the maintainer's own data cannot live in it yet. Accepted: imports must be repeatable, the bank files stay the source, and the baseline comes in M6, before `v2.0.0`, before any data that cannot be rebuilt.
-- **No authentication before the post-MVP milestone.** Per-user isolation is enforced since #108 (D-48): the request context and the Prisma extension scope every query to the user of the request ([architecture § Multi-tenancy](../architecture/overview.md#multi-tenancy)). Until authentication exists, every request runs as the fixed user of `FIXED_USER_ID`, so whoever reaches the core acts as that user: nothing beyond the generated `demo` data should be exposed publicly. The example files keep the core on loopback, and by default no page of another origin can read it (D-148).
+- **No authentication before the post-MVP milestone.** Per-user isolation is enforced since #108 (D-48): the request context and the Prisma extension scope every query to the user of the request ([architecture § Multi-tenancy](../architecture/overview.md#multi-tenancy)). Until authentication exists, every request runs as the fixed user of `FIXED_USER_ID`, so whoever reaches the core acts as that user: nothing beyond the generated `demo` data should be exposed publicly. The example files keep the core on loopback, and by default no page of another origin can read it (D-148) or write to it, nor reach it through a domain of its own (D-156). Whatever is not a browser page, on this machine or on a network the core is opened to, still can.
 - **Science "no result" outcomes still answered as 200 with an error body.** Since #85, failed calls to Python get timeouts, retries and real HTTP errors (502, 503, 504). Insufficient history, invalid dates and unreachable goals are still passed through by Python as `200 { error }`; the core has no route that calls the forecast or the goal projection since #148, so nothing reaches a client until they are rebuilt. They follow D-49 (422 for insufficient data, an explicit outcome for unreachable goals): both change in M5, on `ScienceClient`.
 - **Toolchain holds (#87, checked again in #109 on 2026-11-09, in #98 on 2026-12-03 and in #99 on 2026-12-22).** Majors held back, each with its reason:
   - **TypeScript 7.** The Nest CLI (`@nestjs/cli` 12.0.15 depends on `typescript ~6.0.2`) and Angular 22 (`<6.1`, 22.3 included) cap TypeScript at 6.0. `ts-jest` and `typescript-eslint`, the other caps, left with #109.

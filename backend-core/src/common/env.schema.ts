@@ -5,6 +5,7 @@ import {
   MAX_SCIENCE_RETRY_COUNT,
   MAX_SCIENCE_TIMEOUT_MS,
 } from '../modules/science/science.constants.js';
+import { isHostName } from './allowed-hosts.js';
 
 /**
  * Drops the variables set to an empty string, so that an empty variable
@@ -19,6 +20,14 @@ const emptyIsUnset = (config: unknown): unknown =>
         Object.entries(config).filter(([, value]) => value !== ''),
       )
     : config;
+
+/** `*`, or the origin of a page exactly as a browser writes it in `Origin`. */
+const isAnyOrOrigin = (value: string): boolean =>
+  value === '*' ||
+  (/^https?:/.test(value) &&
+    !value.includes('*') &&
+    URL.canParse(value) &&
+    new URL(value).origin === value);
 
 /**
  * The environment of the core, passed to `ConfigModule.forRoot({ validationSchema })`.
@@ -37,12 +46,41 @@ export const envSchema = z.preprocess(
     /** A TCP port: 0 would pick a random one, above 65535 does not exist. */
     PORT: z.coerce.number().int().min(1).max(65535).default(3000),
     /**
-     * The one other origin whose pages may read the API in a browser, such as
-     * the client's in development; `*` allows every page. Unset, none: the API
-     * has no login yet, so any page open in the browser could read the data
-     * (D-148). A client served by the core shares its origin and needs none.
+     * The one other origin whose pages may read the API and write to it in a
+     * browser, such as the client's in development; `*` allows every page.
+     * Unset, none: the API has no login yet, so any page open in the browser
+     * could read and change the data (D-148, D-156). A client served by the
+     * core shares its origin and needs none.
      */
-    CORS_ORIGIN: z.string().optional(),
+    CORS_ORIGIN: z
+      .string()
+      .refine(isAnyOrOrigin, {
+        error:
+          'expected * or one origin, http(s)://host[:port], with no path and no final slash',
+      })
+      .optional(),
+    /**
+     * The names, besides this machine's, a request may reach the core by,
+     * separated by commas (`core.lan,192.168.1.10`): any other `Host` is
+     * refused (D-156). Unset, none.
+     */
+    ALLOWED_HOSTS: z
+      .string()
+      .transform((value, ctx) => {
+        const names = value.split(',').map((name) => name.trim().toLowerCase());
+        const wrong = names.flatMap((name, i) =>
+          isHostName(name) ? [] : [i + 1],
+        );
+        if (wrong.length > 0) {
+          // By position: Nest hides the value of a variable in this error.
+          ctx.addIssue({
+            code: 'custom',
+            message: `expected host names separated by commas, with no scheme, port or wildcard; wrong: ${wrong.join(', ')}`,
+          });
+        }
+        return names;
+      })
+      .default([]),
     DATABASE_URL: z.string(),
     /**
      * The user every request runs as until authentication exists (D-48, #62,

@@ -2,7 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-11-19
-- **Decisions:** D-52, D-121; amended by D-122 (2026-11-21)
+- **Decisions:** D-52, D-121; amended by D-122 (2026-11-21) and D-156 (2026-12-23)
 
 ## Context
 
@@ -93,3 +93,4 @@ About a third faster on the route that only crosses the framework, 10 to 20% fas
 
 - **D-122 · The upload stops reading at 5 MiB and answers `413`.** The M1 review (#98) found that `FileInterceptor('file')` set no `fileSize` limit, on Express as on the Node adapter: the whole file was held in memory before the 5 MiB check of the validation pipe answered `422` (a 200 MiB part took the process from 109 to 512 MiB). The interceptor now passes `limits.fileSize` from `MAX_UPLOAD_BYTES`, so Multer stops at the limit and the upload answers `413` with `error: "Payload Too Large"` and `message: "File too large"`. The pipe keeps the same limit, with the same constant. Rejected: turning Multer's error back into a `422`, which keeps the old status at the cost of code that only maps one error onto another; and a Multer limit just above 5 MiB, which would answer `422` or `413` for the same mistake depending on the size. The v2 import (#93) states its own limit in the import flow.
   The v1 upload was retired in #148 (D-125); the limit comes back with #142 on a test-only route and with #93 on the import route.
+- **D-156 · The core parses JSON bodies only.** The adapter registers two body parsers together, JSON and HTML forms (`application/x-www-form-urlencoded`), unless the application is created with `bodyParser: false`. No route reads a form, and a form is what a browser sends to another site without asking first, so the application is now created with that option and `configureApp` adds the JSON parser alone, `app.useBodyParser('json')`, with the same limits. A form reaches a route as no body: a route that needs one answers `400`, and a form over 100 kb is no longer a `413`, since nothing reads it. The options are in one place, `HTTP_APP_OPTIONS` in `app-setup.ts`: `main.ts` creates the application with `createHttpApp()`, and `test/create-app.ts` is the only place where the tests do. Rejected: leaving the form parser on and relying on the refusal of other sites alone, which leaves a second way in for a type of body nobody needs.

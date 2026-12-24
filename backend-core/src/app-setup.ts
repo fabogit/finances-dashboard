@@ -1,27 +1,61 @@
 import {
   ClassSerializerInterceptor,
+  ForbiddenException,
   INestApplication,
+  NestApplicationOptions,
   StandardSchemaSerializerInterceptor,
   StandardSchemaValidationPipe,
+  Type,
   ValidationPipe,
   VersioningType,
 } from '@nestjs/common';
 import { readFileSync } from 'node:fs';
+import type { IncomingMessage, ServerResponse } from 'node:http';
 import { join } from 'node:path';
-import { HttpAdapterHost, Reflector } from '@nestjs/core';
+import { HttpAdapterHost, NestFactory, Reflector } from '@nestjs/core';
 import { ConfigService } from '@nestjs/config';
+import { NestNodeApplication, NodeAdapter } from '@nestjs/platform-node';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import helmet from 'helmet';
+import { isAllowedHost } from './common/allowed-hosts.js';
 import { Env } from './common/env.schema.js';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter.js';
 import { RetryAfterInterceptor } from './common/resource-busy.js';
 
 /**
- * What the HTTP application needs besides its modules: security headers, CORS,
- * the two validation systems, the error filter and the `/api/v1` prefix. The
- * end-to-end tests call it too, so that they run on what `main.ts` starts.
+ * The options every HTTP application of the core is created with, by `main.ts`
+ * and by the tests. The parsers of the adapter are off because it adds the one
+ * for HTML forms together with the one for JSON: `configureApp` adds JSON
+ * alone (D-156).
  */
-export function configureApp(app: INestApplication): void {
+export const HTTP_APP_OPTIONS = {
+  bodyParser: false,
+} satisfies NestApplicationOptions;
+
+/**
+ * Creates the HTTP application of a module, on the native Node adapter instead
+ * of Express (ADR-0011). `configureApp` completes it.
+ */
+export function createHttpApp(
+  module: Type,
+  options?: NestApplicationOptions,
+): Promise<NestNodeApplication> {
+  return NestFactory.create<NestNodeApplication>(module, new NodeAdapter(), {
+    ...options,
+    ...HTTP_APP_OPTIONS,
+  });
+}
+
+/**
+ * What the HTTP application needs besides its modules: security headers, the
+ * refusal of other sites and unknown hosts, CORS, the JSON parser, the two
+ * validation systems, the error filter and the `/api/v1` prefix. The end-to-end
+ * tests call it too, so that they run on what `main.ts` starts.
+ *
+ * The middleware runs in the order written here, before the routes, Swagger
+ * and the static files.
+ */
+export function configureApp(app: NestNodeApplication): void {
   const configService = app.get<ConfigService<Env, true>>(ConfigService);
 
   // Security enhancements
@@ -38,13 +72,65 @@ export function configureApp(app: INestApplication): void {
     }),
   );
 
+  // Refuses a write that the page of another site sends (D-156), before
+  // anything reads its body. `*` names no origin to trust: it lets every page
+  // write, as it lets every page read.
+  const corsOrigin = configService.get('CORS_ORIGIN', { infer: true });
+  if (corsOrigin !== '*') {
+    app.enableCsrfProtection({
+      trustedOrigins: corsOrigin ? [corsOrigin] : [],
+    });
+    // Nest refuses with the code of every 403, `Forbidden`: this gives it one
+    // of its own. It sees only the errors of what is registered above it, and
+    // has to stay right here. A route's own 403 never comes this way.
+    app.use(
+      (
+        error: unknown,
+        _req: IncomingMessage,
+        _res: ServerResponse,
+        next: (error: unknown) => void,
+      ) => {
+        next(
+          error instanceof ForbiddenException
+            ? new ForbiddenException(error.message, 'CROSS_SITE_REQUEST')
+            : error,
+        );
+      },
+    );
+  }
+
+  // Refuses a host that is neither this machine nor in ALLOWED_HOSTS (D-156),
+  // before CORS answers a preflight. The header itself, never
+  // X-Forwarded-Host, which anyone can write.
+  const allowedHosts = configService.get('ALLOWED_HOSTS', { infer: true });
+  app.use(
+    (
+      req: IncomingMessage,
+      _res: ServerResponse,
+      next: (error?: unknown) => void,
+    ) => {
+      next(
+        isAllowedHost(req.headers.host, allowedHosts)
+          ? undefined
+          : new ForbiddenException(
+              'This host is not allowed: ALLOWED_HOSTS names the others the core answers',
+              'HOST_NOT_ALLOWED',
+            ),
+      );
+    },
+  );
+
   app.enableCors({
     // `false` sends no CORS header, so the browser allows no other origin.
-    origin: configService.get('CORS_ORIGIN', { infer: true }) ?? false,
+    origin: corsOrigin ?? false,
     methods: 'GET,HEAD,PUT,PATCH,POST,DELETE',
     preflightContinue: false,
     optionsSuccessStatus: 204,
   });
+
+  // JSON only, with the limits of the adapter (ADR-0011): a form is what a
+  // page of another site can send without asking, and no route reads one.
+  app.useBodyParser('json');
 
   // Two validation systems side by side (ADR-0010): a route that declares a
   // Standard Schema (`@Body({ schema })`, `@Query({ schema })`, `@Param(name,
@@ -97,11 +183,11 @@ const API_DESCRIPTION = `API for managing and analyzing personal expenses.
 - **Amounts** are integers in cents: 1234 is 12.34 €.
 - **Dates** are calendar dates, \`YYYY-MM-DD\`.
 - **Updates:** a field left out stays as it is; \`null\` clears it, where \`null\` is allowed.
-- **Errors:** every error has the body \`ApiError\`, whose \`error\` is the code to test. Besides the errors listed on a route, any route can answer \`500\`, and a route with a body \`413\` (too large) or \`415\` (an encoding or charset that is not supported).
+- **Errors:** every error has the body \`ApiError\`, whose \`error\` is the code to test. Besides the errors listed on a route, any route can answer \`500\` and \`403 HOST_NOT_ALLOWED\` (the core reached by a name it does not know); one that is not a \`GET\` \`403 CROSS_SITE_REQUEST\` (sent by the page of another site); and a route with a body \`413\` (too large) or \`415\` (an encoding or charset that is not supported).
 - **Ids in the texts:** those such as D-73 are decisions, in \`documents/decisions.md\`; those such as CAT-3 are examples, in \`documents/flows/\`.`;
 
 /** Serves the Swagger UI and the OpenAPI document of the API. */
-export function setupSwagger(app: INestApplication): void {
+function setupSwagger(app: INestApplication): void {
   // The same relative path from src/ (tests) and from dist/ (build).
   const { version } = JSON.parse(
     readFileSync(join(import.meta.dirname, '../package.json'), 'utf8'),
@@ -116,4 +202,14 @@ export function setupSwagger(app: INestApplication): void {
       .build(),
   );
   SwaggerModule.setup(SWAGGER_PATH, app, document);
+}
+
+/**
+ * Everything `main.ts` sets on the application before it listens. Swagger comes
+ * second: registered first, it would answer before the checks of
+ * `configureApp` (D-156).
+ */
+export function setupApp(app: NestNodeApplication): void {
+  configureApp(app);
+  setupSwagger(app);
 }

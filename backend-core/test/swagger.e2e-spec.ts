@@ -1,12 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { INestApplication } from '@nestjs/common';
-import { NestFactory } from '@nestjs/core';
-import { NodeAdapter } from '@nestjs/platform-node';
 import request from 'supertest';
 import { Server } from 'http';
-import { TestAppModule } from './support/test-app.module.js';
-import { configureApp, setupSwagger } from '../src/app-setup.js';
+import { createFullApp } from './create-app.js';
 
 const { version } = JSON.parse(
   readFileSync(join(import.meta.dirname, '../package.json'), 'utf8'),
@@ -29,22 +26,14 @@ interface OpenApiDocument {
   components: { schemas: Record<string, unknown> };
 }
 
-// Built with NestFactory and set up as in main.ts, on the Node adapter
-// (ADR-0011), which serves the Swagger UI assets through useStaticAssets().
+// Built as in main.ts, on the Node adapter (ADR-0011), which serves the Swagger
+// UI assets through useStaticAssets().
 describe('Swagger (E2E)', () => {
   let app: INestApplication;
   let server: Server;
 
   beforeAll(async () => {
-    app = await NestFactory.create(TestAppModule, new NodeAdapter(), {
-      logger: false,
-      // A startup error fails the test with its stack, instead of aborting
-      // the Vitest worker (Nest's default) with no message.
-      abortOnError: false,
-    });
-    configureApp(app);
-    setupSwagger(app);
-    await app.init();
+    app = await createFullApp();
     server = app.getHttpServer() as Server;
   });
 

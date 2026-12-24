@@ -27,7 +27,8 @@ const logger = new Logger(PrismaService.name);
 /**
  * The client every query goes through, with its query log: an extended client
  * has no `$on`, and the listeners of the base client also see the queries of
- * the extended one.
+ * the extended one. The log has the text of a query and its duration, never its
+ * parameters: they are the user's data (D-156).
  *
  * No listener for the `error` level: every error it would see is thrown to the
  * query's caller, the exception filter logs the unexpected ones with their
@@ -46,7 +47,6 @@ function createBaseClient(databaseUrl: string): PrismaClient {
   });
   client.$on('query', (e: Prisma.QueryEvent) => {
     logger.debug(`Query: ${e.query}`);
-    logger.debug(`Params: ${e.params}`);
     logger.debug(`Duration: ${e.duration}ms`);
   });
   return client;

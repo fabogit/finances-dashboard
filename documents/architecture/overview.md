@@ -74,6 +74,13 @@ src/modules/accounts/
 
 A uniqueness is always a `409`, as for the database's own `DB_CONFLICT`. Otherwise the test between the two: if another value of the same field could succeed, it is a `422`; if no value could while the resource stays as it is, a `409`. A transaction dated before the starting balance (BAL-6) is therefore a `422`, a transaction on a closed account (BAL-9) a `409`. `null` counts as a value: a category or a payee that the kind of a transaction does not allow is a `422` (`CATEGORY_NOT_ALLOWED`, `PAYEE_NOT_ALLOWED`), even where no category or payee would do, because clearing the field is accepted.
 
+**Two errors come before any route** (D-156), on every path, static files and `/docs` included, before the body is read (only a path that cannot be decoded, such as `/%FF`, gets its `400` earlier, from the router). They are middleware of `configureApp` (`app-setup.ts`), in the order they are written there:
+
+- `403 CROSS_SITE_REQUEST`: a write (any method but `GET`, `HEAD` and `OPTIONS`) that a browser says comes from the page of another site. The check is NestJS's own, [`enableCsrfProtection()`](https://docs.nestjs.com/security/csrf): it reads `Sec-Fetch-Site`, or compares `Origin` with `Host` when the browser does not send it, and trusts the origin of `CORS_ORIGIN`. A request with neither header is not a page, and passes. Nest answers it as a plain `Forbidden`; an error middleware registered right after it gives it the code. It follows that a `GET` never changes data: nothing checks where it comes from.
+- `403 HOST_NOT_ALLOWED`: a `Host` that is neither this machine nor in `ALLOWED_HOSTS` (`src/common/allowed-hosts.ts`), whatever the method.
+
+Both answer before CORS adds its headers, so a page of another origin sees a network error, not the code. How to configure them: [setup § Environment files](../development/setup.md#environment-files).
+
 **A reference in the body** (D-143, refines D-137 and D-140). A module checks every id of the body with a scoped read before it writes, and answers `422` naming the field, the same for a row that does not exist and for one of another user. Its code is `UNKNOWN_<field>` in every module (`UNKNOWN_GROUP`, `UNKNOWN_DELETION_TARGET`), distinct from `<RESOURCE>_NOT_FOUND` (`CATEGORY_NOT_FOUND`), which stays the `404` of the id in the path. The exception filter's `409 DB_FOREIGN_KEY` (D-137) stays the fallback, for a write that lost a race after the check or a path with no check, and reveals nothing either.
 
 ## Consistency and precision
