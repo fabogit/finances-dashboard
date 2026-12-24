@@ -74,7 +74,7 @@ valid_body() {
 }
 status() { curl -s -m 20 -o /dev/null -w '%{http_code}' "$@"; }
 # The history of the repository, without the sign that starts each line of a diff.
-history_text() { git log --all -p --no-textconv --no-color | sed 's/^[+ -]//' > $T/history.txt; wc -l < $T/history.txt; }
+history_text() { git log --all -p --no-textconv --no-color | sed 's/^[+ -]//' > "$1"; wc -l < "$1"; }
 EOF
 ```
 
@@ -265,14 +265,14 @@ No real bank data in the whole history, since the repository is public.
 
 ```bash
 . /tmp/security-review/env.sh
-echo "lines of history: $(history_text)"
+echo "lines of history: $(history_text $T/history-b2.txt)"
 # The control examples are put together here, so that this page does not match itself.
 { printf '+IT60X%s\n' 0542811101000000123456; printf '+IT60 X054 %s\n' '2811 1010 0000 0123 456'
   printf '+DE89 3704 %s\n' '0044 0532 0130 00'; printf ' RSSMRA%s\n' 85T10A562S; printf -- '-4111 1111 %s\n' '1111 1111'; } |
-  sed 's/^[+ -]//' > $T/control.txt
+  sed 's/^[+ -]//' > $T/personal.txt
 personal='(^|[^A-Za-z0-9.+/=_-])([A-Z]{2}[0-9]{2}( ?[A-Z0-9]{4}){2,7}( ?[A-Z0-9]{1,3})?|[A-Z]{6}[0-9]{2}[A-EHLMPRST][0-9]{2}[A-Z][0-9]{3}[A-Z]|[3-6][0-9]{3}([ -]?[0-9]{4}){3})([^A-Za-z0-9]|$)'
-echo "control: $(grep -acE "$personal" $T/control.txt) of 5"
-grep -aoE "$personal" $T/history.txt | sort | uniq -c
+echo "control: $(grep -acE "$personal" $T/personal.txt) of 5"
+grep -aoE "$personal" $T/history-b2.txt | sort | uniq -c
 git log --all --no-renames --diff-filter=A --name-only --format= | sort -u | grep -iE '\.(csv|xlsx?|ofx|qif|sql|dump|db)$'
 ```
 
@@ -286,13 +286,13 @@ GitHub blocks a push that contains a known kind of secret (C3), so no pull reque
 
 ```bash
 . /tmp/security-review/env.sh
-echo "lines of history: $(history_text)"
+echo "lines of history: $(history_text $T/history-c1.txt)"
 { printf 'AKIA%s\n' ABCDEFGHIJKLMNOP; printf 'ghp_%s\n' abcdefghijklmnopqrstuvwxyz0123456789
-  printf -- '-----BEGIN RSA %s-----\n' 'PRIVATE KEY'; } > $T/control.txt
+  printf -- '-----BEGIN RSA %s-----\n' 'PRIVATE KEY'; } > $T/secrets.txt
 secret='AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{40}|xox[abp]-[A-Za-z0-9-]{10}|sk-[A-Za-z0-9_-]{32}|npm_[A-Za-z0-9]{36}|-----BEGIN [A-Z ]*PRIVATE KEY-----'
-echo "control: $(grep -acE -- "$secret" $T/control.txt) of 3"
-grep -aoE -- "$secret" $T/history.txt | cut -c1-12 | sort | uniq -c
-grep -aoE '[a-z]+://[^ :/@"]+:[^ @"$/{]+@[^ /"]+' $T/history.txt | sort | uniq -c
+echo "control: $(grep -acE -- "$secret" $T/secrets.txt) of 3"
+grep -aoE -- "$secret" $T/history-c1.txt | cut -c1-12 | sort | uniq -c
+grep -aoE '[a-z]+://[^ :/@"]+:[^ @"$/{]+@[^ /"]+' $T/history-c1.txt | sort | uniq -c
 git log --all --no-renames --diff-filter=A --name-only --format= | sort -u | grep -E '(^|/)\.env|\.(pem|key|p12|pfx)$'
 gh api repos/{owner}/{repo}/secret-scanning/alerts --jq 'length'
 ```
