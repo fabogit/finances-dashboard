@@ -24,6 +24,7 @@ describe('envSchema', () => {
       NODE_ENV: 'development',
       HOST: '0.0.0.0',
       PORT: 3000,
+      ALLOWED_HOSTS: [],
       SCIENCE_SERVICE_URL: 'http://backend-science:8000',
       SCIENCE_TIMEOUT_MS: DEFAULT_SCIENCE_TIMEOUT_MS,
       SCIENCE_RETRY_COUNT: DEFAULT_SCIENCE_RETRY_COUNT,
@@ -36,6 +37,69 @@ describe('envSchema', () => {
     expect(
       parse({ ...base, CORS_ORIGIN: 'http://localhost:4200' }).CORS_ORIGIN,
     ).toBe('http://localhost:4200');
+  });
+
+  // Compared with the Origin header as the browser writes it: a value it never
+  // sends would refuse every page without a word (D-156).
+  it.each(['*', 'https://app.example', 'http://[::1]:4200'])(
+    'should accept CORS_ORIGIN=%s',
+    (value) => {
+      expect(parse({ ...base, CORS_ORIGIN: value }).CORS_ORIGIN).toBe(value);
+    },
+  );
+
+  it.each([
+    'http://localhost:4200/',
+    'http://localhost:4200/app',
+    'localhost:4200',
+    'HTTP://localhost:4200',
+    'https://app.example:443',
+    'https://*.example',
+    'http://a.example,http://b.example',
+    'ws://localhost:4200',
+    'null',
+    ' ',
+  ])('should reject CORS_ORIGIN=%s', (value) => {
+    expect(() => parse({ ...base, CORS_ORIGIN: value })).toThrow('CORS_ORIGIN');
+  });
+
+  it('should read ALLOWED_HOSTS as a list of names in lower case', () => {
+    expect(
+      parse({ ...base, ALLOWED_HOSTS: 'Core.lan, 192.168.1.10,[fd00::1]' })
+        .ALLOWED_HOSTS,
+    ).toEqual(['core.lan', '192.168.1.10', '[fd00::1]']);
+  });
+
+  it.each([
+    '*',
+    '*.lan',
+    'core.lan:3000',
+    'http://core.lan',
+    'core.lan/',
+    'me@core.lan',
+    'fd00::1',
+    '192.168.1',
+    'core.lan,',
+    'core.lan nas.lan',
+    ' ',
+  ])('should reject ALLOWED_HOSTS=%s', (value) => {
+    expect(() => parse({ ...base, ALLOWED_HOSTS: value })).toThrow(
+      'ALLOWED_HOSTS',
+    );
+  });
+
+  // By position: Nest hides the value of a variable in the error at startup.
+  it('should say which entries of ALLOWED_HOSTS are wrong, in one line', () => {
+    const result = envSchema.safeParse({
+      ...base,
+      ALLOWED_HOSTS: 'core.lan,*,nas.lan:80',
+    });
+
+    expect(result.error?.issues).toHaveLength(1);
+    expect(result.error?.issues[0]).toMatchObject({
+      path: ['ALLOWED_HOSTS'],
+      message: expect.stringMatching(/wrong: 2, 3$/) as string,
+    });
   });
 
   it('should convert numbers read as strings to numbers', () => {
@@ -120,6 +184,10 @@ describe('envSchema', () => {
       expect(parse({ ...base, [key]: '' })[key as keyof Env]).toBe(expected);
     });
 
+    it('should give ALLOWED_HOSTS no name', () => {
+      expect(parse({ ...base, ALLOWED_HOSTS: '' }).ALLOWED_HOSTS).toEqual([]);
+    });
+
     it('should keep a text value of only spaces as it is', () => {
       expect(parse({ ...base, HOST: '  ' }).HOST).toBe('  ');
     });
@@ -202,6 +270,20 @@ describe('envSchema in ConfigModule', () => {
     const config = await load();
 
     expect(config.get('SCIENCE_TIMEOUT_MS', { infer: true })).toBe(2500);
+  });
+
+  it('should give ALLOWED_HOSTS as a list, set or not', async () => {
+    vi.stubEnv('DATABASE_URL', databaseUrl);
+    vi.stubEnv('FIXED_USER_ID', fixedUserId);
+
+    expect((await load()).get('ALLOWED_HOSTS', { infer: true })).toEqual([]);
+
+    vi.stubEnv('ALLOWED_HOSTS', 'core.lan,nas.lan');
+
+    expect((await load()).get('ALLOWED_HOSTS', { infer: true })).toEqual([
+      'core.lan',
+      'nas.lan',
+    ]);
   });
 
   it('should fail at startup with one line per invalid variable', async () => {
