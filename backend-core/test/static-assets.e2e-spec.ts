@@ -1,11 +1,7 @@
 import { INestApplication } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
-import { NestFactory } from '@nestjs/core';
-import { NodeAdapter } from '@nestjs/platform-node';
 import request from 'supertest';
 import { Server } from 'http';
-import { TestAppModule } from './support/test-app.module.js';
-import { configureApp } from '../src/app-setup.js';
+import { createFullApp } from './create-app.js';
 
 // Unset for the whole file, before AppModule reads the environment: a value in
 // the shell or in .env.local would hide the behaviour without one.
@@ -32,23 +28,6 @@ const expectSecurityHeaders = (res: request.Response) => {
   expect(res.headers).not.toHaveProperty('x-powered-by');
 };
 
-// Built with NestFactory, as in main.ts: a TestingModule instantiates
-// ServeStaticModule before the HTTP adapter exists, so it would serve nothing.
-// TestAppModule adds the test-only routes, so that these tests depend on no
-// domain module.
-const startApp = async (corsOrigin?: string): Promise<INestApplication> => {
-  const app = await NestFactory.create(TestAppModule, new NodeAdapter(), {
-    logger: false,
-    // A startup error fails the test with its stack, instead of aborting
-    // the Vitest worker (Nest's default) with no message.
-    abortOnError: false,
-  });
-  if (corsOrigin) app.get(ConfigService).set('CORS_ORIGIN', corsOrigin);
-  configureApp(app);
-  await app.init();
-  return app;
-};
-
 const preflight = (server: Server, origin: string) =>
   request(server)
     .options('/api/v1/test/ping')
@@ -60,7 +39,7 @@ describe('Static assets (E2E)', () => {
   let server: Server;
 
   beforeAll(async () => {
-    app = await startApp();
+    app = await createFullApp();
     server = app.getHttpServer() as Server;
   });
 
@@ -146,7 +125,7 @@ describe('The origin of CORS_ORIGIN (E2E)', () => {
   let server: Server;
 
   beforeAll(async () => {
-    app = await startApp(CLIENT_ORIGIN);
+    app = await createFullApp({ CORS_ORIGIN: CLIENT_ORIGIN });
     server = app.getHttpServer() as Server;
   });
 

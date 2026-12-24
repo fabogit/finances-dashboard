@@ -1,13 +1,12 @@
 import { INestApplication } from '@nestjs/common';
 import { CLASS_SERIALIZER_OPTIONS } from '@nestjs/common/serializer/class-serializer.constants.js';
-import { ModulesContainer, NestFactory } from '@nestjs/core';
-import { NodeAdapter } from '@nestjs/platform-node';
+import { ModulesContainer } from '@nestjs/core';
 import { DECORATORS } from '@nestjs/swagger';
 import { Server } from 'http';
 import request from 'supertest';
 import { z } from 'zod';
 import { AppModule } from '../src/app.module.js';
-import { configureApp, setupSwagger } from '../src/app-setup.js';
+import { createFullApp } from './create-app.js';
 
 interface Schema {
   $ref?: string;
@@ -139,13 +138,7 @@ describe('OpenAPI document (E2E)', () => {
   let document: Document;
 
   beforeAll(async () => {
-    app = await NestFactory.create(AppModule, new NodeAdapter(), {
-      logger: false,
-      abortOnError: false,
-    });
-    configureApp(app);
-    setupSwagger(app);
-    await app.init();
+    app = await createFullApp({}, AppModule);
     const res = await request(app.getHttpServer() as Server).get('/docs-json');
     document = res.body as Document;
   });

@@ -3,7 +3,7 @@ import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { Server } from 'http';
 import { TestAppModule } from './support/test-app.module.js';
-import { createApp } from './create-app.js';
+import { createApp, createFullApp } from './create-app.js';
 
 /** A route that exists only in the test application. */
 const ECHO_URL = '/api/v1/test/echo';
@@ -54,16 +54,6 @@ describe('HTTP body parsing (E2E)', () => {
     expectError(res.body, 413, 'Payload Too Large');
   });
 
-  it('Should answer 413 to a URL-encoded body over 100 kb', async () => {
-    const res = await request(server)
-      .post(ECHO_URL)
-      .set('Content-Type', 'application/x-www-form-urlencoded')
-      .send(`name=${'x'.repeat(BODY_LIMIT_BYTES)}`)
-      .expect(413);
-
-    expectError(res.body, 413, 'Payload Too Large');
-  });
-
   it('Should answer 415 to a body with an unsupported content encoding', async () => {
     const res = await request(server)
       .post(ECHO_URL)
@@ -100,5 +90,78 @@ describe('HTTP body parsing (E2E)', () => {
       .expect(400);
 
     expectError(res.body, 400, 'Bad Request');
+  });
+});
+
+// The core parses JSON only (D-156): a form is what a page of another site can
+// send without asking. On both ways a test builds the application, so that
+// neither turns the form parser of the adapter back on.
+describe.each([
+  [
+    'createApp',
+    async () =>
+      createApp(
+        await Test.createTestingModule({ imports: [TestAppModule] }).compile(),
+      ),
+  ],
+  ['createFullApp, as main.ts', () => createFullApp()],
+])('Form bodies (E2E), %s', (_, build) => {
+  let app: INestApplication;
+  let server: Server;
+
+  beforeAll(async () => {
+    app = await build();
+    server = app.getHttpServer() as Server;
+  });
+
+  afterAll(async () => {
+    await app.close();
+  });
+
+  const postForm = (url: string, body: string) =>
+    request(server)
+      .post(url)
+      .set('Content-Type', 'application/x-www-form-urlencoded')
+      .send(body);
+
+  it('Should not parse a URL-encoded body', async () => {
+    const res = await postForm(ECHO_URL, 'name=P').expect(201);
+
+    expect(res.text).toBe('');
+  });
+
+  it('Should answer 400 to a URL-encoded body on a route that needs one', async () => {
+    const res = await postForm(
+      '/api/v1/test/validated/zod',
+      'name=P&amount=1',
+    ).expect(400);
+
+    expect(res.body).toMatchObject({
+      statusCode: 400,
+      message: 'Invalid input: expected object, received undefined',
+    });
+  });
+
+  // Not a 413 any more: a body no parser reads has no limit to pass.
+  it('Should not read a URL-encoded body over 100 kb', async () => {
+    const res = await postForm(
+      ECHO_URL,
+      `name=${'x'.repeat(BODY_LIMIT_BYTES)}`,
+    ).expect(201);
+
+    expect(res.text).toBe('');
+  });
+
+  it('Should still parse a JSON body, up to 100 kb', async () => {
+    const res = await request(server)
+      .post(ECHO_URL)
+      .send({ name: 'P' })
+      .expect(201);
+    expect(res.body).toEqual({ name: 'P' });
+
+    await request(server)
+      .post(ECHO_URL)
+      .send({ name: 'x'.repeat(BODY_LIMIT_BYTES) })
+      .expect(413);
   });
 });

@@ -1,15 +1,18 @@
 import {
   ClassSerializerInterceptor,
   INestApplication,
+  NestApplicationOptions,
   StandardSchemaSerializerInterceptor,
   StandardSchemaValidationPipe,
+  Type,
   ValidationPipe,
   VersioningType,
 } from '@nestjs/common';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { HttpAdapterHost, Reflector } from '@nestjs/core';
+import { HttpAdapterHost, NestFactory, Reflector } from '@nestjs/core';
 import { ConfigService } from '@nestjs/config';
+import { NestNodeApplication, NodeAdapter } from '@nestjs/platform-node';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import helmet from 'helmet';
 import { Env } from './common/env.schema.js';
@@ -17,11 +20,35 @@ import { AllExceptionsFilter } from './common/filters/all-exceptions.filter.js';
 import { RetryAfterInterceptor } from './common/resource-busy.js';
 
 /**
+ * The options every HTTP application of the core is created with, by `main.ts`
+ * and by the tests. The parsers of the adapter are off because it adds the one
+ * for HTML forms together with the one for JSON: `configureApp` adds JSON
+ * alone (D-156).
+ */
+export const HTTP_APP_OPTIONS = {
+  bodyParser: false,
+} satisfies NestApplicationOptions;
+
+/**
+ * Creates the HTTP application of a module, on the native Node adapter instead
+ * of Express (ADR-0011). `configureApp` completes it.
+ */
+export function createHttpApp(
+  module: Type,
+  options?: NestApplicationOptions,
+): Promise<NestNodeApplication> {
+  return NestFactory.create<NestNodeApplication>(module, new NodeAdapter(), {
+    ...options,
+    ...HTTP_APP_OPTIONS,
+  });
+}
+
+/**
  * What the HTTP application needs besides its modules: security headers, CORS,
  * the two validation systems, the error filter and the `/api/v1` prefix. The
  * end-to-end tests call it too, so that they run on what `main.ts` starts.
  */
-export function configureApp(app: INestApplication): void {
+export function configureApp(app: NestNodeApplication): void {
   const configService = app.get<ConfigService<Env, true>>(ConfigService);
 
   // Security enhancements
@@ -45,6 +72,10 @@ export function configureApp(app: INestApplication): void {
     preflightContinue: false,
     optionsSuccessStatus: 204,
   });
+
+  // JSON only, with the limits of the adapter (ADR-0011): a form is what a
+  // page of another site can send without asking, and no route reads one.
+  app.useBodyParser('json');
 
   // Two validation systems side by side (ADR-0010): a route that declares a
   // Standard Schema (`@Body({ schema })`, `@Query({ schema })`, `@Param(name,
@@ -101,7 +132,7 @@ const API_DESCRIPTION = `API for managing and analyzing personal expenses.
 - **Ids in the texts:** those such as D-73 are decisions, in \`documents/decisions.md\`; those such as CAT-3 are examples, in \`documents/flows/\`.`;
 
 /** Serves the Swagger UI and the OpenAPI document of the API. */
-export function setupSwagger(app: INestApplication): void {
+function setupSwagger(app: INestApplication): void {
   // The same relative path from src/ (tests) and from dist/ (build).
   const { version } = JSON.parse(
     readFileSync(join(import.meta.dirname, '../package.json'), 'utf8'),
@@ -116,4 +147,14 @@ export function setupSwagger(app: INestApplication): void {
       .build(),
   );
   SwaggerModule.setup(SWAGGER_PATH, app, document);
+}
+
+/**
+ * Everything `main.ts` sets on the application before it listens. Swagger comes
+ * second: registered first, it would answer before the checks of
+ * `configureApp` (D-156).
+ */
+export function setupApp(app: NestNodeApplication): void {
+  configureApp(app);
+  setupSwagger(app);
 }
