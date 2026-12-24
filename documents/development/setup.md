@@ -15,7 +15,7 @@ None of these are versioned; each is created from its example.
 
 | File | Created from | Used by |
 | --- | --- | --- |
-| `.env.compose` (repository root) | `.env.compose_example` | `docker compose`: ports, database credentials, `SCIENCE_SERVICE_URL`, `FIXED_USER_ID` |
+| `.env.compose` (repository root) | `.env.compose_example` | `docker compose`: ports, database credentials, `CORS_ORIGIN`, `ALLOWED_HOSTS`, `SCIENCE_SERVICE_URL`, `FIXED_USER_ID` |
 | `backend-core/.env.local` | `backend-core/.env.local_example` | The core outside Docker (loaded unless `NODE_ENV=production`), the `prisma:*` scripts and `pnpm run seed` |
 | `backend-core/.env.test` | `backend-core/.env.test_example` | End-to-end tests (database on port 5433) |
 
@@ -27,10 +27,13 @@ cp backend-core/.env.test_example backend-core/.env.test
 
 The core validates its environment at startup. A variable left empty (`PORT=`) counts as unset and takes its default; `DATABASE_URL` and `FIXED_USER_ID` have none, so leaving either empty or out stops the core. A wrong value (`PORT=0`) stops it too, with one line per variable (`PORT: Too small: expected number to be >=1`). The schema, with every default and range, is `backend-core/src/common/env.schema.ts` ([D-124](../decisions.md)).
 
-**Who can reach the core.** Until authentication exists, two settings keep the API on this machine:
+**Who can reach the core.** Until authentication exists, three settings keep the API on this machine:
 
 - `HOST`, the address the core listens on, is `127.0.0.1` in `.env.local_example`. The default of the schema stays `0.0.0.0`, which the container needs; Compose publishes the port on `127.0.0.1` ([below](#run-with-docker)).
-- `CORS_ORIGIN` is the one other origin whose pages may read the API in a browser. Without it there is none (D-148). To call a local core from `ng serve`, set `CORS_ORIGIN=http://localhost:4200`; `*` lets any page open in the browser read the data.
+- `CORS_ORIGIN` is the one other origin whose pages may read the API and write to it in a browser. Without it there is none (D-148, D-156): a write from the page of another site, another port of `localhost` included, answers `403 CROSS_SITE_REQUEST`, and one the browser asks about first, such as a JSON body, stops at the question (`404` to its `OPTIONS`, a CORS error in the console). To call a local core from `ng serve`, set `CORS_ORIGIN=http://localhost:4200`: the origin as the browser writes it, with no path and no final slash, or the core does not start. `*` lets any page open in the browser read **and change** the data.
+- `ALLOWED_HOSTS` adds names to the ones the core answers to, which are `localhost`, `127.0.0.1` and `[::1]`, on any port. Any other `Host` answers `403 HOST_NOT_ALLOWED`, static files and `/docs` included (D-156): a page can point its own domain at this machine, and for the browser it is then a page of the core. Names are separated by commas, with no scheme and no port (`ALLOWED_HOSTS=core.lan,192.168.1.10`), IPv6 addresses in square brackets; there is no wildcard. It is needed to reach the core by another name or by its address on the network, for instance with `HOST=0.0.0.0`. From a browser that also takes HTTPS in front of the core: the security headers tell it to load scripts and send requests over HTTPS on any host but this machine, so on plain HTTP `/docs` stays empty.
+
+A request with neither `Origin` nor `Sec-Fetch-Site`, such as one from curl or a script, is not a page: only its `Host` is checked. A proxy in front of the core has to pass on a `Host` the core knows; `X-Forwarded-Host` is not read.
 
 ### The fixed user
 
@@ -179,6 +182,8 @@ In `client-preview`, `tsconfig.app.json` and `tsconfig.spec.json` set `rootDir: 
 | --- | --- | --- |
 | Port 3000 or 8000 already in use | Another core or uvicorn process | `lsof -i :3000` (or `:8000`), then stop that process |
 | `connection refused` on `localhost` while the stack is up | The ports are published on `127.0.0.1` only (#144), and a client that resolves `localhost` to `::1` without falling back to IPv4 does not reach them | Use `127.0.0.1` (`http://127.0.0.1:3000`) |
+| `403 HOST_NOT_ALLOWED` | The core is reached by a name other than `localhost`, `127.0.0.1` and `[::1]` | Add the name to `ALLOWED_HOSTS`, in `.env.local` or `.env.compose`, and restart the core ([Environment files](#environment-files)) |
+| `403 CROSS_SITE_REQUEST`, or a CORS error in the browser with a `404` to `OPTIONS` | A page of another origin, such as `ng serve`, writes to the core | Set `CORS_ORIGIN` to the origin of that page ([Environment files](#environment-files)) |
 | `fn-core` restarts in a loop | Database unreachable or invalid `.env.compose` | `docker logs fn-core`; check `.env.compose` against `.env.compose_example` |
 | `fn-science` does not start | Missing Python dependency | `docker logs fn-science`; check that the dependency is in `pyproject.toml` and `uv.lock`, then `docker compose --env-file .env.compose up --build` from the repository root |
 | `fn-postgres` exits at startup, log: `there appears to be PostgreSQL data in: /var/lib/postgresql` | A `postgres_data` volume written by PostgreSQL 17 | [Moving from PostgreSQL 17](#moving-from-postgresql-17) |
