@@ -14,6 +14,7 @@ Step-by-step procedures for recurring tasks. They complement [`AGENTS.md`](../..
 | [database-delegation-flow.md](database-delegation-flow.md) | Move aggregations, filters or sorting from TypeScript into PostgreSQL |
 | [science-service-flow.md](science-service-flow.md) | Work on `backend-science` or on its contract with the core |
 | [multi-tenancy-flow.md](multi-tenancy-flow.md) | Add a model or a query that must respect per-user isolation |
+| [security-review.md](security-review.md) | Check the security of what a pull request or a milestone adds |
 
 ## Keeping workflows current
 

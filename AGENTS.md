@@ -75,6 +75,7 @@ This list is the single source; other documents link here.
 - [ ] Swagger is updated (DTOs and decorators), by the rules of [architecture § Validation and DTOs](documents/architecture/overview.md#validation-and-dtos).
 - [ ] New or changed code has the JSDoc of the rule on [comments](#rules); a constant says why it has its value.
 - [ ] If the database sync method changed: everything listed in [Database sync method](#database-sync-method) updated.
+- [ ] A new route, raw query, dependency or environment variable passes the checks that concern it in [`security-review.md`](.agents/workflows/security-review.md), with the answers reported.
 - [ ] Workflows in `.agents/workflows/` made stale by the change are updated.
 - [ ] No file outside the issue's perimeter changed.
 - [ ] No design decision taken silently: new ones are recorded (ADR or flow document).
