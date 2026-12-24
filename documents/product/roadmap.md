@@ -37,7 +37,7 @@ Six MVP milestones grouped by theme, plus two after the MVP (D-45). Each MVP mil
 3. **Accounts with derived balances** (#91): starting balance, reconciliation, adjustments (M2).
 4. **Category groups and categories** (#92), with deletion that moves everything to a chosen category (M2).
 5. **Transactions with `kind`, and transfers** (#74) (M2). Then **closing, reopening and deleting accounts** (#134), which needs both accounts and transactions (D-118), and categories for the category of its closing transfer.
-6. **Payees**, then **rules** (#79) (M3), after the transactions they are applied to. Work that emerged during M3: writes from other sites and unknown hosts refused (#185), before the import brings real bank data and an upload.
+6. **Payees**, then **rules** (#79) (M3), after the transactions they are applied to. Work that emerged during M3: writes from other sites and unknown hosts refused (#185), before the import brings real bank data and an upload; the [security check](#security-check) of every milestone (#187).
 7. **Guided import** (#93): templates, mapper, preview, deduplication, transfer detection (M3).
 8. **Monthly budget per category** (#75), with the budget analysis and the shared query of what counts as income and spending (M4).
 9. **Savings goals on a dedicated account** (#94), without the projection (M4).
@@ -138,11 +138,12 @@ Every milestone M1–M6 ends with an `M<N> · Review & consolidation` issue (#98
    - bugs and edge cases, especially money precision (cents), calendar dates and per-user scoping;
    - duplication and dead code across the milestone's pull requests;
    - test gaps, especially across the core ↔ science boundary;
-   - security and input validation;
    - dependencies (`pnpm outdated`, `uv tree --outdated` in `backend-science/`);
    - the `demo` seed profile exercises what the milestone added;
    - the agent workflows in `.agents/workflows/` still match the code and the commands;
    - an end-to-end check with `docker compose`.
+
+   Security is not a dimension of the review: it has [its own issue](#security-check), closed before.
 
    Code from v1 that the milestone did not touch is reported only when it worsens an [open risk](#open-risks) or blocks the milestone.
 2. **Findings** posted as one checklist comment on the issue, each tagged **bug**, **refactor**, **docs** or **defer**.
@@ -152,6 +153,24 @@ Every milestone M1–M6 ends with an `M<N> · Review & consolidation` issue (#98
 
 M1 (#98) pilots the step.
 
+## Security check
+
+From M3 on, every milestone has a security issue, `M<N> · Security check`, next to its review (D-157). The review of M2 had security as one of its dimensions and still missed that a page of another site could write (#185): the defence had been read, not attacked, and the accepted risk was written where nobody looked at it again. The checks, each with its command and the answer to expect, are in [`security-review.md`](../../.agents/workflows/security-review.md). Three moments:
+
+1. **When a milestone opens:** which new surfaces does it add? The answers become acceptance criteria of its issues, and its security issue is created with them.
+2. **In a pull request:** only the checks that concern what it adds, by the Definition of Done in [`AGENTS.md`](../../AGENTS.md#definition-of-done).
+3. **At the end of the milestone:** the whole list on `main`, once its other issues are merged, then one pass by an agent that has not read the list. Findings, triage and fixes go as in the review. The security issue closes before the review, which depends on it, so that the two never fix the same code at the same time.
+
+The rules:
+
+- a defence counts as valid only after an attack on it, with the real answer reported;
+- only generated data, on this machine;
+- an exploitable gap does not wait for the end of the milestone: it gets its own issue ([Work that emerges](#work-that-emerges), rule 3);
+- the repository is public: an issue describes the problem and the fix of a vulnerability, not the steps to exploit it;
+- an accepted risk goes in [Open risks](#open-risks) with its reason, what reopens it and the milestone that looks at it again.
+
+**Known vulnerabilities in the dependencies** are looked for every week by a job of GitHub Actions of its own (#187), which never blocks a pull request. It fails for any advisory in a production dependency of npm or in a Python one (`pip-audit` gives no severity), and for a critical one in a development tool of npm; it lists the others. An advisory with no fix is accepted one at a time, by its id, by the maintainer, and becomes an open risk. From `v2.0.0` the alerts of Dependabot can replace the job for the core and the client; for Python only if GitHub's [dependency graph](https://docs.github.com/en/code-security/reference/supply-chain-security/dependency-graph-supported-package-ecosystems) reads `uv.lock`, which it did not list on 2026-12-24. Dependabot opens no pull request (D-39).
+
 ## Open risks
 
 - **Documentation drifting from the code.** The v1 documents had drifted far enough to contradict the code and each other; the redesign started from there. Mitigated by writing the specs before the code (D-46), by the Definition of Done (every behaviour change updates its spec) and by the conformance check in every Review & consolidation.
@@ -159,6 +178,9 @@ M1 (#98) pilots the step.
 - **Database sync method tied to CI and scripts.** The schema is applied with `prisma db push` until the MVP, then a `prisma migrate` baseline (D-19). Every place that applies the schema (Dockerfile, CI, scripts) must follow the same method ([`AGENTS.md` § Database sync method](../../AGENTS.md#database-sync-method)): a mismatch already broke CI once (fixed in #83). The leftovers of `migrate` were removed in #89, and `prisma:reset` resets with `db push --force-reset`.
 - **No durable data before the migrate baseline.** `db push` with resets erases the database, so the maintainer's own data cannot live in it yet. Accepted: imports must be repeatable, the bank files stay the source, and the baseline comes in M6, before `v2.0.0`, before any data that cannot be rebuilt.
 - **No authentication before the post-MVP milestone.** Per-user isolation is enforced since #108 (D-48): the request context and the Prisma extension scope every query to the user of the request ([architecture § Multi-tenancy](../architecture/overview.md#multi-tenancy)). Until authentication exists, every request runs as the fixed user of `FIXED_USER_ID`, so whoever reaches the core acts as that user: nothing beyond the generated `demo` data should be exposed publicly. The example files keep the core on loopback, and by default no page of another origin can read it (D-148) or write to it, nor reach it through a domain of its own (D-156). Whatever is not a browser page, on this machine or on a network the core is opened to, still can.
+- **The science service answers an unexpected error with the text of the Python exception.** Its `500` carries `str(e)`, for example for amounts too large to compute. Accepted: its port is published on loopback only, and no route of the core calls it before M5. Reopened if the port is published elsewhere, or when a route of the core calls it. Looked at again in M5, with `ScienceClient` (#96).
+- **Some error messages write data of the user to the log.** The core logs the message of every refused request, and a few name an account or a savings goal, or give a balance: a write on a closed account, the deletion of an account a goal uses, the closing of an account that is not empty. Accepted while the database holds only generated data. Reopened, and closed, in M3 by the import preview (#191), the first route to receive real bank data: what the exception filter logs is settled there, before it is merged.
+- **The Content-Security-Policy allows `unsafe-inline` and `unsafe-eval`,** so it would not stop a script that reached a page. Accepted: no page shows data of the user yet, and the API answers JSON with `nosniff`. Reopened by the first page that shows a name or a description. Looked at again in M6, with the client (#97).
 - **Science "no result" outcomes still answered as 200 with an error body.** Since #85, failed calls to Python get timeouts, retries and real HTTP errors (502, 503, 504). Insufficient history, invalid dates and unreachable goals are still passed through by Python as `200 { error }`; the core has no route that calls the forecast or the goal projection since #148, so nothing reaches a client until they are rebuilt. They follow D-49 (422 for insufficient data, an explicit outcome for unreachable goals): both change in M5, on `ScienceClient`.
 - **Toolchain holds (#87, checked again in #109 on 2026-11-09, in #98 on 2026-12-03 and in #99 on 2026-12-22).** Majors held back, each with its reason:
   - **TypeScript 7.** The Nest CLI (`@nestjs/cli` 12.0.15 depends on `typescript ~6.0.2`) and Angular 22 (`<6.1`, 22.3 included) cap TypeScript at 6.0. `ts-jest` and `typescript-eslint`, the other caps, left with #109.
