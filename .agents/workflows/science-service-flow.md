@@ -15,10 +15,7 @@ backend-science/
 ├── src/
 │   ├── main.py            # FastAPI app, Pydantic models, routes
 │   └── modules/
-│       ├── processor.py   # v1 import cleaning (POST /process), retired in v2
-│       ├── forecaster.py  # forecast and goal projection
-│       ├── rules.py       # v1 static category dictionary, retired in v2
-│       └── util/
+│       └── forecaster.py  # forecast and goal projection
 ├── tests/                 # pytest
 ├── pyproject.toml         # dependencies and the pytest, pyright and ruff settings
 ├── uv.lock                # exact versions, committed

@@ -28,7 +28,7 @@ Returns `{ "status": "healthy", "service": "backend-science" }`.
 
 Forecast of income, expenses and balance for the next three months. The v1 route that called it, `GET /analytics/forecast`, was retired with the v1 modules (#148); the forecast routes come back with #96.
 
-- **Input:** `{ "transactions": [ProcessedTransaction], "std_deviation_threshold": 0.2 }`. The threshold (0.0–1.0) decides how loosely a recurring expense counts as fixed.
+- **Input:** `{ "transactions": [ProcessedTransaction], "std_deviation_threshold": 0.2 }`, where `ProcessedTransaction` is `{ "id", "date" (ISO), "operation", "details", "account", "amount" (Decimal), "category", "subCategory" (optional) }`. The threshold (0.0–1.0) decides how loosely a recurring expense counts as fixed.
 - **Logic:** monthly totals with a linear-regression trend; recurring items (at least three occurrences with low variance) are the fixed part; variable = total − fixed.
 - **Output:** a list of `{ "date": "YYYY-MM", "income": Flow, "expense": Flow, "balance" }`, where `Flow` is `{ "total", "fixed", "variable" }`; the amounts are `Decimal` in v1.
 - **v2:** kept, with every amount in integer cents, `balance` included (D-59, [Types](#types)), and with its input filtered by transaction kind: `REGULAR` transactions of on-budget accounts plus the on-budget side of transfers that cross the on/off-budget boundary (D-35, D-96, [ADR-0008](../adr/0008-transaction-kind.md)). Income and expenses are still split by sign (D-100); see the [analytics flow](../flows/analytics.md#forecast-input).
@@ -41,14 +41,6 @@ Estimated completion date of a savings goal. The v1 route that called it, `GET /
 - **Logic:** the history is summed by month. With two months or more, a linear regression gives the monthly saving velocity; with one month, the average. The confidence depends on the number of months, not on the variance: `HIGH` from four months, `MEDIUM` with two or three, `LOW` with one or when the goal is unreachable. The months remaining are capped at 1,200, beyond which the date is reported as unreachable.
 - **Output:** `{ "estimated_date", "monthly_avg", "months_remaining", "confidence", "error" }`, all optional. In v1 some outcomes are sentinels: `estimated_date` is `"COMPLETED"` for a goal already reached, and `"NEVER (Too slow or negative)"` with `months_remaining` 9999 for an unreachable one; `confidence` carries a reason, such as `"LOW (Incomplete history)"`. The v2 outcomes replace them (D-49, D-108).
 - **v2:** amounts in integer cents (`target_amount`, `current_amount`, `monthly_avg`, D-59); the input is every transaction of the goal's account except its starting balance, from the last 12 months, and `current_amount` is the account's balance at today; a goal already reached is answered by the core without calling the service, and more than 1,200 months is unreachable (D-108, [goals flow](../flows/goals.md#projection)).
-
-### `POST /process` (v1 only, no caller)
-
-The core no longer calls it: its only caller, the v1 upload, was retired in #148 (D-125). D-117 had the core and Python drop it together in #93; D-125 moves the core's side earlier, because the upload went with the v1 modules. The endpoint stays in `backend-science` until #93 removes it with `processor.py` and `rules.py`. It cleans and categorises raw import rows: dates (including Excel serial dates), amounts, and a category from a static dictionary on the bank's category label.
-
-- **Input:** a list of `{ "importBatchId", "originalLine", "date", "operation", "details", "account", "amount", "category" }`, all strings except `originalLine`.
-- **Output:** a list of `ProcessedTransaction`: `{ "id", "date" (ISO), "operation", "details", "account", "amount" (Decimal), "category", "subCategory" }`.
-- **Retired in v2:** parsing, mapping and categorisation move to the core ([ADR-0005](../adr/0005-python-science-service-rest.md)); the endpoint disappears with #93.
 
 ## Types
 

@@ -16,7 +16,7 @@ graph TD
 - **Transport:** REST over HTTP, behind a `ScienceClient` interface in the core with timeouts, retries and a circuit breaker; NATS behind the same interface once a truly asynchronous job exists (D-21). The contract is in [science-contract.md](science-contract.md).
 - **`client-preview`** (Angular) is part of the MVP, built screen by screen once each API is closed and tested (D-34).
 
-**v1 difference:** the v1 import sent raw rows to Python (`POST /process`) for date and amount parsing and static categorisation; its only caller was retired with the v1 modules (#148), and the endpoint leaves `backend-science` with the v2 import (#93). The HTTP proxy (`ScienceService`) keeps the forecast and goal projection calls, with bounded timeouts, retries and HTTP errors since #85; `ScienceClient` replaces it in #96.
+**v1 difference:** the v1 import sent raw rows to Python (`POST /process`) for date and amount parsing and static categorisation; its only caller was retired with the v1 modules (#148), then the endpoint itself (#190), and in v2 that work belongs to the core. The HTTP proxy (`ScienceService`) keeps the forecast and goal projection calls, with bounded timeouts, retries and HTTP errors since #85; `ScienceClient` replaces it in #96.
 
 ## Local deployment
 
