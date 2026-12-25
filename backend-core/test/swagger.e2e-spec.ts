@@ -362,6 +362,61 @@ describe('Swagger (E2E)', () => {
     );
   });
 
+  // Every route of the rules module, with its schemas from Zod and its error
+  // codes (#79, ADR-0010).
+  it('/docs-json (GET) - Should document every route of the rules module', async () => {
+    const res = await request(server).get('/docs-json').expect(200);
+    const { paths, components } = res.body as OpenApiDocument;
+
+    const expected: [string, string, string, string[], string?][] = [
+      ['', 'get', '200', []],
+      ['', 'post', '201', ['400', '422', '503'], 'RULES_BUSY'],
+      ['/{id}', 'patch', '200', ['400', '404', '422', '503'], 'RULES_BUSY'],
+      ['/{id}', 'delete', '204', ['400', '404', '503'], 'RULES_BUSY'],
+      ['/{id}/move', 'post', '200', ['400', '404', '422', '503'], 'RULES_BUSY'],
+      ['/application/preview', 'post', '200', ['400', '422']],
+      [
+        '/application',
+        'post',
+        '200',
+        ['400', '409', '422', '503'],
+        'ACCOUNT_BUSY',
+      ],
+    ];
+    for (const [path, method, success, errors, busyCode] of expected) {
+      const operation = paths[`/api/v1/rules${path}`]?.[method];
+      expect(operation, `${method.toUpperCase()} ${path}`).toBeDefined();
+      expect(operation.tags).toEqual(['Rules']);
+      expect(Object.keys(operation.responses).toSorted()).toEqual(
+        [success, ...errors].toSorted(),
+      );
+      if (busyCode) {
+        const busy = operation.responses['503'];
+        expect(busy.description).toContain(busyCode);
+        expect(busy.headers).toHaveProperty('Retry-After');
+      }
+    }
+    expect(
+      paths['/api/v1/rules/application'].post.responses['409'].description,
+    ).toContain('PREVIEW_OUTDATED');
+    expect(Object.keys(components.schemas)).toEqual(
+      expect.arrayContaining([
+        'Rule',
+        'RuleCondition',
+        'RuleAction',
+        'RuleConditionInput',
+        'RuleActionInput',
+        'CreateRule',
+        'UpdateRule',
+        'MoveRule',
+        'RuleApplicationPreviewRequest',
+        'RuleApplicationPreview',
+        'RuleApplicationRequest',
+        'RuleApplicationResult',
+      ]),
+    );
+  });
+
   // Every route of the transactions module, transfers included, with its
   // schemas from Zod and its error codes (#74, ADR-0010).
   it('/docs-json (GET) - Should document every route of the transactions module', async () => {
@@ -487,6 +542,7 @@ describe('Swagger (E2E)', () => {
       ['/api/v1/accounts', 'Account'],
       ['/api/v1/category-groups', 'CategoryGroup'],
       ['/api/v1/payees', 'Payee'],
+      ['/api/v1/rules', 'Rule'],
     ]) {
       expect(paths[path].get.responses['200'].content).toEqual({
         'application/json': {
