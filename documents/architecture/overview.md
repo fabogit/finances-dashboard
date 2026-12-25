@@ -69,6 +69,7 @@ src/modules/accounts/
 | `400` | The request has the wrong shape: a failed validation, the message prefixed by the path of the field when one fails. Also a field that may never be written, such as `isOnBudget` (D-64). |
 | `404` | The resource of the path does not exist, or belongs to another user: the same answer (D-48). |
 | `409` | The state of the resource of the path, or a uniqueness, refuses the request whatever its values: a closed account, a name already taken. |
+| `411`, `413` | Only on an upload: the request does not declare its size, or it is over the limit (`UPLOAD_LENGTH_REQUIRED`, `UPLOAD_TOO_LARGE`, D-160). A JSON body over the limit of its parser is a `413` too, on any route, with the code `Payload Too Large`. |
 | `422` | A value of the body does not fit the data it relates to: a date before the starting balance or after a transaction (D-65), a difference past an amount, a reference in the body that does not exist. The message names the field. |
 | `503` | The resource is busy, retry: another write held its lock past the lock timeout, or the database aborted this write to break a deadlock (D-141); nothing was written. With `Retry-After`, in seconds; the same request can be sent again (`ACCOUNT_BUSY`, `CATEGORY_BUSY`). |
 
@@ -80,6 +81,8 @@ A uniqueness is always a `409`, as for the database's own `DB_CONFLICT`. Otherwi
 - `403 HOST_NOT_ALLOWED`: a `Host` that is neither this machine nor in `ALLOWED_HOSTS` (`src/common/allowed-hosts.ts`), whatever the method.
 
 Both answer before CORS adds its headers, so a page of another origin sees a network error, not the code. How to configure them: [setup § Environment files](../development/setup.md#environment-files).
+
+**A file upload** (D-160). A route that takes a file has `@FileUpload('file')` (`src/common/upload/file-upload.decorator.ts`) and reads it with `@UploadedFile()`, as an `UploadedFileData`. The decorator brings the limit of `UPLOAD_MAX_BYTES`, the `411`, `413` and `400` with their Swagger, and the closing of a refused connection ([ADR-0011 § Amendments](../adr/0011-native-http-adapter.md#amendments)). It runs after the checks above and after the guards. The other fields of the form are texts of at most 64 KiB each. The route always gets one file; an empty one, of 0 bytes, passes, and refusing it is up to the route, as is checking what is in it. The name of the file is text of the user.
 
 **A reference in the body** (D-143, refines D-137 and D-140). A module checks every id of the body with a scoped read before it writes, and answers `422` naming the field, the same for a row that does not exist and for one of another user. Its code is `UNKNOWN_<field>` in every module (`UNKNOWN_GROUP`, `UNKNOWN_DELETION_TARGET`), distinct from `<RESOURCE>_NOT_FOUND` (`CATEGORY_NOT_FOUND`), which stays the `404` of the id in the path. The exception filter's `409 DB_FOREIGN_KEY` (D-137) stays the fallback, for a write that lost a race after the check or a path with no check, and reveals nothing either.
 

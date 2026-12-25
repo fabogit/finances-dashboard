@@ -15,7 +15,7 @@ None of these are versioned; each is created from its example.
 
 | File | Created from | Used by |
 | --- | --- | --- |
-| `.env.compose` (repository root) | `.env.compose_example` | `docker compose`: ports, database credentials, `CORS_ORIGIN`, `ALLOWED_HOSTS`, `SCIENCE_SERVICE_URL`, `FIXED_USER_ID` |
+| `.env.compose` (repository root) | `.env.compose_example` | `docker compose`: ports, database credentials, `CORS_ORIGIN`, `ALLOWED_HOSTS`, `UPLOAD_MAX_BYTES`, `SCIENCE_SERVICE_URL`, `FIXED_USER_ID` |
 | `backend-core/.env.local` | `backend-core/.env.local_example` | The core outside Docker (loaded unless `NODE_ENV=production`), the `prisma:*` scripts and `pnpm run seed` |
 | `backend-core/.env.test` | `backend-core/.env.test_example` | End-to-end tests (database on port 5433) |
 
@@ -34,6 +34,8 @@ The core validates its environment at startup. A variable left empty (`PORT=`) c
 - `ALLOWED_HOSTS` adds names to the ones the core answers to, which are `localhost`, `127.0.0.1` and `[::1]`, on any port. Any other `Host` answers `403 HOST_NOT_ALLOWED`, static files and `/docs` included (D-156): a page can point its own domain at this machine, and for the browser it is then a page of the core. Names are separated by commas, with no scheme and no port (`ALLOWED_HOSTS=core.lan,192.168.1.10`), IPv6 addresses in square brackets; there is no wildcard. It is needed to reach the core by another name or by its address on the network, for instance with `HOST=0.0.0.0`. From a browser that also takes HTTPS in front of the core: the security headers tell it to load scripts and send requests over HTTPS on any host but this machine, so on plain HTTP `/docs` stays empty.
 
 A request with neither `Origin` nor `Sec-Fetch-Site`, such as one from curl or a script, is not a page: only its `Host` is checked. A proxy in front of the core has to pass on a `Host` the core knows; `X-Forwarded-Host` is not read.
+
+**The size of an upload.** `UPLOAD_MAX_BYTES` is the largest file an upload may bring, in bytes: 5 MiB (`5242880`) by default, at most 50 MiB (`52428800`), because the file is held in memory. Changing that line and restarting the core is enough: the errors and Swagger show the new limit (D-160). A higher limit alone does not let a longer bank file in: the import also has a maximum number of rows ([import flow](../flows/import.md#uploading-a-file)).
 
 ### The fixed user
 
