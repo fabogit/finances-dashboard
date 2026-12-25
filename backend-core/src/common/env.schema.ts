@@ -104,6 +104,16 @@ export const envSchema = z.preprocess(
       .min(0)
       .max(MAX_SCIENCE_RETRY_COUNT)
       .default(DEFAULT_SCIENCE_RETRY_COUNT),
+    /**
+     * The largest file an upload may bring, in bytes (#142): 5 MiB, the limit
+     * since D-122. At most 50 MiB, because the file is held in memory.
+     */
+    UPLOAD_MAX_BYTES: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(50 * 2 ** 20)
+      .default(5 * 2 ** 20),
   }),
 );
 
