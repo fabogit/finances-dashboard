@@ -8,6 +8,7 @@ import { PrismaModule } from './prisma/prisma.module.js';
 import { RequestContextModule } from './request-context/request-context.module.js';
 import { AccountsModule } from './modules/accounts/accounts.module.js';
 import { CategoriesModule } from './modules/categories/categories.module.js';
+import { PayeesModule } from './modules/payees/payees.module.js';
 import { ScienceModule } from './modules/science/science.module.js';
 import { TransactionsModule } from './modules/transactions/transactions.module.js';
 
@@ -33,6 +34,7 @@ import { TransactionsModule } from './modules/transactions/transactions.module.j
     ScienceModule,
     AccountsModule,
     CategoriesModule,
+    PayeesModule,
     TransactionsModule,
   ],
   controllers: [],

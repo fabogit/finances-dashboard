@@ -5,9 +5,8 @@ import { asUser, FIXED_USER_ID, LedgerApp } from './ledger.js';
 
 /*
  * The data the examples of the transactions and transfers flows need. Accounts
- * through the API of #91, categories through the API of #92; payees, which
- * only #79 will create through the API, at the data level through the scoped
- * client, as the acceptance criteria of #74 ask.
+ * through the API of #91, categories through the API of #92; payees at
+ * the data level, through the scoped client, for any user.
  */
 
 export const ACCOUNTS = '/api/v1/accounts';
@@ -101,7 +100,7 @@ export async function createCategory(
   return { groupId, categoryId: (category.body as { id: string }).id };
 }
 
-/** Writes a payee at the data level, as the user (payee CRUD is #79); answers its id. */
+/** Writes a payee at the data level, as the user; answers its id. */
 export function writePayee(
   ledger: LedgerApp,
   name: string,

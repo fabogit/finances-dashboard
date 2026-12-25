@@ -318,6 +318,50 @@ describe('Swagger (E2E)', () => {
     );
   });
 
+  // Every route of the payees module, with its schemas from Zod and its error
+  // codes (#79, ADR-0010).
+  it('/docs-json (GET) - Should document every route of the payees module', async () => {
+    const res = await request(server).get('/docs-json').expect(200);
+    const { paths, components } = res.body as OpenApiDocument;
+
+    const expected: [string, string, string, string[]][] = [
+      ['', 'get', '200', []],
+      ['', 'post', '201', ['400', '409', '422', '503']],
+      ['/{id}', 'patch', '200', ['400', '404', '409', '422', '503']],
+      ['/{id}/merge/preview', 'post', '200', ['400', '404', '422']],
+      ['/{id}/merge', 'post', '200', ['400', '404', '422', '503']],
+      ['/{id}/deletion/preview', 'post', '200', ['400', '404']],
+      ['/{id}/deletion', 'post', '200', ['400', '404', '503']],
+    ];
+    for (const [path, method, success, errors] of expected) {
+      const operation = paths[`/api/v1/payees${path}`]?.[method];
+      expect(operation, `${method.toUpperCase()} ${path}`).toBeDefined();
+      expect(operation.tags).toEqual(['Payees']);
+      expect(Object.keys(operation.responses).toSorted()).toEqual(
+        [success, ...errors].toSorted(),
+      );
+      expect(operation.responses[success].content).toBeDefined();
+      if (errors.includes('503')) {
+        const busy = operation.responses['503'];
+        expect(busy.description).toContain('PAYEE_BUSY');
+        expect(busy.headers).toHaveProperty('Retry-After');
+      }
+    }
+    expect(Object.keys(components.schemas)).toEqual(
+      expect.arrayContaining([
+        'Payee',
+        'CreatePayee',
+        'UpdatePayee',
+        'PayeeChangeCounts',
+        'PayeeMergeRequest',
+        'PayeeMergePreview',
+        'PayeeMergeResult',
+        'PayeeDeletionPreview',
+        'PayeeDeletionResult',
+      ]),
+    );
+  });
+
   // Every route of the transactions module, transfers included, with its
   // schemas from Zod and its error codes (#74, ADR-0010).
   it('/docs-json (GET) - Should document every route of the transactions module', async () => {
@@ -442,6 +486,7 @@ describe('Swagger (E2E)', () => {
     for (const [path, component] of [
       ['/api/v1/accounts', 'Account'],
       ['/api/v1/category-groups', 'CategoryGroup'],
+      ['/api/v1/payees', 'Payee'],
     ]) {
       expect(paths[path].get.responses['200'].content).toEqual({
         'application/json': {
@@ -471,9 +516,11 @@ describe('Swagger (E2E)', () => {
 
     expect(documented.toSorted()).toEqual([
       'patch /api/v1/categories/{id}',
+      'patch /api/v1/payees/{id}',
       'patch /api/v1/transactions/{id}',
       'post /api/v1/accounts/{id}/close',
       'post /api/v1/categories',
+      'post /api/v1/payees',
       'post /api/v1/transactions',
       'post /api/v1/transfers',
       'post /api/v1/transfers/from-transaction',
