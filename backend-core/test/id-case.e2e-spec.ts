@@ -16,6 +16,7 @@ import {
   TRANSFERS,
   writePayee,
 } from './support/transactions.js';
+import { PAYEES } from './support/payees.js';
 import { MISSING_ID } from './support/ids.js';
 
 const CATEGORIES = '/api/v1/categories';
@@ -252,6 +253,24 @@ describe('Ids in upper case (E2E)', () => {
         const { items } = res.body as { items: TransactionBody[] };
         expect(items.map((item) => item.id)).toEqual([id]);
       }
+    });
+  });
+
+  describe('payees', () => {
+    it('POST and PATCH /payees, with the default category', async () => {
+      const created = await post(PAYEES, {
+        name: 'Esselunga',
+        defaultCategoryId: upper(categoryId),
+      }).expect(201);
+      expect(created.body).toMatchObject({ defaultCategoryId: categoryId });
+
+      const changed = await patch(`${PAYEES}/${upper(payeeId)}`, {
+        defaultCategoryId: upper(categoryId),
+      }).expect(200);
+      expect(changed.body).toMatchObject({
+        id: payeeId,
+        defaultCategoryId: categoryId,
+      });
     });
   });
 
