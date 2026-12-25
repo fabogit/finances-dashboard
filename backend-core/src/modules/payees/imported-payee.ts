@@ -13,49 +13,20 @@ export interface ImportedPayee {
   isGeneric: boolean;
 }
 
-/** A text as the words the lists below are compared with. */
+/**
+ * What the bank of an import template writes in its texts (D-158). The core
+ * knows the wordings of no bank: a file without a template has empty lists.
+ * Entries are plain text, compared by whole words, ignoring case and spaces.
+ */
+export interface PayeeCleanupLists {
+  /** What comes before the name of the counterpart, such as "PAGAMENTO POS". */
+  prefixes: readonly string[];
+  /** Whole texts that name nobody, such as "Stipendio O Pensione". */
+  genericTexts: readonly string[];
+}
+
 const wordsOf = (text: string): string[] =>
   text.split(/\s+/).filter((word) => word !== '');
-
-const lowerWordsOf = (text: string): string[] => wordsOf(text.toLowerCase());
-
-/**
- * What a bank writes before the name of the counterpart: one fixed list, the
- * same for every bank (D-92), from the wordings of real exports. The longest
- * come first, whatever the order here: with "ADDEBITO DIRETTO" alone,
- * "ADDEBITO DIRETTO DISPOSTO A FAVORE DI X" would keep half of its prefix.
- */
-const PREFIXES = [
-  'PAGAMENTO POS',
-  'ADDEBITO SDD',
-  'ADDEBITO DIRETTO',
-  'ADDEBITO DIRETTO DISPOSTO A FAVORE DI',
-  'ACCREDITO STIPENDIO',
-  'BONIFICO A FAVORE DI',
-  'BONIFICO DISPOSTO A FAVORE DI',
-  'BONIFICO DISPOSTO DA',
-  'BONIFICO ISTANTANEO DA',
-  'BONIFICO ISTANTANEO DISPOSTO DA',
-  'STORNO',
-]
-  .map(lowerWordsOf)
-  .sort((a, b) => b.length - a.length);
-
-/** Wordings of a bank that are the whole text and name nobody. */
-const GENERIC_TEXTS = new Set(
-  [
-    'PAGAMENTO EFFETTUATO SU POS ESTERO',
-    'STORNO PAGAMENTO POS',
-    'INVESTIMENTO IN FONDI COMUNI',
-    'STIPENDIO O PENSIONE',
-    'IMPOSTA DI BOLLO SU PRODOTTI FINANZIARI',
-    'VERSAMENTO CONTANTI SU SPORTELLO AUTOMATICO',
-    'PRELIEVO SPORTELLO BANCA DEL GRUPPO',
-  ].map((text) => text.toLowerCase()),
-);
-
-/** A generic wording the bank completes, with a period for example. */
-const GENERIC_START = lowerWordsOf('CANONE MENSILE TOTALE');
 
 /** "03/10" or "03/10/2026": the form counts, not whether the day exists. */
 const DATE = /^\d{2}\/\d{2}(?:\/\d{4})?$/;
@@ -76,8 +47,9 @@ const CARD_NUMBER = /^\*+\d+$/;
  */
 export function importedPayeeFromDescription(
   description: string,
+  lists: PayeeCleanupLists,
 ): ImportedPayee {
-  return importedPayeeFrom(description, withoutNumbers);
+  return importedPayeeFrom(description, lists, withoutNumbers);
 }
 
 /**
@@ -85,37 +57,51 @@ export function importedPayeeFromDescription(
  * only the prefixes are removed, because the bank already took the name out
  * of the description, and a number in it belongs to the name ("Bar 2000").
  */
-export function importedPayeeFromColumn(value: string): ImportedPayee {
-  return importedPayeeFrom(value, (words) => words);
+export function importedPayeeFromColumn(
+  value: string,
+  lists: PayeeCleanupLists,
+): ImportedPayee {
+  return importedPayeeFrom(value, lists, (words) => words);
 }
 
 function importedPayeeFrom(
   raw: string,
+  { prefixes, genericTexts }: PayeeCleanupLists,
   clean: (words: string[]) => string[],
 ): ImportedPayee {
   const words = wordsOf(raw);
+  const generic = new Set(genericTexts.map(textKey));
   // Both before the prefixes go: "STORNO PAGAMENTO POS 1234" is made of them.
   for (const candidate of [words, clean(words)]) {
-    if (isGeneric(candidate)) {
-      return { text: candidate.join(' '), isGeneric: true };
+    const text = candidate.join(' ');
+    if (text !== '' && generic.has(textKey(text))) {
+      return { text, isGeneric: true };
     }
   }
-  const text = clean(withoutPrefixes(words)).join(' ');
+  const text = clean(withoutPrefixes(words, prefixes)).join(' ');
   return { text: text === '' ? null : text, isGeneric: false };
 }
 
-function isGeneric(words: string[]): boolean {
-  return (
-    GENERIC_TEXTS.has(words.join(' ').toLowerCase()) ||
-    startsWith(words, GENERIC_START, 0)
-  );
-}
+/** What two texts have in common when only case and spaces tell them apart. */
+const textKey = (text: string): string => wordsOf(text.toLowerCase()).join(' ');
 
-/** One prefix can follow another: "STORNO PAGAMENTO POS ZALANDO". */
-function withoutPrefixes(words: string[]): string[] {
+/**
+ * The longest prefix goes first: with "ADDEBITO DIRETTO" alone, "ADDEBITO
+ * DIRETTO DISPOSTO A FAVORE DI X" would keep half of its own. One can follow
+ * another: "STORNO PAGAMENTO POS ZALANDO".
+ */
+function withoutPrefixes(
+  words: string[],
+  prefixes: readonly string[],
+): string[] {
+  const longestFirst = prefixes
+    .map((prefix) => wordsOf(prefix.toLowerCase()))
+    // An empty one would fit forever.
+    .filter((prefix) => prefix.length > 0)
+    .sort((a, b) => b.length - a.length);
   let from = 0;
   for (;;) {
-    const prefix = PREFIXES.find((p) => startsWith(words, p, from));
+    const prefix = longestFirst.find((p) => startsWith(words, p, from));
     if (!prefix) return words.slice(from);
     from += prefix.length;
   }

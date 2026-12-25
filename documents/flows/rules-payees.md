@@ -2,7 +2,7 @@
 
 How a bank's text becomes a clean payee, and how the user's rules set the payee, the category, the notes or a transfer. Payees and rules are what makes the import better with use: each correction in the preview can become a payee default or a rule. Models and fields are defined in the [data model](../domain/data-model.md); where rules run during an import is in the [import flow](import.md).
 
-**Decisions:** D-12 (payees and rules in the MVP), D-13 (category sources: rules, payee default, bank mapping), D-22 (payee from a template column or from cleanup and rename rules; proposals, never silent), D-23 (ordered rules, the first that sets a field wins; applied in every preview and, on request with a preview, to existing transactions; never automatically to history), D-29 and D-76 (category deletion moves or removes rule actions and payee defaults), D-48 (every query scoped to the user), D-72 (transfers have no payee; rules mark transfers with their own action), D-79 (names ignore case and surrounding spaces), D-91 (merging and deleting payees; rules that reference a deleted payee or account), D-92 (cleanup patterns), D-93 (operators), D-94 (rules on transactions entered by hand), D-95 (conditions and actions as rows with foreign keys), D-96 (no category on an off-budget account), D-158 (the lists of the cleanup, and what it does to a payee column), D-159 (the order of the locks, and the payee lock).
+**Decisions:** D-12 (payees and rules in the MVP), D-13 (category sources: rules, payee default, bank mapping), D-22 (payee from a template column or from cleanup and rename rules; proposals, never silent), D-23 (ordered rules, the first that sets a field wins; applied in every preview and, on request with a preview, to existing transactions; never automatically to history), D-29 and D-76 (category deletion moves or removes rule actions and payee defaults), D-48 (every query scoped to the user), D-72 (transfers have no payee; rules mark transfers with their own action), D-79 (names ignore case and surrounding spaces), D-91 (merging and deleting payees; rules that reference a deleted payee or account), D-92 (cleanup patterns), D-93 (operators), D-94 (rules on transactions entered by hand), D-95 (conditions and actions as rows with foreign keys), D-96 (no category on an off-budget account), D-158 (the lists of the cleanup are the template's, and what it does to a payee column), D-159 (the order of the locks, and the payee lock).
 
 ## Behaviour
 
@@ -23,17 +23,21 @@ The imported payee (`Transaction.importedPayee`) is the bank's text for who was 
 
 | | From the description | From the payee column |
 | --- | --- | --- |
-| Known prefixes, such as "PAGAMENTO POS", "ADDEBITO SDD", "BONIFICO A FAVORE DI" | removed | removed |
+| The prefixes of the template, such as "PAGAMENTO POS", "ADDEBITO SDD", "BONIFICO A FAVORE DI" | removed | removed |
 | Card numbers ("CARTA *5678"), dates ("03/10", "03/10/2026"), standalone numeric codes ("1234") | removed | kept |
 | Spaces | collapsed and trimmed | collapsed and trimmed |
 
 "PAGAMENTO POS ESSELUNGA MILANO 1234 CARTA *5678 03/10" becomes "ESSELUNGA MILANO". In a payee column the bank already took the name out of its description, so a number belongs to the name: "Bar 2000" stays. In a description nothing tells a name's number from a code: "BAR 2000" becomes "BAR", and a rule on the description can still tell the two.
 
-**Prefixes** are compared ignoring case, by whole words, at the start of the text and from the longest, so "ADDEBITO DIRETTO DISPOSTO A FAVORE DI TIM" becomes "TIM" and "PAGAMENTO POSTALE" is not touched. One can follow another: "STORNO PAGAMENTO POS ZALANDO" becomes "ZALANDO", the payee of the purchase. The list: "PAGAMENTO POS", "ADDEBITO SDD", "ADDEBITO DIRETTO", "ADDEBITO DIRETTO DISPOSTO A FAVORE DI", "ACCREDITO STIPENDIO", "BONIFICO A FAVORE DI", "BONIFICO DISPOSTO A FAVORE DI", "BONIFICO DISPOSTO DA", "BONIFICO ISTANTANEO DA", "BONIFICO ISTANTANEO DISPOSTO DA", "STORNO".
+**The lists of the template.** What a bank writes around a name changes from bank to bank, so the core knows no wording: each import template holds the ones of its bank, in two lists of plain text, the prefixes and the generic wordings (D-158). They start empty and the user fills them; the routes of the templates (#189) accept at most 50 entries in a list and 100 characters in an entry. With empty lists, or with no template, only what holds for every bank is cleaned: "PAGAMENTO POS ESSELUNGA MILANO 1234 CARTA *5678 03/10" becomes "PAGAMENTO POS ESSELUNGA MILANO", and a rename rule such as "imported payee contains ESSELUNGA → payee Esselunga" still gives the right payee. The one word in the code is "CARTA", removed only before the number of a card ("*5678").
 
-**Generic wordings.** Some texts name nobody, such as "Stipendio O Pensione". They are recognised ignoring case and before the prefixes are removed: first on the whole text, which is kept as it is; then, in a description only, on the text without its numbers, dates and cards, which is what is kept: "STORNO PAGAMENTO POS 1234 CARTA *5678" becomes "STORNO PAGAMENTO POS". So a rule can use them ("imported payee is Stipendio O Pensione → category Income › Salary"); the cleanup marks them as generic, so that the preview proposes no new payee from them. The list: "PAGAMENTO EFFETTUATO SU POS ESTERO", "STORNO PAGAMENTO POS", "INVESTIMENTO IN FONDI COMUNI", "STIPENDIO O PENSIONE", "IMPOSTA DI BOLLO SU PRODOTTI FINANZIARI", "VERSAMENTO CONTANTI SU SPORTELLO AUTOMATICO", "PRELIEVO SPORTELLO BANCA DEL GRUPPO", and any text that starts with "CANONE MENSILE TOTALE".
+**Prefixes** are compared ignoring case, by whole words, at the start of the text and from the longest, so with "ADDEBITO DIRETTO" and "ADDEBITO DIRETTO DISPOSTO A FAVORE DI" in the list, "ADDEBITO DIRETTO DISPOSTO A FAVORE DI TIM" becomes "TIM"; "PAGAMENTO POS" does not touch "PAGAMENTO POSTALE". One can follow another: "STORNO PAGAMENTO POS ZALANDO" becomes "ZALANDO", the payee of the purchase.
 
-In the MVP the two lists are fixed in the code, the same for every bank (D-92). A prefix the list does not know stays in the imported payee: "PAGAMENTO TRAMITE POS ESSELUNGA MILANO" keeps its prefix, and a rename rule such as "imported payee contains ESSELUNGA → payee Esselunga" still gives the right payee. After the MVP, a template can add its own patterns, and the system can suggest them from the user's data: words that recur in most descriptions, and the parts the user removes when renaming a payee. Suggestions are proposals the user accepts, never applied on their own (D-22, #125, [roadmap](../product/roadmap.md#milestones)).
+**Generic wordings.** Some texts name nobody, such as "Stipendio O Pensione". They are recognised ignoring case and before the prefixes are removed: first on the whole text, which is kept as it is; then, in a description only, on the text without its numbers, dates and cards, which is what is kept: "STORNO PAGAMENTO POS 1234 CARTA *5678" becomes "STORNO PAGAMENTO POS". So a rule can use them ("imported payee is Stipendio O Pensione → category Income › Salary"); the cleanup marks them as generic, so that the preview proposes no new payee from them. They are never compared with the start of a text: "Stipendio O Pensione Acme" is not one.
+
+A change of the lists counts from the next import: the transactions already imported keep their imported payee, and a rule that tests the whole of it may no longer match the new ones. Duplicates do not depend on it, because the [exact hash](import.md#the-exact-hash) reads the description as it is in the file.
+
+After the MVP, the system can suggest entries for the lists from the user's data: words that recur in most descriptions, and the parts the user removes when renaming a payee. Suggestions are proposals the user accepts, never applied on their own (D-22, #125, [roadmap](../product/roadmap.md#milestones)).
 
 ### Rules
 
@@ -138,7 +142,7 @@ A wait longer than three seconds, or a deadlock that the database breaks, writes
 - **A rule with an invalid regular expression:** rejected when it is saved, never at import.
 - **Moving a rule** changes `Rule.position` of the rules between the old and the new place; positions stay unique per user.
 - **The imported payee is empty after cleanup** (a description made only of a prefix and numbers): the row has no imported payee, and only rules on the description can set its payee.
-- **A description that is only a generic wording**, with or without numbers, dates and cards ("STORNO PAGAMENTO POS 1234 CARTA *5678"): the wording stays in the imported payee, without them, unlike one made only of a prefix.
+- **A description that is only a generic wording of the template**, with or without numbers, dates and cards ("STORNO PAGAMENTO POS 1234 CARTA *5678"): the wording stays in the imported payee, without them, unlike one made only of a prefix.
 - **A payee merged into itself:** rejected; the target is another payee of the same user.
 - **A rule whose only condition is on a deleted payee:** it stays and never matches with "is"; the user fixes or deletes it (RUL-12).
 - **A rule run on a transaction entered by hand that marks a transfer:** the transfer is a suggestion the user confirms, as in the preview (D-24).
@@ -179,7 +183,7 @@ A payee of another user answers `404` in the path, and the `422` of an id that d
 
 ### RUL-1 · Deterministic cleanup
 
-- **Given** a template with no payee column
+- **Given** a template with no payee column, and with the prefixes "PAGAMENTO POS" and "ADDEBITO SDD"
 - **When** the rows "PAGAMENTO POS ESSELUNGA MILANO 1234 CARTA *5678 03/10", "PAGAMENTO POS ESSELUNGA VIA FARINI 0099 CARTA *5678 17/10" and "ADDEBITO SDD NETFLIX.COM" are previewed
 - **Then** their imported payees are "ESSELUNGA MILANO", "ESSELUNGA VIA FARINI" and "NETFLIX.COM"
 
@@ -191,7 +195,7 @@ A payee of another user answers `404` in the path, and the `422` of an id that d
 
 ### RUL-3 · The template's payee column wins over the description
 
-- **Given** a template that maps a payee column
+- **Given** a template that maps a payee column, and with the prefix "BONIFICO DISPOSTO A FAVORE DI"
 - **When** a row with description "PAGAMENTO POS 1234 CARTA *5678" and payee column "Esselunga Milano" is previewed
 - **Then** its imported payee is "Esselunga Milano", and the description is not read for it
 - **When** the payee column is "Bonifico Disposto A Favore Di Condominio Immaginario"
