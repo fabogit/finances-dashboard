@@ -8,7 +8,11 @@ How a bank file becomes transactions: the user uploads an xlsx or csv file for o
 
 ### Uploading a file
 
-The user uploads one file for one account, chosen at upload: the account is never deduced from the file or from a category (D-15). The file is xlsx or csv (D-05). The template that reads it is, in order (D-15, D-43):
+The user uploads one file for one account, chosen at upload: the account is never deduced from the file or from a category (D-15). The file is xlsx or csv (D-05).
+
+Its size is limited by `UPLOAD_MAX_BYTES`, 5 MiB by default ([setup § Environment files](../development/setup.md#environment-files), D-160): the upload route (#191) uses the common upload piece of the core, which refuses a larger file, before reading it when its declared size is over the limit by more than 64 KiB. Raising the limit is not enough for a longer file: the import also has a maximum number of rows, set by #191.
+
+The template that reads it is, in order (D-15, D-43):
 
 1. the template the user chose for this upload;
 2. otherwise, the account's default template (`Account.defaultImportTemplateId`);

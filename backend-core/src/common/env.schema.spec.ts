@@ -28,6 +28,7 @@ describe('envSchema', () => {
       SCIENCE_SERVICE_URL: 'http://backend-science:8000',
       SCIENCE_TIMEOUT_MS: DEFAULT_SCIENCE_TIMEOUT_MS,
       SCIENCE_RETRY_COUNT: DEFAULT_SCIENCE_RETRY_COUNT,
+      UPLOAD_MAX_BYTES: 5 * 2 ** 20,
     });
   });
 
@@ -131,6 +132,15 @@ describe('envSchema', () => {
     expect(parse({ ...base, PORT: '65535' }).PORT).toBe(65535);
   });
 
+  // The file is held in memory: 50 MiB is the most one upload may take (#142).
+  it('should accept the ends of the UPLOAD_MAX_BYTES range', () => {
+    expect(parse({ ...base, UPLOAD_MAX_BYTES: '1' }).UPLOAD_MAX_BYTES).toBe(1);
+    expect(
+      parse({ ...base, UPLOAD_MAX_BYTES: String(50 * 2 ** 20) })
+        .UPLOAD_MAX_BYTES,
+    ).toBe(50 * 2 ** 20);
+  });
+
   it('should keep the variables the schema does not declare out of the result', () => {
     expect(parse({ ...base, PATH: '/usr/bin' })).not.toHaveProperty('PATH');
   });
@@ -150,6 +160,12 @@ describe('envSchema', () => {
     ['SCIENCE_RETRY_COUNT', '-1'],
     ['SCIENCE_RETRY_COUNT', '1.5'],
     ['SCIENCE_RETRY_COUNT', '11'],
+    ['UPLOAD_MAX_BYTES', '0'],
+    ['UPLOAD_MAX_BYTES', '-1'],
+    ['UPLOAD_MAX_BYTES', String(50 * 2 ** 20 + 1)],
+    ['UPLOAD_MAX_BYTES', '0.5'],
+    ['UPLOAD_MAX_BYTES', '5MB'],
+    ['UPLOAD_MAX_BYTES', ' '],
     ['FIXED_USER_ID', 'demo_user'],
     ['FIXED_USER_ID', testId('user').slice(0, 23)],
     ['FIXED_USER_ID', ' '],
@@ -180,6 +196,7 @@ describe('envSchema', () => {
       ['SCIENCE_SERVICE_URL', 'http://backend-science:8000'],
       ['SCIENCE_TIMEOUT_MS', DEFAULT_SCIENCE_TIMEOUT_MS],
       ['SCIENCE_RETRY_COUNT', DEFAULT_SCIENCE_RETRY_COUNT],
+      ['UPLOAD_MAX_BYTES', 5 * 2 ** 20],
     ])('should give %s its default', (key, expected) => {
       expect(parse({ ...base, [key]: '' })[key as keyof Env]).toBe(expected);
     });
@@ -291,6 +308,7 @@ describe('envSchema in ConfigModule', () => {
     vi.stubEnv('FIXED_USER_ID', 'demo_user');
     vi.stubEnv('PORT', '0');
     vi.stubEnv('SCIENCE_RETRY_COUNT', '11');
+    vi.stubEnv('UPLOAD_MAX_BYTES', '0');
 
     const error = await load().catch((e: Error) => e);
 
@@ -301,6 +319,7 @@ describe('envSchema in ConfigModule', () => {
       'FIXED_USER_ID',
       'PORT',
       'SCIENCE_RETRY_COUNT',
+      'UPLOAD_MAX_BYTES',
     ]);
   });
 });

@@ -15,12 +15,20 @@ import { join } from 'node:path';
 import { HttpAdapterHost, NestFactory, Reflector } from '@nestjs/core';
 import { ConfigService } from '@nestjs/config';
 import { NestNodeApplication, NodeAdapter } from '@nestjs/platform-node';
-import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
+import {
+  DocumentBuilder,
+  type OpenAPIObject,
+  SwaggerModule,
+} from '@nestjs/swagger';
 import helmet from 'helmet';
 import { isAllowedHost } from './common/allowed-hosts.js';
 import { Env } from './common/env.schema.js';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter.js';
 import { RetryAfterInterceptor } from './common/resource-busy.js';
+import {
+  formatUploadLimit,
+  UPLOAD_LIMIT_PLACEHOLDER,
+} from './common/upload/upload-limit.js';
 
 /**
  * The options every HTTP application of the core is created with, by `main.ts`
@@ -201,7 +209,21 @@ function setupSwagger(app: INestApplication): void {
       .setVersion(version)
       .build(),
   );
-  SwaggerModule.setup(SWAGGER_PATH, app, document);
+  // The decorator of an upload does not know the limit: it is written here,
+  // in the document of this application.
+  const maxBytes = app
+    .get<ConfigService<Env, true>>(ConfigService)
+    .get('UPLOAD_MAX_BYTES', { infer: true });
+  SwaggerModule.setup(
+    SWAGGER_PATH,
+    app,
+    JSON.parse(
+      JSON.stringify(document).replaceAll(
+        UPLOAD_LIMIT_PLACEHOLDER,
+        formatUploadLimit(maxBytes),
+      ),
+    ) as OpenAPIObject,
+  );
 }
 
 /**
