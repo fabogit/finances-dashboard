@@ -9,6 +9,7 @@ import { RequestContextModule } from './request-context/request-context.module.j
 import { AccountsModule } from './modules/accounts/accounts.module.js';
 import { CategoriesModule } from './modules/categories/categories.module.js';
 import { PayeesModule } from './modules/payees/payees.module.js';
+import { RulesModule } from './modules/rules/rules.module.js';
 import { ScienceModule } from './modules/science/science.module.js';
 import { TransactionsModule } from './modules/transactions/transactions.module.js';
 
@@ -35,6 +36,7 @@ import { TransactionsModule } from './modules/transactions/transactions.module.j
     AccountsModule,
     CategoriesModule,
     PayeesModule,
+    RulesModule,
     TransactionsModule,
   ],
   controllers: [],
