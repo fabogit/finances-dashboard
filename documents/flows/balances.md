@@ -164,7 +164,7 @@ The transactions of an account, under `/api/v1/transactions` (#74); transfers ha
 
 | Route | What | Errors |
 | --- | --- | --- |
-| `POST /transactions` | `{ accountId, date, amount, categoryId?, payeeId?, notes? }`: a `REGULAR` transaction; `kind` is refused with a `400` | `409 ACCOUNT_CLOSED`, `422 UNKNOWN_ACCOUNT`, `422 UNKNOWN_CATEGORY`, `422 UNKNOWN_PAYEE`, `422 DATE_BEFORE_STARTING_BALANCE` (BAL-6), `422 CATEGORY_NOT_ALLOWED`, `503 ACCOUNT_BUSY` |
+| `POST /transactions` | `{ accountId, date, amount, categoryId?, payeeId?, notes? }`: a `REGULAR` transaction; the user's rules fill the fields left out ([rules and payees flow](rules-payees.md#where-rules-run)); `kind` is refused with a `400` | `409 ACCOUNT_CLOSED`, `422 UNKNOWN_ACCOUNT`, `422 UNKNOWN_CATEGORY`, `422 UNKNOWN_PAYEE`, `422 DATE_BEFORE_STARTING_BALANCE` (BAL-6), `422 CATEGORY_NOT_ALLOWED`, `503 ACCOUNT_BUSY` |
 | `GET /transactions/:id` | One transaction, with `transferAccountId` for a side of a transfer | `404 TRANSACTION_NOT_FOUND` |
 | `PATCH /transactions/:id` | `{ date?, amount?, categoryId?, payeeId?, notes?, kind? }`; `null` clears a category, a payee or the notes; `kind: 'REGULAR'` converts an adjustment (BAL-11); `accountId` is refused with a `400` | `404`, `409 ACCOUNT_CLOSED`, `409 STARTING_BALANCE_READ_ONLY`, `409 KIND_NOT_CONVERTIBLE`, `422 UNKNOWN_CATEGORY`, `422 UNKNOWN_PAYEE`, `422 DATE_BEFORE_STARTING_BALANCE`, `422 CATEGORY_NOT_ALLOWED`, `422 PAYEE_NOT_ALLOWED`, `503 ACCOUNT_BUSY` |
 | `DELETE /transactions/:id` | Deletes a transaction; a side of a transfer with the other side | `404`, `409 ACCOUNT_CLOSED`, `409 STARTING_BALANCE_READ_ONLY`, `503 ACCOUNT_BUSY` |

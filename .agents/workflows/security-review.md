@@ -70,6 +70,7 @@ valid_body() {
     */balance-adjustments*) echo '{"balance":12345}' ;;
     */categories/*/deletion* | */category-groups/*/deletion*) echo "{\"targetCategoryId\":\"$NO_ID\"}" ;;
     */payees/*/merge*) echo "{\"targetPayeeId\":\"$NO_ID\"}" ;;
+    */rules/*/move) echo '{"beforeRuleId":null}' ;;
     *) echo '{}' ;;
   esac
 }
@@ -141,14 +142,14 @@ Every route with an id in its path gets the id of a row of the second user.
 ```bash
 . /tmp/security-review/env.sh
 other() { sql "select id from \"$1\" where \"userId\" <> '$ME' limit 1"; }
-account=$(other Account) category=$(other Category) group=$(other CategoryGroup) transaction=$(other Transaction) payee=$(other Payee)
-[ "$account" ] && [ "$category" ] && [ "$group" ] && [ "$transaction" ] && [ "$payee" ] || { echo 'STOP: no second user'; exit 1; }
+account=$(other Account) category=$(other Category) group=$(other CategoryGroup) transaction=$(other Transaction) payee=$(other Payee) rule=$(other Rule)
+[ "$account" ] && [ "$category" ] && [ "$group" ] && [ "$transaction" ] && [ "$payee" ] && [ "$rule" ] || { echo 'STOP: no second user'; exit 1; }
 before=$(rows)
 routes | grep '{' | while read -r method path _; do
   case $path in   # a new area adds its row here and above
     */accounts/*) id=$account ;; */categories/*) id=$category ;;
     */category-groups/*) id=$group ;; */transactions/*) id=$transaction ;;
-    */payees/*) id=$payee ;;
+    */payees/*) id=$payee ;; */rules/*) id=$rule ;;
     *) echo "NO ROW FOR $method $path"; continue ;;
   esac
   answer=$(curl -s -m 20 -w ' %{http_code}' -X "$method" -H "$JSON" -d "$(valid_body "$path")" "$B$(with_id "$path" "$id")")
