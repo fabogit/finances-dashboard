@@ -19,7 +19,6 @@ Details, including direnv: [setup.md § Python environment](../documents/develop
 
 - `src/main.py`: FastAPI app, Pydantic models, routes.
 - `src/modules/forecaster.py`: forecast and goal projection.
-- `src/modules/processor.py`, `src/modules/rules.py`: v1 import cleaning and static categories, retired in v2.
 - `tests/`: pytest.
 
 With the service running, the Swagger UI is at <http://localhost:8000/docs>.

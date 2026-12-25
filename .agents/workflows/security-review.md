@@ -417,11 +417,6 @@ for route in forecast goals/projection; do
     echo "$route $input: $result $(head -c 120 $T/answer.json)"
   done
 done
-for row in '"46020","amount":"-747.6"' '"zz","amount":"abc"' '"46020","amount":"1e400"'; do
-  result=$(curl -s -m 60 -o $T/answer.json -w '%{http_code}' -H "$JSON" $S/process -d \
-    "[{\"importBatchId\":\"b\",\"originalLine\":1,\"operation\":\"o\",\"details\":\"Zanzibar holidays\",\"account\":\"a\",\"date\":$row}]")
-  echo "process $row: $result $(head -c 120 $T/answer.json)"
-done
 echo "values in the log: $(grep -c Zanzibar $T/science.log)"
 ```
 
