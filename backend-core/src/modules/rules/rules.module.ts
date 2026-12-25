@@ -22,5 +22,7 @@ import { RulesService } from './rules.service.js';
     RuleApplicationService,
     RuleApplicationRepository,
   ],
+  // The rules ready to be evaluated, for a transaction created by hand (D-94).
+  exports: [RulesService],
 })
 export class RulesModule {}

@@ -353,6 +353,32 @@ describe('Rules under concurrent writes (E2E)', () => {
     });
   });
 
+  it('a transaction entered by hand while the payee of a rule is deleted is created without it', async () => {
+    const payeeId = await writePayee(ledger, 'Esselunga');
+    await createRule(
+      ledger,
+      [{ field: 'AMOUNT_OUT', operator: 'GREATER_THAN', amount: 0 }],
+      [setPayee(payeeId), setNotes('x')],
+    );
+    const [held] = await writeBankRows(ledger, [
+      { accountId: checking, payeeId },
+    ]);
+    // The deletion holds the payee and waits for the transaction; the rules
+    // that the creation read still set it.
+    const [deleted, created] = await queued('Transaction', held, [
+      () => post(`${PAYEES}/${payeeId}/deletion`),
+      () =>
+        post(TRANSACTIONS, {
+          accountId: checking,
+          date: '2026-11-05',
+          amount: -100,
+        }),
+    ]);
+    expect(deleted.status).toBe(200);
+    expect(created.status).toBe(201);
+    expect(created.body).toMatchObject({ payeeId: null, notes: 'x' });
+  });
+
   it(
     'waits no longer than the lock timeout, then answers 503 and writes nothing',
     async () => {

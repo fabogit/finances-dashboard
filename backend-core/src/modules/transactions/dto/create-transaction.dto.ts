@@ -19,12 +19,16 @@ export const createTransactionSchema = z
     amount: centsSchema,
     categoryId: idSchema.optional().meta({
       description:
-        'A category, never a group (D-27); only on an on-budget account (D-96). Left out: uncategorised (D-28).',
+        'A category, never a group (D-27); only on an on-budget account (D-96). Left out: the one the rules of the user give, or uncategorised (D-28, D-94).',
     }),
-    payeeId: idSchema
-      .optional()
-      .meta({ description: 'The payee; left out: none' }),
-    notes: notesSchema.optional(),
+    payeeId: idSchema.optional().meta({
+      description:
+        'The payee. Left out: the one the rules of the user give, or none (D-94).',
+    }),
+    notes: notesSchema.optional().meta({
+      description:
+        'Free text. Left out: the notes the rules of the user give, or none (D-94).',
+    }),
     kind: z
       .never({
         error:

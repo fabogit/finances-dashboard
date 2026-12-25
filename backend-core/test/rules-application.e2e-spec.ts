@@ -23,6 +23,7 @@ import {
   ACCOUNTS,
   createCategory,
   openAccount,
+  TransactionBody,
   TRANSACTIONS,
   TRANSFERS,
   writePayee,
@@ -626,4 +627,100 @@ describe('Rules on existing transactions (E2E)', () => {
     expect(took).toBeGreaterThanOrEqual(PREVIEW_MAX_MS);
     expect(slowest).toBeLessThan(took / 2);
   }, 30_000);
+
+  describe('RUL-10: a transaction entered by hand', () => {
+    const create = async (body: object): Promise<TransactionBody> =>
+      (
+        await request(ledger.server)
+          .post(TRANSACTIONS)
+          .send({
+            accountId: checking,
+            date: '2026-11-05',
+            amount: -2500,
+            ...body,
+          })
+          .expect(201)
+      ).body as TransactionBody;
+    let esselunga: string;
+    let groceries: string;
+
+    beforeEach(async () => {
+      esselunga = await writePayee(ledger, 'Esselunga');
+      ({ categoryId: groceries } = await createCategory(
+        ledger,
+        'Food',
+        'Groceries',
+      ));
+      await createRule(ledger, [onPayee(esselunga)], [setCategory(groceries)]);
+      await createRule(
+        ledger,
+        [onPayee(esselunga)],
+        [setNotes('Weekly shopping')],
+      );
+    });
+
+    it('gets only the fields left out, and an edit runs no rule', async () => {
+      const { categoryId: utilities } = await createCategory(
+        ledger,
+        'Home',
+        'Utilities',
+      );
+      const created = await create({
+        payeeId: esselunga,
+        categoryId: utilities,
+      });
+      expect(created).toMatchObject({
+        payeeId: esselunga,
+        categoryId: utilities,
+        notes: 'Weekly shopping',
+      });
+
+      const bar = await writePayee(ledger, 'Bar Centrale');
+      await createRule(
+        ledger,
+        [onPayee(bar)],
+        [setCategory(groceries), setNotes('Breakfast')],
+      );
+      const edited = await patch(created.id, { payeeId: bar });
+      expect(edited.body).toMatchObject({
+        payeeId: bar,
+        categoryId: utilities,
+        notes: 'Weekly shopping',
+      });
+    });
+
+    it('gets every field when the user leaves them out', async () => {
+      await createRule(
+        ledger,
+        [{ field: 'AMOUNT_OUT', operator: 'IS', amount: 999 }],
+        [setPayee(esselunga)],
+      );
+      expect(await create({ amount: -999 })).toMatchObject({
+        payeeId: esselunga,
+        // The rules on the payee come before the one that sets it.
+        categoryId: null,
+        notes: null,
+      });
+      expect(await create({ payeeId: esselunga })).toMatchObject({
+        categoryId: groceries,
+        notes: 'Weekly shopping',
+      });
+    });
+
+    it('gets no category off budget, and stays regular with a transfer rule', async () => {
+      const pension = await openAccount(ledger, {
+        name: 'Pension',
+        isOnBudget: false,
+      });
+      await createRule(ledger, [onPayee(esselunga)], [transferTo(pension)]);
+      expect(
+        await create({ accountId: pension, payeeId: esselunga }),
+      ).toMatchObject({
+        kind: 'REGULAR',
+        categoryId: null,
+        notes: 'Weekly shopping',
+        transferId: null,
+      });
+    });
+  });
 });

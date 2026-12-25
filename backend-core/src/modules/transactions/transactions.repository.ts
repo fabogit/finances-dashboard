@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { Transaction, TransactionKind } from '@prisma/client';
+import { Prisma, Transaction, TransactionKind } from '@prisma/client';
 import { ClsService } from 'nestjs-cls';
 import { CalendarDate } from '../../common/calendar-date.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
@@ -161,6 +161,17 @@ export class TransactionsRepository {
     });
     return new Map(sides.map((side) => [side.id, side.accountId]));
   }
+}
+
+/**
+ * Whether a write failed because a row it points to is gone (P2003): deleted
+ * by another request between the read of its id and the write.
+ */
+export function isReferenceGone(error: unknown): boolean {
+  return (
+    error instanceof Prisma.PrismaClientKnownRequestError &&
+    error.code === 'P2003'
+  );
 }
 
 /** The operations of a LockedLedger, on the transaction that holds the lock. */
