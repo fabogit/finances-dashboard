@@ -7,7 +7,6 @@ requires-python = ">=3.15,<3.16"
 dependencies = [
     "fastapi>=0.168.4",
     "numpy>=2.5.5",
-    "openpyxl>=3.1.5",
     "pandas>=3.1.2",
     "pydantic>=2.14.4",
     "scikit-learn>=1.10.0",
@@ -19,6 +18,7 @@ dependencies = [
 
 [dependency-groups]
 dev = [
+    "httpx2>=2.18.2",  # imported by fastapi.testclient
     "pyright>=1.1.414",
     "pytest>=9.2.0",
     "ruff>=0.17.8",
