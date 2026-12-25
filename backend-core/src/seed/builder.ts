@@ -45,6 +45,7 @@ export interface TransactionSpec {
   notes?: string;
   description?: string;
   importedPayee?: string;
+  bankCategory?: string;
   bankId?: string;
   importHash?: string;
 }
@@ -406,6 +407,7 @@ export class UserBuilder {
       transferId,
       description: spec.description ?? null,
       importedPayee: spec.importedPayee ?? null,
+      bankCategory: spec.bankCategory ?? null,
       bankId: spec.bankId ?? null,
       importHash: spec.importHash ?? null,
       ...this.stamps(),
@@ -499,6 +501,7 @@ export class UserBuilder {
         id: conditionId,
         userId: this.userId,
         ruleId,
+        position: index,
         field: condition.field,
         operator: condition.operator,
         textValues: condition.textValues ?? [],

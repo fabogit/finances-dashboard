@@ -26,6 +26,7 @@ export function toTransactionResponse(
     transferAccountId,
     description: row.description,
     importedPayee: row.importedPayee,
+    bankCategory: row.bankCategory,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };

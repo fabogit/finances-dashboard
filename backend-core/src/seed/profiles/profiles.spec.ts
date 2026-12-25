@@ -1,5 +1,6 @@
 import type { SeedOptions } from '../args.js';
 import { BOOTSTRAP_CATEGORY_GROUPS } from '../../common/bootstrap-categories.js';
+import { importedPayeeFromDescription } from '../../modules/payees/imported-payee.js';
 import { SEED_PROFILES, type SeedProfile } from '../constants.js';
 import type { SeedData } from '../data.js';
 import { toIsoDate } from '../dates.js';
@@ -266,6 +267,46 @@ describe('demo', () => {
     expect(imported.length).toBeGreaterThan(100);
     expect(imported.every((t) => t.importHash !== null)).toBe(true);
     expect(imported.every((t) => t.bankId === null)).toBe(true);
+  });
+
+  it('gives an imported row the payee that the cleanup reads in its description (RUL-1)', () => {
+    // The prefixes that the template of this bank would hold (D-158).
+    const lists = {
+      prefixes: [
+        'PAGAMENTO POS',
+        'ACCREDITO STIPENDIO',
+        'ADDEBITO DIRETTO',
+        'BONIFICO A FAVORE DI',
+        'STORNO',
+      ],
+      genericTexts: [],
+    };
+    const wrong = data.transactions.filter(
+      (t) =>
+        t.importedPayee !== null &&
+        t.importedPayee !==
+          importedPayeeFromDescription(t.description ?? '', lists).text,
+    );
+    expect(wrong.map((t) => [t.description, t.importedPayee])).toEqual([]);
+  });
+
+  it('has a rule with a regular expression, and one on the category of the bank, which some rows carry', () => {
+    const operators = data.ruleConditions.map((c) => c.operator);
+    expect(operators).toContain('MATCHES');
+    const onBank = data.ruleConditions.find(
+      (c) => c.field === 'BANK_CATEGORY',
+    )!;
+    expect(onBank.textValues).toEqual(['Carburante']);
+    expect(data.transactions.some((t) => t.bankCategory === 'Carburante')).toBe(
+      true,
+    );
+  });
+
+  it('numbers the conditions of each rule from 0, in order', () => {
+    for (const rule of data.rules) {
+      const positions = conditionsOf(rule.id).map((c) => c.position);
+      expect(positions).toEqual(positions.map((_, i) => i));
+    }
   });
 
   it('has a rule that marks a transfer to Deposit (RUL-8, TRANSFER_TO) and one on an account (RUL-13)', () => {
