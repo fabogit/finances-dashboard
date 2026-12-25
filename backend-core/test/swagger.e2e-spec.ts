@@ -328,6 +328,10 @@ describe('Swagger (E2E)', () => {
       ['', 'get', '200', []],
       ['', 'post', '201', ['400', '409', '422', '503']],
       ['/{id}', 'patch', '200', ['400', '404', '409', '422', '503']],
+      ['/{id}/merge/preview', 'post', '200', ['400', '404', '422']],
+      ['/{id}/merge', 'post', '200', ['400', '404', '422', '503']],
+      ['/{id}/deletion/preview', 'post', '200', ['400', '404']],
+      ['/{id}/deletion', 'post', '200', ['400', '404', '503']],
     ];
     for (const [path, method, success, errors] of expected) {
       const operation = paths[`/api/v1/payees${path}`]?.[method];
@@ -344,7 +348,17 @@ describe('Swagger (E2E)', () => {
       }
     }
     expect(Object.keys(components.schemas)).toEqual(
-      expect.arrayContaining(['Payee', 'CreatePayee', 'UpdatePayee']),
+      expect.arrayContaining([
+        'Payee',
+        'CreatePayee',
+        'UpdatePayee',
+        'PayeeChangeCounts',
+        'PayeeMergeRequest',
+        'PayeeMergePreview',
+        'PayeeMergeResult',
+        'PayeeDeletionPreview',
+        'PayeeDeletionResult',
+      ]),
     );
   });
 

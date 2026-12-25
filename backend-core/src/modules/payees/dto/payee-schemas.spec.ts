@@ -1,5 +1,6 @@
 import { testId } from '../../../../test/support/ids.js';
 import { createPayeeSchema } from './create-payee.dto.js';
+import { mergeRequestSchema } from './merge-request.dto.js';
 import { updatePayeeSchema } from './update-payee.dto.js';
 
 describe('schemas of the payees module (ADR-0010)', () => {
@@ -28,6 +29,9 @@ describe('schemas of the payees module (ADR-0010)', () => {
   it('read every id in lower case', () => {
     const id = testId('payee');
     const upper = id.toUpperCase();
+    expect(mergeRequestSchema.parse({ targetPayeeId: upper })).toEqual({
+      targetPayeeId: id,
+    });
     expect(updatePayeeSchema.parse({ defaultCategoryId: upper })).toEqual({
       defaultCategoryId: id,
     });

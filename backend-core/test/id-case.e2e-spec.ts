@@ -272,6 +272,28 @@ describe('Ids in upper case (E2E)', () => {
         defaultCategoryId: categoryId,
       });
     });
+
+    it('POST /payees/:id/merge recognises the payee itself and its target', async () => {
+      const source = await writePayee(ledger, 'COOP SPA');
+      const url = `${PAYEES}/${upper(source)}/merge`;
+
+      const self = await post(url, { targetPayeeId: source }).expect(422);
+      expect(codeOf(self)).toBe('MERGE_TARGET_IS_SELF');
+      const merged = await post(url, { targetPayeeId: upper(payeeId) }).expect(
+        200,
+      );
+      expect(merged.body).toMatchObject({
+        payeeId: source,
+        targetPayeeId: payeeId,
+      });
+    });
+
+    it('POST /payees/:id/deletion', async () => {
+      const res = await post(`${PAYEES}/${upper(payeeId)}/deletion`).expect(
+        200,
+      );
+      expect(res.body).toMatchObject({ payeeId });
+    });
   });
 
   describe('transfers', () => {

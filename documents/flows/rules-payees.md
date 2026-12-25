@@ -2,7 +2,7 @@
 
 How a bank's text becomes a clean payee, and how the user's rules set the payee, the category, the notes or a transfer. Payees and rules are what makes the import better with use: each correction in the preview can become a payee default or a rule. Models and fields are defined in the [data model](../domain/data-model.md); where rules run during an import is in the [import flow](import.md).
 
-**Decisions:** D-12 (payees and rules in the MVP), D-13 (category sources: rules, payee default, bank mapping), D-22 (payee from a template column or from cleanup and rename rules; proposals, never silent), D-23 (ordered rules, the first that sets a field wins; applied in every preview and, on request with a preview, to existing transactions; never automatically to history), D-29 and D-76 (category deletion moves or removes rule actions and payee defaults), D-48 (every query scoped to the user), D-72 (transfers have no payee; rules mark transfers with their own action), D-79 (names ignore case and surrounding spaces), D-91 (merging and deleting payees; rules that reference a deleted payee or account), D-92 (cleanup patterns), D-93 (operators), D-94 (rules on transactions entered by hand), D-95 (conditions and actions as rows with foreign keys), D-96 (no category on an off-budget account), D-158 (the lists of the cleanup, and what it does to a payee column).
+**Decisions:** D-12 (payees and rules in the MVP), D-13 (category sources: rules, payee default, bank mapping), D-22 (payee from a template column or from cleanup and rename rules; proposals, never silent), D-23 (ordered rules, the first that sets a field wins; applied in every preview and, on request with a preview, to existing transactions; never automatically to history), D-29 and D-76 (category deletion moves or removes rule actions and payee defaults), D-48 (every query scoped to the user), D-72 (transfers have no payee; rules mark transfers with their own action), D-79 (names ignore case and surrounding spaces), D-91 (merging and deleting payees; rules that reference a deleted payee or account), D-92 (cleanup patterns), D-93 (operators), D-94 (rules on transactions entered by hand), D-95 (conditions and actions as rows with foreign keys), D-96 (no category on an off-budget account), D-158 (the lists of the cleanup, and what it does to a payee column), D-159 (the order of the locks, and the payee lock).
 
 ## Behaviour
 
@@ -99,6 +99,27 @@ A rule's conditions and actions can reference a payee, a category or an account.
 
 Every reference is a foreign key (D-95): conditions (`RuleCondition`, with `RuleConditionReference` for payees and accounts) and actions (`RuleAction`) are rows of their own, so a deletion finds every rule that points to what is deleted, and the database rejects a reference to a row that does not exist.
 
+### Concurrent writes
+
+A write that locks rows of more than one kind takes them in one order, in the whole core (D-159): **accounts, the user's list of rules (from the routes of the rules on), categories, payees, then the transactions or the rules it changes**, each kind in order of id. Categories come before payees because the deletion of a category locks it and then changes the payees that have it as default (D-141): a merge that locked its payees first, and then gave the target a default category, would deadlock with it. That deletion changes its transactions before the payees, in no order of id: it is safe because it holds the categories, and whoever locks payees or those transactions has locked their categories first.
+
+The confirmation of a merge or of a deletion takes, in its database transaction, the **payee lock** (`PayeesRepository.withRemoval`, `src/modules/payees/payee-lock.ts`):
+
+1. the default category of the payee and the categories of its transactions, in `FOR KEY SHARE`: none of them is deleted meanwhile;
+2. the payee in `FOR UPDATE` and the target of a merge in `FOR NO KEY UPDATE`, in order of id, so that two crossed merges queue instead of deadlocking. A second merge into the same target, or a change of it, waits; a new transaction on it does not;
+3. the transactions of the payee, in order of id, the order in which the link of a transfer takes them.
+
+The categories are read again once the payee is locked. If a write that was first brought a new one, everything starts over, once.
+
+Every write that points to a payee reads its row through the foreign key, which conflicts with `FOR UPDATE`. So a transaction, a rule condition or a rule action written on the payee meanwhile is never lost with it:
+
+- written before the lock, or still running: the merge or the deletion waits for it, then moves or clears it with the rest;
+- written after: it waits, then fails, since the payee no longer exists.
+
+No account is locked: a payee enters no balance, so the transactions of a closed account change too (as in BAL-16).
+
+A wait longer than three seconds, or a deadlock that the database breaks, writes nothing and answers `503 PAYEE_BUSY` with `Retry-After` (D-140); the same request can be sent again. The order does not rule out every deadlock, only the common ones. Changing a payee takes its row, then its new default category through the foreign key, and the deletion of a group that holds the old default and the new one takes them in the opposite order. The forced deletion of an account takes its transactions in the order the database finds them (D-147).
+
 ## Invariants
 
 - Payee names are unique per user, ignoring case and surrounding spaces (RUL-7).
@@ -131,6 +152,28 @@ Every reference is a foreign key (D-95): conditions (`RuleCondition`, with `Rule
 5. **Operators:** "starts with" is added, "is approximately" is not offered (D-93).
 6. **Conditions and actions are rows with foreign keys.** Actual Budget stores them as JSON on the rule (D-95).
 7. **Merging and deleting payees update the rules.** Actual Budget redirects a merged payee to its target and leaves rules untouched on deletion; here the references move, actions to a deleted payee are removed, and conditions on it are shown as deleted (D-91).
+
+## API
+
+The routes of the payees, under `/api/v1`; Swagger (`/docs`) has every schema. Errors use the format of the exception filter, with the code in `error`; a request that is not valid is a `400` whose message starts with the path of the field.
+
+| Route | What | Errors |
+| --- | --- | --- |
+| `GET /payees` | Every payee of the user, by name, with no pages: a few hundred small rows, all needed to choose one | — |
+| `POST /payees` | `{ name, defaultCategoryId? }`: a payee | `409 PAYEE_NAME_TAKEN`, `422 UNKNOWN_DEFAULT_CATEGORY`, `503 PAYEE_BUSY` |
+| `PATCH /payees/:id` | `{ name?, defaultCategoryId? }`: renames it, sets or (with `null`) clears its default category | `404 PAYEE_NOT_FOUND`, `409 PAYEE_NAME_TAKEN`, `422 UNKNOWN_DEFAULT_CATEGORY`, `503 PAYEE_BUSY` |
+| `POST /payees/:id/merge/preview` | `{ targetPayeeId }`: the counts, and the default category the target would have; writes nothing | `404`, `422 UNKNOWN_MERGE_TARGET`, `422 MERGE_TARGET_IS_SELF` |
+| `POST /payees/:id/merge` | `{ targetPayeeId }`: merges; answers what it did | as the preview, and `503 PAYEE_BUSY` |
+| `POST /payees/:id/deletion/preview` | No body: the counts and the warnings; writes nothing | `404` |
+| `POST /payees/:id/deletion` | No body: deletes; answers what it did | `404`, `503 PAYEE_BUSY` |
+
+The table leaves out `409 DB_FOREIGN_KEY`, the answer when the default category is deleted by another request between the check and the write (D-143); Swagger lists it on the routes concerned.
+
+A merge and a deletion are two operations (D-91), not one with an optional target as for categories, so that a client that forgets the target gets a `400` instead of deleting the payee.
+
+The counts are `transactions`, `rules` (the distinct rules that test the payee, set it, or both), `ruleConditions` and `ruleActions`. The `warnings` of a deletion: `RULE_ACTIONS_REMOVED`, `RULES_LEFT_WITHOUT_ACTIONS`, `CONDITIONS_ON_DELETED_PAYEE` for a condition that tests no other payee, and, only in the preview, `MERGE_SUGGESTED` when something points to the payee.
+
+A payee of another user answers `404` in the path, and the `422` of an id that does not exist in a body (D-48, D-143). No message holds the name of a payee, because the messages of refused requests reach the log.
 
 ## Examples
 
@@ -216,7 +259,7 @@ Every reference is a foreign key (D-95): conditions (`RuleCondition`, with `Rule
 
 ### RUL-11 · Merging a payee
 
-- **Given** payee "Esselunga" with default category "Food › Groceries", and payee "ESSELUNGA SPA" with default category "Home" and 12 transactions
+- **Given** payee "Esselunga" with default category "Food › Groceries", and payee "ESSELUNGA SPA" with default category "Home › Utilities" and 12 transactions
 - **And** the rules "imported payee contains ESSELUNGA SPA → payee ESSELUNGA SPA" and "payee is ESSELUNGA SPA and amount less than −150.00 → category Food › Big shopping"
 - **When** the user asks to merge "ESSELUNGA SPA" into "Esselunga"
 - **Then** the preview shows 12 transactions and 2 rules, and nothing has changed

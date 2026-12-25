@@ -18,6 +18,15 @@ const PAYEE_ERRORS = {
     description:
       'defaultCategoryId is not a category of the user: it does not exist, belongs to another user, or is a group (D-143)',
   },
+  UNKNOWN_MERGE_TARGET: {
+    status: HttpStatus.UNPROCESSABLE_ENTITY,
+    description:
+      'targetPayeeId is not a payee of the user: it does not exist, or belongs to another user (D-143)',
+  },
+  MERGE_TARGET_IS_SELF: {
+    status: HttpStatus.UNPROCESSABLE_ENTITY,
+    description: 'targetPayeeId is the payee being merged',
+  },
   DB_FOREIGN_KEY: {
     status: HttpStatus.CONFLICT,
     description:

@@ -75,3 +75,22 @@ export function unknownDefaultCategory(): UnprocessableEntityException {
     'UNKNOWN_DEFAULT_CATEGORY',
   );
 }
+
+/**
+ * The target of a merge is not a payee of the user: it does not exist, or
+ * belongs to another user. The same answer in each case (D-143).
+ */
+export function unknownMergeTarget(): UnprocessableEntityException {
+  return new UnprocessableEntityException(
+    'targetPayeeId: no payee of the user has this id',
+    'UNKNOWN_MERGE_TARGET',
+  );
+}
+
+/** The target of a merge is the payee being merged (D-91). */
+export function mergeTargetIsSelf(): UnprocessableEntityException {
+  return new UnprocessableEntityException(
+    'targetPayeeId: the target is the payee being merged',
+    'MERGE_TARGET_IS_SELF',
+  );
+}
