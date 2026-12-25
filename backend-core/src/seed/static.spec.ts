@@ -21,10 +21,15 @@ const ALLOWED_PACKAGES = [
   /^zod$/,
 ];
 
-/** Files outside `src/seed/` it may import: pure, with no import of their own. */
-const ALLOWED_OUTSIDE = new Set([
-  join(SRC, 'common', 'name-key.ts'),
-  join(SRC, 'common', 'bootstrap-categories.ts'),
+/**
+ * Files outside `src/seed/` it may import: pure, and importing nothing but the
+ * packages named here. The rules read their regular expressions with re2js,
+ * and the seed must refuse the ones they refuse (RUL-9).
+ */
+const ALLOWED_OUTSIDE = new Map<string, string[]>([
+  [join(SRC, 'common', 'name-key.ts'), []],
+  [join(SRC, 'common', 'bootstrap-categories.ts'), []],
+  [join(SRC, 'modules', 'rules', 'regular-expression.ts'), ['re2js']],
 ]);
 
 function sourceFiles(dir: string): string[] {
@@ -44,6 +49,7 @@ function specifiersOf(source: string): string[] {
 /** Problems with one import, given the file that has it: empty if it is fine. */
 function importProblem(file: string, specifier: string): string | null {
   if (!specifier.startsWith('.')) {
+    if (ALLOWED_OUTSIDE.get(file)?.includes(specifier)) return null;
     return ALLOWED_PACKAGES.some((pattern) => pattern.test(specifier))
       ? null
       : `${relative(SRC, file)} imports the package ${specifier}`;
@@ -116,7 +122,7 @@ describe('the source of the seed generator', () => {
     );
   });
 
-  it('imports only its own files, the two pure ones of src/common, and its packages (D-131)', () => {
+  it('imports only its own files, the pure ones it shares with the application, and its packages (D-131)', () => {
     const problems: string[] = [];
     const seen = new Set<string>();
     const visit = (file: string): void => {
@@ -132,9 +138,10 @@ describe('the source of the seed generator', () => {
     };
     files.forEach(visit);
     expect(problems).toEqual([]);
-    // the pure files of src/common really are reached and have no import of their own
-    for (const file of ALLOWED_OUTSIDE) {
-      expect(specifiersOf(readFileSync(file, 'utf8'))).toEqual([]);
+    // the shared files really are reached, and import only what is named for them
+    for (const [file, packages] of ALLOWED_OUTSIDE) {
+      expect(seen).toContain(file);
+      expect(specifiersOf(readFileSync(file, 'utf8'))).toEqual(packages);
     }
   });
 
@@ -166,6 +173,7 @@ describe('the rules of the generator', () => {
       "import { x } from '../common/env.schema.js';",
       true,
     ],
+    ['re2js, outside its file', "import { RE2JS } from 're2js';", true],
     ['name-key', "import { toNameKey } from '../common/name-key.js';", false],
     ['zod', "import { z } from 'zod';", false],
     ['the client', "import { PrismaClient } from '@prisma/client';", false],
