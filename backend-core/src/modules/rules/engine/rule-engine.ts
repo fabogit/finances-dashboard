@@ -87,8 +87,8 @@ interface CompiledCondition {
 
 interface CompiledRule {
   id: string;
-  /** Whether one condition is enough, rather than all of them. */
-  any: boolean;
+  /** Whether all the conditions must hold, or at least one. */
+  conditionsOp: RuleConditionsOp;
   conditions: CompiledCondition[];
   actions: ActionDefinition[];
 }
@@ -97,7 +97,7 @@ interface CompiledRule {
 export function compileRules(rules: readonly RuleDefinition[]): CompiledRules {
   return rules.map((rule) => ({
     id: rule.id,
-    any: rule.conditionsOp === RuleConditionsOp.ANY,
+    conditionsOp: rule.conditionsOp,
     conditions: rule.conditions.map((condition) => ({
       holds: compileCondition(condition),
       slow: condition.operator === RuleOperator.MATCHES,
@@ -179,19 +179,23 @@ function* evaluating(
   return outcome;
 }
 
+/** Whether a rule matches; it stops before each regular expression. */
 function* matching(
-  { any, conditions }: CompiledRule,
+  { conditionsOp, conditions }: CompiledRule,
   candidate: RuleCandidate,
   payeeId: string | null,
 ): Generator<undefined, boolean> {
   // With no conditions "all of them hold" would be true, and the rule would
   // match everything: it matches nothing, as in Actual Budget.
   if (conditions.length === 0) return false;
+  // The first condition with this result settles the rule, and the others are
+  // not read: one that holds for ANY, one that does not for ALL.
+  const decisive = conditionsOp === RuleConditionsOp.ANY;
   for (const { holds, slow } of conditions) {
     if (slow) yield;
-    if (holds(candidate, payeeId) === any) return any;
+    if (holds(candidate, payeeId) === decisive) return decisive;
   }
-  return !any;
+  return !decisive;
 }
 
 function compileCondition(condition: ConditionDefinition): Test {
