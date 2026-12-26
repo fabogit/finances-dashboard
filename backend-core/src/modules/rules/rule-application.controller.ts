@@ -7,6 +7,11 @@ import {
   SerializeOptions,
 } from '@nestjs/common';
 import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import {
+  AccountErrorCode,
+  RuleErrorCode,
+  TransactionErrorCode,
+} from '../../common/api-error-codes.js';
 import { ApiRuleErrors } from './api-rule-errors.decorator.js';
 import {
   applicationPreviewRequestSchema,
@@ -20,7 +25,6 @@ import type {
   ApplicationRequestDto,
   ApplicationResult,
 } from './dto/rule-application.dto.js';
-import { RuleErrorCode } from './rules.errors.js';
 import { RuleApplicationService } from './rule-application.service.js';
 
 /** The rules on existing transactions, on request (rules-payees.md § Where rules run). */
@@ -60,8 +64,8 @@ export class RuleApplicationController {
   @ApiRuleErrors(
     RuleErrorCode.PREVIEW_OUTDATED,
     RuleErrorCode.UNKNOWN_RULE,
-    RuleErrorCode.UNKNOWN_TRANSACTION,
-    RuleErrorCode.ACCOUNT_BUSY,
+    TransactionErrorCode.UNKNOWN_TRANSACTION,
+    AccountErrorCode.ACCOUNT_BUSY,
   )
   apply(
     @Body({ schema: applicationRequestSchema }) dto: ApplicationRequestDto,

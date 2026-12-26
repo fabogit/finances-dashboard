@@ -1,8 +1,21 @@
-import {
+import type {
   ConflictException,
   NotFoundException,
   UnprocessableEntityException,
 } from '@nestjs/common';
+import {
+  AccountErrorCode,
+  CategoryErrorCode,
+  PayeeErrorCode,
+  RuleErrorCode,
+  TransactionErrorCode,
+  type ApiErrorCode,
+} from '../../common/api-error-codes.js';
+import {
+  conflict,
+  notFound,
+  unprocessable,
+} from '../../common/api-exceptions.js';
 import { ResourceBusyException } from '../../common/resource-busy.js';
 
 /*
@@ -12,25 +25,6 @@ import { ResourceBusyException } from '../../common/resource-busy.js';
  * the message of a 4xx, so no message holds a text of a rule, a text of the
  * bank or the name of a payee.
  */
-
-/**
- * The `error` of every refusal of the routes of the rules, part of the API
- * (D-140): what is thrown and what Swagger documents both come from here. The
- * accounts module throws ACCOUNT_BUSY (accountBusy).
- */
-export const RuleErrorCode = {
-  RULE_NOT_FOUND: 'RULE_NOT_FOUND',
-  PREVIEW_OUTDATED: 'PREVIEW_OUTDATED',
-  UNKNOWN_ACCOUNT: 'UNKNOWN_ACCOUNT',
-  UNKNOWN_CATEGORY: 'UNKNOWN_CATEGORY',
-  UNKNOWN_PAYEE: 'UNKNOWN_PAYEE',
-  UNKNOWN_RULE: 'UNKNOWN_RULE',
-  UNKNOWN_TRANSACTION: 'UNKNOWN_TRANSACTION',
-  RULES_BUSY: 'RULES_BUSY',
-  ACCOUNT_BUSY: 'ACCOUNT_BUSY',
-} as const;
-
-export type RuleErrorCode = (typeof RuleErrorCode)[keyof typeof RuleErrorCode];
 
 /**
  * A write gave up and wrote nothing: another write held a row it needed past
@@ -65,17 +59,17 @@ export function rulesBusy(): ResourceBusyException {
  * answer for both (D-48, D-130).
  */
 export function ruleNotFound(): NotFoundException {
-  return new NotFoundException('Rule not found', RuleErrorCode.RULE_NOT_FOUND);
+  return notFound('Rule not found', RuleErrorCode.RULE_NOT_FOUND);
 }
 
 /** What a request about rules can name, by the code of the refusal (D-143). */
 const REFERENCE_NAMES = {
   [RuleErrorCode.UNKNOWN_RULE]: 'rule',
-  [RuleErrorCode.UNKNOWN_PAYEE]: 'payee',
-  [RuleErrorCode.UNKNOWN_CATEGORY]: 'category',
-  [RuleErrorCode.UNKNOWN_ACCOUNT]: 'account',
-  [RuleErrorCode.UNKNOWN_TRANSACTION]: 'transaction',
-} as const satisfies Partial<Record<RuleErrorCode, string>>;
+  [PayeeErrorCode.UNKNOWN_PAYEE]: 'payee',
+  [CategoryErrorCode.UNKNOWN_CATEGORY]: 'category',
+  [AccountErrorCode.UNKNOWN_ACCOUNT]: 'account',
+  [TransactionErrorCode.UNKNOWN_TRANSACTION]: 'transaction',
+} as const satisfies Partial<Record<ApiErrorCode, string>>;
 
 /** The code of a reference in the body that no row of the user has. */
 export type UnknownRuleReference = keyof typeof REFERENCE_NAMES;
@@ -88,7 +82,7 @@ export function unknownRuleReference(
   field: string,
   code: UnknownRuleReference,
 ): UnprocessableEntityException {
-  return new UnprocessableEntityException(
+  return unprocessable(
     `${field}: no ${REFERENCE_NAMES[code]} of the user has this id`,
     code,
   );
@@ -100,7 +94,7 @@ export function unknownRuleReference(
  * The message counts them and holds none of their values.
  */
 export function previewOutdated(changed: number): ConflictException {
-  return new ConflictException(
+  return conflict(
     `items: ${changed} of the transactions, or what the rules give them, changed since the preview; ask for it again`,
     RuleErrorCode.PREVIEW_OUTDATED,
   );
