@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { RuleConditionsOp } from '@prisma/client';
+import { RuleConditionField, RuleConditionsOp } from '@prisma/client';
 import { ClsService } from 'nestjs-cls';
 import {
   isRowLockBusy,
@@ -218,10 +218,10 @@ async function writeConditions(
 function referencesIn(
   condition: ConditionDefinition,
 ): { payeeId?: string; accountId?: string }[] {
-  if (condition.field === 'PAYEE') {
+  if (condition.field === RuleConditionField.PAYEE) {
     return condition.payeeIds.map((payeeId) => ({ payeeId }));
   }
-  if (condition.field === 'ACCOUNT') {
+  if (condition.field === RuleConditionField.ACCOUNT) {
     return condition.accountIds.map((accountId) => ({ accountId }));
   }
   return [];

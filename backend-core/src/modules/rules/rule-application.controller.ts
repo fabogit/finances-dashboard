@@ -20,6 +20,7 @@ import type {
   ApplicationRequestDto,
   ApplicationResult,
 } from './dto/rule-application.dto.js';
+import { RuleErrorCode } from './rules.errors.js';
 import { RuleApplicationService } from './rule-application.service.js';
 
 /** The rules on existing transactions, on request (rules-payees.md § Where rules run). */
@@ -38,7 +39,7 @@ export class RuleApplicationController {
       'The REGULAR transactions among those that match the filters that the rules would change, a page at a time; nothing is written (RUL-6). A rule replaces a value already set; a transfer action does nothing here',
     standardSchema: applicationPreviewSchema,
   })
-  @ApiRuleErrors('UNKNOWN_RULE')
+  @ApiRuleErrors(RuleErrorCode.UNKNOWN_RULE)
   preview(
     @Body({ schema: applicationPreviewRequestSchema })
     dto: ApplicationPreviewRequestDto,
@@ -57,10 +58,10 @@ export class RuleApplicationController {
     standardSchema: applicationResultSchema,
   })
   @ApiRuleErrors(
-    'PREVIEW_OUTDATED',
-    'UNKNOWN_RULE',
-    'UNKNOWN_TRANSACTION',
-    'ACCOUNT_BUSY',
+    RuleErrorCode.PREVIEW_OUTDATED,
+    RuleErrorCode.UNKNOWN_RULE,
+    RuleErrorCode.UNKNOWN_TRANSACTION,
+    RuleErrorCode.ACCOUNT_BUSY,
   )
   apply(
     @Body({ schema: applicationRequestSchema }) dto: ApplicationRequestDto,

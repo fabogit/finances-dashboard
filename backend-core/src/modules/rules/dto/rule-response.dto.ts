@@ -1,14 +1,20 @@
+import {
+  RuleActionType,
+  RuleConditionField,
+  RuleOperator,
+} from '@prisma/client';
 import { z } from 'zod';
 import { calendarDateSchema } from '../../../common/calendar-date.js';
 import { centsSchema } from '../../../common/money.schema.js';
 import {
-  conditionsOpSchema,
+  AMOUNT_FIELDS,
+  DATE_OPERATORS,
+  ONE_AMOUNT_OPERATORS,
   REFERENCE_OPERATORS,
   TEXT_FIELDS,
   TEXT_OPERATORS,
-} from './rule-fields.js';
-
-const amountFieldSchema = z.enum(['AMOUNT', 'AMOUNT_IN', 'AMOUNT_OUT']);
+} from '../engine/rule-definition.js';
+import { conditionsOpSchema } from './rule-fields.js';
 
 /** A condition of a rule: its values depend on its field (D-93). */
 export const conditionResponseSchema = z
@@ -19,7 +25,7 @@ export const conditionResponseSchema = z
       values: z.array(z.string()),
     }),
     z.object({
-      field: z.literal('PAYEE'),
+      field: z.literal(RuleConditionField.PAYEE),
       operator: z.enum(REFERENCE_OPERATORS),
       payeeIds: z.array(z.uuid()).meta({
         description:
@@ -27,7 +33,7 @@ export const conditionResponseSchema = z
       }),
     }),
     z.object({
-      field: z.literal('ACCOUNT'),
+      field: z.literal(RuleConditionField.ACCOUNT),
       operator: z.enum(REFERENCE_OPERATORS),
       accountIds: z.array(z.uuid()).meta({
         description:
@@ -35,19 +41,19 @@ export const conditionResponseSchema = z
       }),
     }),
     z.object({
-      field: amountFieldSchema,
-      operator: z.enum(['IS', 'GREATER_THAN', 'LESS_THAN']),
+      field: z.enum(AMOUNT_FIELDS),
+      operator: z.enum(ONE_AMOUNT_OPERATORS),
       amount: centsSchema,
     }),
     z.object({
-      field: amountFieldSchema,
-      operator: z.literal('IS_BETWEEN'),
+      field: z.enum(AMOUNT_FIELDS),
+      operator: z.literal(RuleOperator.IS_BETWEEN),
       amount: centsSchema,
       amountTo: centsSchema,
     }),
     z.object({
-      field: z.literal('DATE'),
-      operator: z.enum(['IS', 'BEFORE', 'AFTER']),
+      field: z.literal(RuleConditionField.DATE),
+      operator: z.enum(DATE_OPERATORS),
       date: calendarDateSchema,
     }),
   ])
@@ -56,10 +62,16 @@ export const conditionResponseSchema = z
 /** An action of a rule. */
 export const actionResponseSchema = z
   .discriminatedUnion('type', [
-    z.object({ type: z.literal('SET_PAYEE'), payeeId: z.uuid() }),
-    z.object({ type: z.literal('SET_CATEGORY'), categoryId: z.uuid() }),
-    z.object({ type: z.literal('SET_NOTES'), notes: z.string() }),
-    z.object({ type: z.literal('TRANSFER_TO'), accountId: z.uuid() }),
+    z.object({ type: z.literal(RuleActionType.SET_PAYEE), payeeId: z.uuid() }),
+    z.object({
+      type: z.literal(RuleActionType.SET_CATEGORY),
+      categoryId: z.uuid(),
+    }),
+    z.object({ type: z.literal(RuleActionType.SET_NOTES), notes: z.string() }),
+    z.object({
+      type: z.literal(RuleActionType.TRANSFER_TO),
+      accountId: z.uuid(),
+    }),
   ])
   .meta({ id: 'RuleAction' });
 

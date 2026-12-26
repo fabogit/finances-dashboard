@@ -1,3 +1,9 @@
+import {
+  RuleActionType,
+  RuleConditionField,
+  RuleConditionsOp,
+  RuleOperator,
+} from '@prisma/client';
 import type { CalendarDate } from '../../../common/calendar-date.js';
 import {
   compileRegularExpression,
@@ -8,6 +14,7 @@ import type {
   ActionDefinition,
   ConditionDefinition,
   RuleDefinition,
+  RuleReferenceOperator,
 } from './rule-definition.js';
 
 /*
@@ -90,10 +97,10 @@ interface CompiledRule {
 export function compileRules(rules: readonly RuleDefinition[]): CompiledRules {
   return rules.map((rule) => ({
     id: rule.id,
-    any: rule.conditionsOp === 'ANY',
+    any: rule.conditionsOp === RuleConditionsOp.ANY,
     conditions: rule.conditions.map((condition) => ({
       holds: compileCondition(condition),
-      slow: condition.operator === 'MATCHES',
+      slow: condition.operator === RuleOperator.MATCHES,
     })),
     actions: rule.actions,
   }));
@@ -152,16 +159,16 @@ function* evaluating(
     };
     for (const action of rule.actions) {
       switch (action.type) {
-        case 'SET_PAYEE':
+        case RuleActionType.SET_PAYEE:
           set('payeeId', action.payeeId);
           break;
-        case 'SET_CATEGORY':
+        case RuleActionType.SET_CATEGORY:
           if (candidate.isOnBudget) set('categoryId', action.categoryId);
           break;
-        case 'SET_NOTES':
+        case RuleActionType.SET_NOTES:
           set('notes', action.notes);
           break;
-        case 'TRANSFER_TO':
+        case RuleActionType.TRANSFER_TO:
           outcome.transferAccountId ??= {
             value: action.accountId,
             ruleId: rule.id,
@@ -189,35 +196,35 @@ function* matching(
 
 function compileCondition(condition: ConditionDefinition): Test {
   switch (condition.field) {
-    case 'DESCRIPTION':
+    case RuleConditionField.DESCRIPTION:
       return onText(condition, (row) => row.description);
-    case 'IMPORTED_PAYEE':
+    case RuleConditionField.IMPORTED_PAYEE:
       return onText(condition, (row) => row.importedPayee);
-    case 'BANK_CATEGORY':
+    case RuleConditionField.BANK_CATEGORY:
       return onText(condition, (row) => row.bankCategory);
-    case 'PAYEE': {
+    case RuleConditionField.PAYEE: {
       const test = onReference(condition.operator, condition.payeeIds);
       return (_row, payeeId) => test(payeeId);
     }
-    case 'ACCOUNT': {
+    case RuleConditionField.ACCOUNT: {
       const test = onReference(condition.operator, condition.accountIds);
       return (row) => test(row.accountId);
     }
-    case 'AMOUNT':
+    case RuleConditionField.AMOUNT:
       return onAmount(condition, (row) => row.amount);
-    case 'AMOUNT_IN':
+    case RuleConditionField.AMOUNT_IN:
       return onAmount(condition, (row) =>
         row.amount >= 0 ? row.amount : null,
       );
-    case 'AMOUNT_OUT':
+    case RuleConditionField.AMOUNT_OUT:
       return onAmount(condition, (row) =>
         row.amount <= 0 ? Math.abs(row.amount) : null,
       );
-    case 'DATE': {
+    case RuleConditionField.DATE: {
       const { operator, date } = condition;
       // Calendar dates compare in order as text.
-      if (operator === 'BEFORE') return (row) => row.date < date;
-      if (operator === 'AFTER') return (row) => row.date > date;
+      if (operator === RuleOperator.BEFORE) return (row) => row.date < date;
+      if (operator === RuleOperator.AFTER) return (row) => row.date > date;
       return (row) => row.date === date;
     }
   }
@@ -248,19 +255,19 @@ function textTest({
   const wanted = new Set(values.map((value) => value.toLowerCase()));
   const [first = ''] = wanted;
   switch (operator) {
-    case 'IS':
-    case 'ONE_OF':
+    case RuleOperator.IS:
+    case RuleOperator.ONE_OF:
       return (text) => wanted.has(text);
-    case 'IS_NOT':
-    case 'NOT_ONE_OF':
+    case RuleOperator.IS_NOT:
+    case RuleOperator.NOT_ONE_OF:
       return (text) => !wanted.has(text);
-    case 'CONTAINS':
+    case RuleOperator.CONTAINS:
       return (text) => text.includes(first);
-    case 'DOES_NOT_CONTAIN':
+    case RuleOperator.DOES_NOT_CONTAIN:
       return (text) => !text.includes(first);
-    case 'STARTS_WITH':
+    case RuleOperator.STARTS_WITH:
       return (text) => text.startsWith(first);
-    case 'MATCHES': {
+    case RuleOperator.MATCHES: {
       const expression = accepted(values[0] ?? '');
       return (_lowered, original) => expression.test(original);
     }
@@ -300,12 +307,12 @@ function accepted(source: string): RegularExpression {
  * hold, and they hold on a transaction with no payee too.
  */
 function onReference(
-  operator: 'IS' | 'IS_NOT' | 'ONE_OF' | 'NOT_ONE_OF',
+  operator: RuleReferenceOperator,
   ids: string[],
 ): (id: string | null) => boolean {
   const wanted = new Set(ids);
   const among = (id: string | null) => id !== null && wanted.has(id);
-  return operator === 'IS' || operator === 'ONE_OF'
+  return operator === RuleOperator.IS || operator === RuleOperator.ONE_OF
     ? among
     : (id) => !among(id);
 }
@@ -317,13 +324,13 @@ function onAmount(
 ): Test {
   const holds = (amount: number): boolean => {
     switch (condition.operator) {
-      case 'IS':
+      case RuleOperator.IS:
         return amount === condition.amount;
-      case 'GREATER_THAN':
+      case RuleOperator.GREATER_THAN:
         return amount > condition.amount;
-      case 'LESS_THAN':
+      case RuleOperator.LESS_THAN:
         return amount < condition.amount;
-      case 'IS_BETWEEN':
+      case RuleOperator.IS_BETWEEN:
         return amount >= condition.amount && amount <= condition.amountTo;
     }
   };

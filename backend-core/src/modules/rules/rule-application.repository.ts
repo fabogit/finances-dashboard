@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { Transaction } from '@prisma/client';
+import { Transaction, TransactionKind } from '@prisma/client';
 import { ClsService } from 'nestjs-cls';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { MissingUserContextError } from '../../prisma/user-scope.js';
@@ -58,7 +58,10 @@ export class RuleApplicationRepository {
     take: number,
   ): Promise<Transaction[]> {
     return this.prisma.transaction.findMany({
-      where: transactionsWhere({ ...filters, kinds: ['REGULAR'] }, after),
+      where: transactionsWhere(
+        { ...filters, kinds: [TransactionKind.REGULAR] },
+        after,
+      ),
       orderBy: NEWEST_FIRST,
       take,
     });

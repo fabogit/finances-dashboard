@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { RuleActionType, RuleConditionField } from '@prisma/client';
 import { CreateRuleDto } from './dto/create-rule.dto.js';
 import { MoveRuleDto } from './dto/move-rule.dto.js';
 import { RuleResponse } from './dto/rule-response.dto.js';
@@ -6,6 +7,7 @@ import { UpdateRuleDto } from './dto/update-rule.dto.js';
 import { CompiledRules, compileRules } from './engine/rule-engine.js';
 import { toRuleDefinition, toRuleResponse } from './rule.mapper.js';
 import {
+  RuleErrorCode,
   ruleNotFound,
   RulesBusyError,
   rulesBusy,
@@ -78,7 +80,7 @@ export class RulesService {
       if (beforeRuleId === id) return;
       const before = beforeRuleId && (await rules.find(beforeRuleId));
       if (beforeRuleId && !before) {
-        throw unknownRuleReference('beforeRuleId', 'UNKNOWN_RULE');
+        throw unknownRuleReference('beforeRuleId', RuleErrorCode.UNKNOWN_RULE);
       }
       await rules.move(rule, before || null);
     });
@@ -95,7 +97,10 @@ export class RulesService {
       const found = new Set(rows.map((row) => row.id));
       const missing = ids.findIndex((id) => !found.has(id));
       if (missing >= 0) {
-        throw unknownRuleReference(`ruleIds.${missing}`, 'UNKNOWN_RULE');
+        throw unknownRuleReference(
+          `ruleIds.${missing}`,
+          RuleErrorCode.UNKNOWN_RULE,
+        );
       }
     }
     return compileRules(rows.map(toRuleDefinition));
@@ -127,11 +132,11 @@ function namedIn({ conditions = [], actions = [] }: UpdateRuleDto) {
   const named: NamedReference[] = [];
   conditions.forEach((condition, i) => {
     const path = `conditions.${i}`;
-    if (condition.field === 'PAYEE') {
+    if (condition.field === RuleConditionField.PAYEE) {
       condition.payeeIds.forEach((id, j) =>
         named.push(payee(id, `${path}.payeeIds.${j}`)),
       );
-    } else if (condition.field === 'ACCOUNT') {
+    } else if (condition.field === RuleConditionField.ACCOUNT) {
       condition.accountIds.forEach((id, j) =>
         named.push(account(id, `${path}.accountIds.${j}`)),
       );
@@ -139,16 +144,16 @@ function namedIn({ conditions = [], actions = [] }: UpdateRuleDto) {
   });
   actions.forEach((action, i) => {
     const path = `actions.${i}`;
-    if (action.type === 'SET_PAYEE') {
+    if (action.type === RuleActionType.SET_PAYEE) {
       named.push(payee(action.payeeId, `${path}.payeeId`));
-    } else if (action.type === 'TRANSFER_TO') {
+    } else if (action.type === RuleActionType.TRANSFER_TO) {
       named.push(account(action.accountId, `${path}.accountId`));
-    } else if (action.type === 'SET_CATEGORY') {
+    } else if (action.type === RuleActionType.SET_CATEGORY) {
       named.push({
         id: action.categoryId,
         path: `${path}.categoryId`,
         kind: 'categories',
-        code: 'UNKNOWN_CATEGORY',
+        code: RuleErrorCode.UNKNOWN_CATEGORY,
       });
     }
   });
@@ -159,14 +164,14 @@ const payee = (id: string, path: string): NamedReference => ({
   id,
   path,
   kind: 'payees',
-  code: 'UNKNOWN_PAYEE',
+  code: RuleErrorCode.UNKNOWN_PAYEE,
 });
 
 const account = (id: string, path: string): NamedReference => ({
   id,
   path,
   kind: 'accounts',
-  code: 'UNKNOWN_ACCOUNT',
+  code: RuleErrorCode.UNKNOWN_ACCOUNT,
 });
 
 /** The ids that the request names, by kind, to lock them. */

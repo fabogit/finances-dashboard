@@ -14,6 +14,25 @@ import { ResourceBusyException } from '../../common/resource-busy.js';
  */
 
 /**
+ * The `error` of every refusal of the routes of the rules, part of the API
+ * (D-140): what is thrown and what Swagger documents both come from here. The
+ * accounts module throws ACCOUNT_BUSY (accountBusy).
+ */
+export const RuleErrorCode = {
+  RULE_NOT_FOUND: 'RULE_NOT_FOUND',
+  PREVIEW_OUTDATED: 'PREVIEW_OUTDATED',
+  UNKNOWN_ACCOUNT: 'UNKNOWN_ACCOUNT',
+  UNKNOWN_CATEGORY: 'UNKNOWN_CATEGORY',
+  UNKNOWN_PAYEE: 'UNKNOWN_PAYEE',
+  UNKNOWN_RULE: 'UNKNOWN_RULE',
+  UNKNOWN_TRANSACTION: 'UNKNOWN_TRANSACTION',
+  RULES_BUSY: 'RULES_BUSY',
+  ACCOUNT_BUSY: 'ACCOUNT_BUSY',
+} as const;
+
+export type RuleErrorCode = (typeof RuleErrorCode)[keyof typeof RuleErrorCode];
+
+/**
  * A write gave up and wrote nothing: another write held a row it needed past
  * ROW_LOCK_TIMEOUT_MS, its transaction could not start or finish in time, or
  * the database aborted it to break a deadlock (src/common/row-lock.ts).
@@ -37,7 +56,7 @@ export class PreviewOutdatedError extends Error {
 export function rulesBusy(): ResourceBusyException {
   return new ResourceBusyException(
     'The rules are busy with another write: retry',
-    'RULES_BUSY',
+    RuleErrorCode.RULES_BUSY,
   );
 }
 
@@ -46,17 +65,17 @@ export function rulesBusy(): ResourceBusyException {
  * answer for both (D-48, D-130).
  */
 export function ruleNotFound(): NotFoundException {
-  return new NotFoundException('Rule not found', 'RULE_NOT_FOUND');
+  return new NotFoundException('Rule not found', RuleErrorCode.RULE_NOT_FOUND);
 }
 
 /** What a request about rules can name, by the code of the refusal (D-143). */
 const REFERENCE_NAMES = {
-  UNKNOWN_RULE: 'rule',
-  UNKNOWN_PAYEE: 'payee',
-  UNKNOWN_CATEGORY: 'category',
-  UNKNOWN_ACCOUNT: 'account',
-  UNKNOWN_TRANSACTION: 'transaction',
-} as const;
+  [RuleErrorCode.UNKNOWN_RULE]: 'rule',
+  [RuleErrorCode.UNKNOWN_PAYEE]: 'payee',
+  [RuleErrorCode.UNKNOWN_CATEGORY]: 'category',
+  [RuleErrorCode.UNKNOWN_ACCOUNT]: 'account',
+  [RuleErrorCode.UNKNOWN_TRANSACTION]: 'transaction',
+} as const satisfies Partial<Record<RuleErrorCode, string>>;
 
 /** The code of a reference in the body that no row of the user has. */
 export type UnknownRuleReference = keyof typeof REFERENCE_NAMES;
@@ -83,6 +102,6 @@ export function unknownRuleReference(
 export function previewOutdated(changed: number): ConflictException {
   return new ConflictException(
     `items: ${changed} of the transactions, or what the rules give them, changed since the preview; ask for it again`,
-    'PREVIEW_OUTDATED',
+    RuleErrorCode.PREVIEW_OUTDATED,
   );
 }

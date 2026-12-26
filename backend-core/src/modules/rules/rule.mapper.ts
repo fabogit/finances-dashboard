@@ -1,11 +1,18 @@
-import { Prisma } from '@prisma/client';
+import {
+  Prisma,
+  RuleActionType,
+  RuleConditionField,
+  RuleOperator,
+} from '@prisma/client';
 import { fromDbDate, toDbDate } from '../../common/calendar-date.js';
 import { RuleResponse } from './dto/rule-response.dto.js';
 import type {
   ActionDefinition,
   ConditionDefinition,
   RuleAmountField,
+  RuleDateOperator,
   RuleDefinition,
+  RuleOneAmountOperator,
   RuleReferenceOperator,
   RuleTextField,
   RuleTextOperator,
@@ -63,10 +70,12 @@ export function toConditionColumns(condition: ConditionDefinition) {
 export function toActionColumns(action: ActionDefinition) {
   return {
     type: action.type,
-    payeeId: action.type === 'SET_PAYEE' ? action.payeeId : null,
-    categoryId: action.type === 'SET_CATEGORY' ? action.categoryId : null,
-    accountId: action.type === 'TRANSFER_TO' ? action.accountId : null,
-    notes: action.type === 'SET_NOTES' ? action.notes : null,
+    payeeId: action.type === RuleActionType.SET_PAYEE ? action.payeeId : null,
+    categoryId:
+      action.type === RuleActionType.SET_CATEGORY ? action.categoryId : null,
+    accountId:
+      action.type === RuleActionType.TRANSFER_TO ? action.accountId : null,
+    notes: action.type === RuleActionType.SET_NOTES ? action.notes : null,
   };
 }
 
@@ -77,34 +86,34 @@ export function toActionColumns(action: ActionDefinition) {
  */
 function toCondition(row: ConditionRow): ConditionDefinition {
   switch (row.field) {
-    case 'DESCRIPTION':
-    case 'IMPORTED_PAYEE':
-    case 'BANK_CATEGORY':
+    case RuleConditionField.DESCRIPTION:
+    case RuleConditionField.IMPORTED_PAYEE:
+    case RuleConditionField.BANK_CATEGORY:
       return {
         field: row.field satisfies RuleTextField,
         operator: row.operator as RuleTextOperator,
         values: row.textValues,
       };
-    case 'PAYEE':
+    case RuleConditionField.PAYEE:
       return {
         field: row.field,
         operator: row.operator as RuleReferenceOperator,
         payeeIds: idsOf(row, 'payeeId'),
       };
-    case 'ACCOUNT':
+    case RuleConditionField.ACCOUNT:
       return {
         field: row.field,
         operator: row.operator as RuleReferenceOperator,
         accountIds: idsOf(row, 'accountId'),
       };
-    case 'AMOUNT':
-    case 'AMOUNT_IN':
-    case 'AMOUNT_OUT':
+    case RuleConditionField.AMOUNT:
+    case RuleConditionField.AMOUNT_IN:
+    case RuleConditionField.AMOUNT_OUT:
       return toAmountCondition(row, row.field);
-    case 'DATE':
+    case RuleConditionField.DATE:
       return {
         field: row.field,
-        operator: row.operator as 'IS' | 'BEFORE' | 'AFTER',
+        operator: row.operator as RuleDateOperator,
         date: fromDbDate(present(row.date, row)),
       };
   }
@@ -115,7 +124,7 @@ function toAmountCondition(
   field: RuleAmountField,
 ): ConditionDefinition {
   const amount = present(row.amount, row);
-  return row.operator === 'IS_BETWEEN'
+  return row.operator === RuleOperator.IS_BETWEEN
     ? {
         field,
         operator: row.operator,
@@ -124,20 +133,20 @@ function toAmountCondition(
       }
     : {
         field,
-        operator: row.operator as 'IS' | 'GREATER_THAN' | 'LESS_THAN',
+        operator: row.operator as RuleOneAmountOperator,
         amount,
       };
 }
 
 function toAction(row: ActionRow): ActionDefinition {
   switch (row.type) {
-    case 'SET_PAYEE':
+    case RuleActionType.SET_PAYEE:
       return { type: row.type, payeeId: present(row.payeeId, row) };
-    case 'SET_CATEGORY':
+    case RuleActionType.SET_CATEGORY:
       return { type: row.type, categoryId: present(row.categoryId, row) };
-    case 'SET_NOTES':
+    case RuleActionType.SET_NOTES:
       return { type: row.type, notes: present(row.notes, row) };
-    case 'TRANSFER_TO':
+    case RuleActionType.TRANSFER_TO:
       return { type: row.type, accountId: present(row.accountId, row) };
   }
 }

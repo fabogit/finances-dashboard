@@ -1,5 +1,5 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
-import { Transaction } from '@prisma/client';
+import { Transaction, TransactionKind } from '@prisma/client';
 import { createHash } from 'node:crypto';
 import { fromDbDate } from '../../common/calendar-date.js';
 import { AccountBusyError, accountBusy } from '../accounts/accounts.errors.js';
@@ -26,6 +26,7 @@ import {
 import {
   previewOutdated,
   PreviewOutdatedError,
+  RuleErrorCode,
   unknownRuleReference,
 } from './rules.errors.js';
 import { RulesService } from './rules.service.js';
@@ -128,7 +129,7 @@ export class RuleApplicationService {
     if (missing >= 0) {
       throw unknownRuleReference(
         `items.${missing}.transactionId`,
-        'UNKNOWN_TRANSACTION',
+        RuleErrorCode.UNKNOWN_TRANSACTION,
       );
     }
     const breathe = yielding();
@@ -165,7 +166,7 @@ async function changeOf(
   breathe: () => Promise<void>,
 ): Promise<ApplicationChange | null> {
   // Since the preview it may have become a side of a transfer.
-  if (row.kind !== 'REGULAR') return null;
+  if (row.kind !== TransactionKind.REGULAR) return null;
   const candidate = {
     accountId: row.accountId,
     isOnBudget: onBudget.has(row.accountId),

@@ -21,6 +21,7 @@ import { ruleResponseSchema } from './dto/rule-response.dto.js';
 import type { RuleResponse } from './dto/rule-response.dto.js';
 import { updateRuleSchema } from './dto/update-rule.dto.js';
 import type { UpdateRuleDto } from './dto/update-rule.dto.js';
+import { RuleErrorCode } from './rules.errors.js';
 import { RulesService } from './rules.service.js';
 
 /** The rules of the user, in order (rules-payees.md § Rules). */
@@ -53,10 +54,10 @@ export class RulesController {
     standardSchema: ruleResponseSchema,
   })
   @ApiRuleErrors(
-    'UNKNOWN_ACCOUNT',
-    'UNKNOWN_CATEGORY',
-    'UNKNOWN_PAYEE',
-    'RULES_BUSY',
+    RuleErrorCode.UNKNOWN_ACCOUNT,
+    RuleErrorCode.UNKNOWN_CATEGORY,
+    RuleErrorCode.UNKNOWN_PAYEE,
+    RuleErrorCode.RULES_BUSY,
   )
   create(
     @Body({ schema: createRuleSchema }) dto: CreateRuleDto,
@@ -74,11 +75,11 @@ export class RulesController {
     standardSchema: ruleResponseSchema,
   })
   @ApiRuleErrors(
-    'RULE_NOT_FOUND',
-    'UNKNOWN_ACCOUNT',
-    'UNKNOWN_CATEGORY',
-    'UNKNOWN_PAYEE',
-    'RULES_BUSY',
+    RuleErrorCode.RULE_NOT_FOUND,
+    RuleErrorCode.UNKNOWN_ACCOUNT,
+    RuleErrorCode.UNKNOWN_CATEGORY,
+    RuleErrorCode.UNKNOWN_PAYEE,
+    RuleErrorCode.RULES_BUSY,
   )
   update(
     @Param('id', { schema: pathIdSchema }) id: string,
@@ -95,7 +96,7 @@ export class RulesController {
     description:
       'The rule is deleted; the transactions it changed stay as they are',
   })
-  @ApiRuleErrors('RULE_NOT_FOUND', 'RULES_BUSY')
+  @ApiRuleErrors(RuleErrorCode.RULE_NOT_FOUND, RuleErrorCode.RULES_BUSY)
   remove(@Param('id', { schema: pathIdSchema }) id: string): Promise<void> {
     return this.rules.remove(id);
   }
@@ -110,7 +111,11 @@ export class RulesController {
     standardSchema: ruleResponseSchema,
     isArray: true,
   })
-  @ApiRuleErrors('RULE_NOT_FOUND', 'UNKNOWN_RULE', 'RULES_BUSY')
+  @ApiRuleErrors(
+    RuleErrorCode.RULE_NOT_FOUND,
+    RuleErrorCode.UNKNOWN_RULE,
+    RuleErrorCode.RULES_BUSY,
+  )
   move(
     @Param('id', { schema: pathIdSchema }) id: string,
     @Body({ schema: moveRuleSchema }) dto: MoveRuleDto,

@@ -1,9 +1,24 @@
+import {
+  RuleActionType,
+  RuleConditionField,
+  RuleConditionsOp,
+  RuleOperator,
+} from '@prisma/client';
 import { z } from 'zod';
 import { calendarDateSchema } from '../../../common/calendar-date.js';
 import { idSchema } from '../../../common/id.schema.js';
 import { centsSchema } from '../../../common/money.schema.js';
 import { noNulCharacter } from '../../../common/text.schema.js';
 import { notesSchema } from '../../transactions/dto/transaction-fields.js';
+import {
+  DATE_OPERATORS,
+  ONE_AMOUNT_OPERATORS,
+  ONE_SIDE_AMOUNT_FIELDS,
+  REFERENCE_OPERATORS,
+  type RuleReferenceOperator,
+  TEXT_FIELDS,
+  TEXT_OPERATORS,
+} from '../engine/rule-definition.js';
 import { regularExpressionProblem } from '../regular-expression.js';
 
 /** The most conditions of a rule: far more than a rule that a person can read. */
@@ -21,40 +36,13 @@ export const RULE_MAX_VALUES = 100;
 export const RULE_TEXT_MAX_LENGTH = 200;
 
 /** Whether all conditions of a rule must hold, or at least one. */
-export const conditionsOpSchema = z.enum(['ALL', 'ANY']).meta({
+export const conditionsOpSchema = z.enum(RuleConditionsOp).meta({
   description: 'ALL: every condition must hold; ANY: at least one',
 });
 
-/** The operators of a condition on a text of the bank (D-93). */
-export const TEXT_OPERATORS = [
-  'IS',
-  'IS_NOT',
-  'ONE_OF',
-  'NOT_ONE_OF',
-  'CONTAINS',
-  'DOES_NOT_CONTAIN',
-  'STARTS_WITH',
-  'MATCHES',
-] as const;
-
-/** The operators of a condition on a payee or an account (D-93). */
-export const REFERENCE_OPERATORS = [
-  'IS',
-  'IS_NOT',
-  'ONE_OF',
-  'NOT_ONE_OF',
-] as const;
-
-/** The bank's texts a condition tests. */
-export const TEXT_FIELDS = [
-  'DESCRIPTION',
-  'IMPORTED_PAYEE',
-  'BANK_CATEGORY',
-] as const;
-
 /** Whether an operator takes a list of values, rather than one. */
-const takesSeveral = (operator: string): boolean =>
-  operator === 'ONE_OF' || operator === 'NOT_ONE_OF';
+const takesSeveral = (operator: RuleOperator): boolean =>
+  operator === RuleOperator.ONE_OF || operator === RuleOperator.NOT_ONE_OF;
 
 /** Kept as written: the last space of "POS " is part of what it looks for. */
 const textValueSchema = z
@@ -87,7 +75,7 @@ const textConditionSchema = z
       });
     }
     // Zod runs this on an empty list too, which .min(1) has already refused.
-    if (operator === 'MATCHES' && values.length > 0) {
+    if (operator === RuleOperator.MATCHES && values.length > 0) {
       // The reason alone: the message of a refused request reaches the log.
       const problem = regularExpressionProblem(values[0]);
       if (problem) {
@@ -113,7 +101,10 @@ const referencesSchema = (what: 'payee' | 'account') =>
       description: `The ${what}s, a set with no order; several only with ONE_OF and NOT_ONE_OF. Empty in an answer when they were deleted (D-91), and then refused if it is sent back`,
     });
 
-const oneIdRefused = (field: 'payeeIds' | 'accountIds', operator: string) => ({
+const oneIdRefused = (
+  field: 'payeeIds' | 'accountIds',
+  operator: RuleReferenceOperator,
+) => ({
   code: 'custom' as const,
   path: [field],
   message: `${operator} takes one value`,
@@ -121,7 +112,7 @@ const oneIdRefused = (field: 'payeeIds' | 'accountIds', operator: string) => ({
 
 const payeeConditionSchema = z
   .object({
-    field: z.literal('PAYEE'),
+    field: z.literal(RuleConditionField.PAYEE),
     operator: z.enum(REFERENCE_OPERATORS),
     payeeIds: referencesSchema('payee'),
   })
@@ -133,7 +124,7 @@ const payeeConditionSchema = z
 
 const accountConditionSchema = z
   .object({
-    field: z.literal('ACCOUNT'),
+    field: z.literal(RuleConditionField.ACCOUNT),
     operator: z.enum(REFERENCE_OPERATORS),
     accountIds: referencesSchema('account'),
   })
@@ -146,8 +137,8 @@ const accountConditionSchema = z
 /** Conditions on an amount: one value, or two ends for IS_BETWEEN. */
 const amountConditionSchema = <
   T extends
-    | z.ZodLiteral<'AMOUNT'>
-    | z.ZodEnum<{ AMOUNT_IN: 'AMOUNT_IN'; AMOUNT_OUT: 'AMOUNT_OUT' }>,
+    | z.ZodLiteral<typeof RuleConditionField.AMOUNT>
+    | z.ZodEnum<{ [F in (typeof ONE_SIDE_AMOUNT_FIELDS)[number]]: F }>,
 >(
   field: T,
   amount: z.ZodType<number, number>,
@@ -155,13 +146,13 @@ const amountConditionSchema = <
   z.discriminatedUnion('operator', [
     z.object({
       field,
-      operator: z.enum(['IS', 'GREATER_THAN', 'LESS_THAN']),
+      operator: z.enum(ONE_AMOUNT_OPERATORS),
       amount,
     }),
     z
       .object({
         field,
-        operator: z.literal('IS_BETWEEN'),
+        operator: z.literal(RuleOperator.IS_BETWEEN),
         amount,
         amountTo: amount,
       })
@@ -172,8 +163,8 @@ const amountConditionSchema = <
   ]);
 
 const dateConditionSchema = z.object({
-  field: z.literal('DATE'),
-  operator: z.enum(['IS', 'BEFORE', 'AFTER']),
+  field: z.literal(RuleConditionField.DATE),
+  operator: z.enum(DATE_OPERATORS),
   date: calendarDateSchema,
 });
 
@@ -184,11 +175,11 @@ export const conditionInputSchema = z
     payeeConditionSchema,
     accountConditionSchema,
     amountConditionSchema(
-      z.literal('AMOUNT'),
+      z.literal(RuleConditionField.AMOUNT),
       centsSchema.meta({ description: 'Cents, signed; both ends included' }),
     ),
     amountConditionSchema(
-      z.enum(['AMOUNT_IN', 'AMOUNT_OUT']),
+      z.enum(ONE_SIDE_AMOUNT_FIELDS),
       centsSchema.min(0).meta({
         description:
           'Cents, zero or more, on money in only or on money out only; both ends included',
@@ -226,20 +217,20 @@ function valuesIn(condition: z.infer<typeof conditionInputSchema>): number {
 /** An action as a request writes it. */
 export const actionInputSchema = z
   .discriminatedUnion('type', [
-    z.object({ type: z.literal('SET_PAYEE'), payeeId: idSchema }),
+    z.object({ type: z.literal(RuleActionType.SET_PAYEE), payeeId: idSchema }),
     z.object({
-      type: z.literal('SET_CATEGORY'),
+      type: z.literal(RuleActionType.SET_CATEGORY),
       categoryId: idSchema.meta({
         description:
           'A category, never a group (D-27); does nothing on an off-budget account (D-96)',
       }),
     }),
     z.object({
-      type: z.literal('SET_NOTES'),
+      type: z.literal(RuleActionType.SET_NOTES),
       notes: notesSchema.meta({ example: 'Weekly shopping' }),
     }),
     z.object({
-      type: z.literal('TRANSFER_TO'),
+      type: z.literal(RuleActionType.TRANSFER_TO),
       accountId: idSchema.meta({
         description:
           'The account of the other side. Only the import suggests the transfer; elsewhere it does nothing',
