@@ -21,8 +21,12 @@ export class UnscopedOperationError extends Error {
   }
 }
 
+/** The operations named one by one below, which Prisma knows as such. */
+const UPSERT = 'upsert' satisfies Prisma.PrismaAction;
+const CREATE = 'create' satisfies Prisma.PrismaAction;
+
 /** Operations that only read: the user goes in the `where`. */
-const READS = new Set([
+const READS = new Set<string>([
   'findUnique',
   'findUniqueOrThrow',
   'findFirst',
@@ -31,16 +35,26 @@ const READS = new Set([
   'count',
   'aggregate',
   'groupBy',
-]);
+] satisfies Prisma.PrismaAction[]);
 
 /** Operations that change existing rows: the user goes in the `where` and in the `data`. */
-const UPDATES = new Set(['update', 'updateMany', 'updateManyAndReturn']);
+const UPDATES = new Set<string>([
+  'update',
+  'updateMany',
+  'updateManyAndReturn',
+] satisfies Prisma.PrismaAction[]);
 
 /** Operations that delete rows: the user goes in the `where`. */
-const DELETES = new Set(['delete', 'deleteMany']);
+const DELETES = new Set<string>([
+  'delete',
+  'deleteMany',
+] satisfies Prisma.PrismaAction[]);
 
 /** Operations that insert several rows: the user goes in each row. */
-const CREATE_MANY = new Set(['createMany', 'createManyAndReturn']);
+const CREATE_MANY = new Set<string>([
+  'createMany',
+  'createManyAndReturn',
+] satisfies Prisma.PrismaAction[]);
 
 /**
  * The relation fields of each model, by model name. A query may not write
@@ -102,7 +116,7 @@ function refuseIdChange(
 ): void {
   const data = UPDATES.has(operation)
     ? args.data
-    : operation === 'upsert'
+    : operation === UPSERT
       ? args.update
       : undefined;
   if (data !== undefined && 'id' in asArgs(data)) {
@@ -125,9 +139,9 @@ function refuseIdOnCreate(
   input: QueryArgs,
 ): void {
   const rows =
-    operation === 'upsert'
+    operation === UPSERT
       ? [input.create]
-      : operation === 'create' || CREATE_MANY.has(operation)
+      : operation === CREATE || CREATE_MANY.has(operation)
         ? asList(input.data)
         : [];
   if (rows.some((row) => 'id' in asArgs(row))) {
@@ -180,11 +194,11 @@ export function scopeArgs(
   refuseNestedWrites(
     model,
     operation,
-    operation === 'upsert' ? [input.create, input.update] : asList(input.data),
+    operation === UPSERT ? [input.create, input.update] : asList(input.data),
   );
   refuseIdChange(model, operation, input);
   refuseIdOnCreate(model, operation, input);
-  return model === 'User'
+  return model === Prisma.ModelName.User
     ? scopeUserArgs(operation, input, userId)
     : scopeOwnedArgs(model, operation, input, userId);
 }
@@ -207,14 +221,14 @@ function scopeOwnedArgs(
   if (UPDATES.has(operation)) {
     return { ...args, where, data: { ...asArgs(args.data), userId } };
   }
-  if (operation === 'create') {
+  if (operation === CREATE) {
     return { ...args, data: { ...asArgs(args.data), userId } };
   }
   if (CREATE_MANY.has(operation)) {
     const data = asList(args.data).map((row) => ({ ...asArgs(row), userId }));
     return { ...args, data };
   }
-  if (operation === 'upsert') {
+  if (operation === UPSERT) {
     return {
       ...args,
       where,
@@ -236,14 +250,14 @@ function scopeUserArgs(
 ): QueryArgs {
   if (!READS.has(operation) && !UPDATES.has(operation)) {
     throw new UnscopedOperationError(
-      'User',
+      Prisma.ModelName.User,
       operation,
       'users are created by the seed and deleted with authentication',
     );
   }
   if (args.cursor !== undefined) {
     throw new UnscopedOperationError(
-      'User',
+      Prisma.ModelName.User,
       operation,
       'a cursor on User cannot be scoped, and the user reaches one row at most',
     );

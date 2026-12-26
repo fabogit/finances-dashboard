@@ -7,6 +7,13 @@ import {
 } from '../modules/science/science.constants.js';
 import { isHostName } from './allowed-hosts.js';
 
+/** The environments `NODE_ENV` can name. */
+export const NodeEnv = {
+  DEVELOPMENT: 'development',
+  PRODUCTION: 'production',
+  TEST: 'test',
+} as const;
+
 /**
  * Drops the variables set to an empty string, so that an empty variable
  * (`PORT=`) is read as an unset one and takes its default, or is reported as
@@ -39,9 +46,7 @@ const isAnyOrOrigin = (value: string): boolean =>
 export const envSchema = z.preprocess(
   emptyIsUnset,
   z.object({
-    NODE_ENV: z
-      .enum(['development', 'production', 'test'])
-      .default('development'),
+    NODE_ENV: z.enum(NodeEnv).default(NodeEnv.DEVELOPMENT),
     HOST: z.string().default('0.0.0.0'),
     /** A TCP port: 0 would pick a random one, above 65535 does not exist. */
     PORT: z.coerce.number().int().min(1).max(65535).default(3000),

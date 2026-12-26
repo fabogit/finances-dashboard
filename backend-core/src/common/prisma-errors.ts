@@ -13,6 +13,8 @@ export const PrismaErrorCode = {
   FOREIGN_KEY: 'P2003',
   RAW_QUERY: 'P2010',
   RECORD_NOT_FOUND: 'P2025',
+  TRANSACTION_API: 'P2028',
+  TRANSACTION_CONFLICT: 'P2034',
 } as const;
 
 /**
