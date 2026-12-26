@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { Prisma, Transaction, TransactionKind } from '@prisma/client';
 import { ClsService } from 'nestjs-cls';
+import { PrismaErrorCode } from '../../common/prisma-errors.js';
 import { CalendarDate } from '../../common/calendar-date.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { MissingUserContextError } from '../../prisma/user-scope.js';
@@ -86,7 +87,11 @@ export class TransactionsRepository {
   /** The user of the request context (D-128). */
   private userId(operation: string): string {
     const userId = this.cls.get('userId');
-    if (!userId) throw new MissingUserContextError('Transaction', operation);
+    if (!userId)
+      throw new MissingUserContextError(
+        Prisma.ModelName.Transaction,
+        operation,
+      );
     return userId;
   }
 
@@ -170,7 +175,7 @@ export class TransactionsRepository {
 export function isReferenceGone(error: unknown): boolean {
   return (
     error instanceof Prisma.PrismaClientKnownRequestError &&
-    error.code === 'P2003'
+    error.code === PrismaErrorCode.FOREIGN_KEY
   );
 }
 

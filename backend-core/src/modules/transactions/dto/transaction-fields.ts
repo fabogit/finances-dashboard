@@ -1,6 +1,10 @@
 import { TransactionKind } from '@prisma/client';
 import { z } from 'zod';
 import { noNulCharacter } from '../../../common/text.schema.js';
+import type { CreateTransactionDto } from './create-transaction.dto.js';
+import type { CreateTransferDto } from './create-transfer.dto.js';
+import type { LinkTransferDto } from './link-transfer.dto.js';
+import type { TransferFromTransactionDto } from './transfer-from-transaction.dto.js';
 
 /**
  * The longest notes of a transaction, after trimming: 500 characters hold a
@@ -8,6 +12,25 @@ import { noNulCharacter } from '../../../common/text.schema.js';
  * (balances.md § API).
  */
 export const NOTES_MAX_LENGTH = 500;
+
+/** The fields of the transaction bodies that code passes around by name. */
+export const TransactionField = {
+  ACCOUNT: 'accountId',
+  AMOUNT: 'amount',
+  CATEGORY: 'categoryId',
+  DATE: 'date',
+  FROM_ACCOUNT: 'fromAccountId',
+  PAYEE: 'payeeId',
+  TO_ACCOUNT: 'toAccountId',
+  TRANSACTION: 'transactionId',
+  TRANSACTIONS: 'transactionIds',
+} as const satisfies Record<
+  string,
+  | keyof CreateTransactionDto
+  | keyof CreateTransferDto
+  | keyof LinkTransferDto
+  | keyof TransferFromTransactionDto
+>;
 
 /** What a transaction is (D-25, ADR-0008). */
 export const transactionKindSchema = z.enum(TransactionKind).meta({

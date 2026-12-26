@@ -1,8 +1,20 @@
-import {
+import type {
   ConflictException,
   NotFoundException,
   UnprocessableEntityException,
 } from '@nestjs/common';
+import { TransactionField } from './dto/transaction-fields.js';
+import {
+  AccountErrorCode,
+  CategoryErrorCode,
+  PayeeErrorCode,
+  TransactionErrorCode,
+} from '../../common/api-error-codes.js';
+import {
+  conflict,
+  notFound,
+  unprocessable,
+} from '../../common/api-exceptions.js';
 
 /**
  * Errors of the transactions module, as HTTP exceptions whose `error` is a
@@ -17,24 +29,24 @@ import {
  * for both, so it tells nothing about other users' rows (D-48, D-130).
  */
 export function transactionNotFound(): NotFoundException {
-  return new NotFoundException(
+  return notFound(
     'Transaction not found',
-    'TRANSACTION_NOT_FOUND',
+    TransactionErrorCode.TRANSACTION_NOT_FOUND,
   );
 }
 
 /** The codes of a reference in the body that no row of the user has (D-143). */
 export type UnknownReferenceCode =
-  | 'UNKNOWN_ACCOUNT'
-  | 'UNKNOWN_CATEGORY'
-  | 'UNKNOWN_PAYEE'
-  | 'UNKNOWN_TRANSACTION';
+  | typeof AccountErrorCode.UNKNOWN_ACCOUNT
+  | typeof CategoryErrorCode.UNKNOWN_CATEGORY
+  | typeof PayeeErrorCode.UNKNOWN_PAYEE
+  | typeof TransactionErrorCode.UNKNOWN_TRANSACTION;
 
 const REFERENCE_NAMES: Record<UnknownReferenceCode, string> = {
-  UNKNOWN_ACCOUNT: 'account',
-  UNKNOWN_CATEGORY: 'category',
-  UNKNOWN_PAYEE: 'payee',
-  UNKNOWN_TRANSACTION: 'transaction',
+  [AccountErrorCode.UNKNOWN_ACCOUNT]: 'account',
+  [CategoryErrorCode.UNKNOWN_CATEGORY]: 'category',
+  [PayeeErrorCode.UNKNOWN_PAYEE]: 'payee',
+  [TransactionErrorCode.UNKNOWN_TRANSACTION]: 'transaction',
 };
 
 /**
@@ -46,7 +58,7 @@ export function unknownReference(
   field: string,
   code: UnknownReferenceCode,
 ): UnprocessableEntityException {
-  return new UnprocessableEntityException(
+  return unprocessable(
     `${field}: no ${REFERENCE_NAMES[code]} of the user has this id`,
     code,
   );
@@ -56,17 +68,17 @@ export function unknownReference(
 export function categoryNotAllowed(
   reason: string,
 ): UnprocessableEntityException {
-  return new UnprocessableEntityException(
+  return unprocessable(
     `categoryId: ${reason}`,
-    'CATEGORY_NOT_ALLOWED',
+    TransactionErrorCode.CATEGORY_NOT_ALLOWED,
   );
 }
 
 /** The payee may not be on this transaction (D-72, data model § Transaction). */
 export function payeeNotAllowed(reason: string): UnprocessableEntityException {
-  return new UnprocessableEntityException(
+  return unprocessable(
     `payeeId: ${reason}`,
-    'PAYEE_NOT_ALLOWED',
+    TransactionErrorCode.PAYEE_NOT_ALLOWED,
   );
 }
 
@@ -87,17 +99,17 @@ export class LockedAccountsChangedError extends Error {
  * on its own (D-65): no route of this module writes one.
  */
 export function startingBalanceReadOnly(): ConflictException {
-  return new ConflictException(
+  return conflict(
     'A starting balance is changed through PATCH /accounts/:id/starting-balance and deleted only with its account (D-65)',
-    'STARTING_BALANCE_READ_ONLY',
+    TransactionErrorCode.STARTING_BALANCE_READ_ONLY,
   );
 }
 
 /** Only an ADJUSTMENT converts into a REGULAR transaction (D-69). */
 export function kindNotConvertible(kind: string): ConflictException {
-  return new ConflictException(
+  return conflict(
     `kind: a ${kind} cannot become REGULAR; only an ADJUSTMENT converts (D-69)`,
-    'KIND_NOT_CONVERTIBLE',
+    TransactionErrorCode.KIND_NOT_CONVERTIBLE,
   );
 }
 
@@ -106,11 +118,11 @@ export function kindNotConvertible(kind: string): ConflictException {
  * `field` is the one the body has: the amount, or the transaction it is of.
  */
 export function transferAmountZero(
-  field = 'amount',
+  field: string = TransactionField.AMOUNT,
 ): UnprocessableEntityException {
-  return new UnprocessableEntityException(
+  return unprocessable(
     `${field}: a transfer moves an amount other than 0`,
-    'TRANSFER_AMOUNT_ZERO',
+    TransactionErrorCode.TRANSFER_AMOUNT_ZERO,
   );
 }
 
@@ -120,11 +132,11 @@ export function transferAmountZero(
  * `field` as in `transferAmountZero`.
  */
 export function transferAmountOutOfRange(
-  field = 'amount',
+  field: string = TransactionField.AMOUNT,
 ): UnprocessableEntityException {
-  return new UnprocessableEntityException(
+  return unprocessable(
     `${field}: the other side of the transfer would get the opposite, which does not fit in an amount (D-59)`,
-    'TRANSFER_AMOUNT_OUT_OF_RANGE',
+    TransactionErrorCode.TRANSFER_AMOUNT_OUT_OF_RANGE,
   );
 }
 
@@ -132,9 +144,9 @@ export function transferAmountOutOfRange(
 export function transferSameAccount(
   field: string,
 ): UnprocessableEntityException {
-  return new UnprocessableEntityException(
+  return unprocessable(
     `${field}: the two sides of a transfer are on different accounts`,
-    'TRANSFER_SAME_ACCOUNT',
+    TransactionErrorCode.TRANSFER_SAME_ACCOUNT,
   );
 }
 
@@ -147,11 +159,11 @@ export function counterpartBeforeStartingBalance(
   date: string,
   account: string,
   start: string,
-  field = 'date',
+  field: string = TransactionField.DATE,
 ): UnprocessableEntityException {
-  return new UnprocessableEntityException(
+  return unprocessable(
     `${field}: ${date} is before the starting balance of "${account}", which opens on ${start}; move that starting balance back first (D-114)`,
-    'COUNTERPART_BEFORE_STARTING_BALANCE',
+    TransactionErrorCode.COUNTERPART_BEFORE_STARTING_BALANCE,
   );
 }
 
@@ -163,9 +175,9 @@ export function notTransferable(
   field: string,
   kind: string,
 ): UnprocessableEntityException {
-  return new UnprocessableEntityException(
+  return unprocessable(
     `${field}: a ${kind} cannot become a side of a transfer; only a REGULAR transaction does`,
-    'NOT_TRANSFERABLE',
+    TransactionErrorCode.NOT_TRANSFERABLE,
   );
 }
 
@@ -174,9 +186,9 @@ export function notTransferable(
  * than 0 (TRF-10, D-145).
  */
 export function amountsNotOpposite(): UnprocessableEntityException {
-  return new UnprocessableEntityException(
+  return unprocessable(
     'transactionIds: the two transactions of a transfer have opposite amounts other than 0',
-    'AMOUNTS_NOT_OPPOSITE',
+    TransactionErrorCode.AMOUNTS_NOT_OPPOSITE,
   );
 }
 
@@ -186,8 +198,8 @@ export function amountsNotOpposite(): UnprocessableEntityException {
  * silently; the user makes them the same, or clears one, first (D-146).
  */
 export function notesDiffer(): UnprocessableEntityException {
-  return new UnprocessableEntityException(
+  return unprocessable(
     'transactionIds: the two transactions have different notes; make them the same, or clear one, before linking them (D-146)',
-    'NOTES_DIFFER',
+    TransactionErrorCode.NOTES_DIFFER,
   );
 }

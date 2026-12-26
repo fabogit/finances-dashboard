@@ -11,6 +11,13 @@ import {
   SerializeOptions,
 } from '@nestjs/common';
 import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import {
+  AccountErrorCode,
+  CategoryErrorCode,
+  FilterErrorCode,
+  PayeeErrorCode,
+  TransactionErrorCode,
+} from '../../common/api-error-codes.js';
 import { pathIdSchema } from '../../common/id.schema.js';
 import { ApiTransactionErrors } from './api-transaction-errors.decorator.js';
 import { createTransactionSchema } from './dto/create-transaction.dto.js';
@@ -45,14 +52,14 @@ export class TransactionsController {
     standardSchema: transactionResponseSchema,
   })
   @ApiTransactionErrors(
-    'UNKNOWN_ACCOUNT',
-    'UNKNOWN_CATEGORY',
-    'UNKNOWN_PAYEE',
-    'DATE_BEFORE_STARTING_BALANCE',
-    'CATEGORY_NOT_ALLOWED',
-    'ACCOUNT_CLOSED',
-    'DB_FOREIGN_KEY',
-    'ACCOUNT_BUSY',
+    AccountErrorCode.UNKNOWN_ACCOUNT,
+    CategoryErrorCode.UNKNOWN_CATEGORY,
+    PayeeErrorCode.UNKNOWN_PAYEE,
+    AccountErrorCode.DATE_BEFORE_STARTING_BALANCE,
+    TransactionErrorCode.CATEGORY_NOT_ALLOWED,
+    AccountErrorCode.ACCOUNT_CLOSED,
+    FilterErrorCode.DB_FOREIGN_KEY,
+    AccountErrorCode.ACCOUNT_BUSY,
   )
   create(
     @Body({ schema: createTransactionSchema }) dto: CreateTransactionDto,
@@ -85,7 +92,7 @@ export class TransactionsController {
     description: 'The transaction',
     standardSchema: transactionResponseSchema,
   })
-  @ApiTransactionErrors('TRANSACTION_NOT_FOUND')
+  @ApiTransactionErrors(TransactionErrorCode.TRANSACTION_NOT_FOUND)
   get(
     @Param('id', { schema: pathIdSchema }) id: string,
   ): Promise<TransactionResponse> {
@@ -102,19 +109,19 @@ export class TransactionsController {
     standardSchema: transactionResponseSchema,
   })
   @ApiTransactionErrors(
-    'TRANSACTION_NOT_FOUND',
-    'STARTING_BALANCE_READ_ONLY',
-    'KIND_NOT_CONVERTIBLE',
-    'UNKNOWN_CATEGORY',
-    'UNKNOWN_PAYEE',
-    'DATE_BEFORE_STARTING_BALANCE',
-    'CATEGORY_NOT_ALLOWED',
-    'PAYEE_NOT_ALLOWED',
-    'TRANSFER_AMOUNT_ZERO',
-    'TRANSFER_AMOUNT_OUT_OF_RANGE',
-    'ACCOUNT_CLOSED',
-    'DB_FOREIGN_KEY',
-    'ACCOUNT_BUSY',
+    TransactionErrorCode.TRANSACTION_NOT_FOUND,
+    TransactionErrorCode.STARTING_BALANCE_READ_ONLY,
+    TransactionErrorCode.KIND_NOT_CONVERTIBLE,
+    CategoryErrorCode.UNKNOWN_CATEGORY,
+    PayeeErrorCode.UNKNOWN_PAYEE,
+    AccountErrorCode.DATE_BEFORE_STARTING_BALANCE,
+    TransactionErrorCode.CATEGORY_NOT_ALLOWED,
+    TransactionErrorCode.PAYEE_NOT_ALLOWED,
+    TransactionErrorCode.TRANSFER_AMOUNT_ZERO,
+    TransactionErrorCode.TRANSFER_AMOUNT_OUT_OF_RANGE,
+    AccountErrorCode.ACCOUNT_CLOSED,
+    FilterErrorCode.DB_FOREIGN_KEY,
+    AccountErrorCode.ACCOUNT_BUSY,
   )
   update(
     @Param('id', { schema: pathIdSchema }) id: string,
@@ -132,10 +139,10 @@ export class TransactionsController {
       'The transaction is deleted; a side of a transfer with the other side (D-24)',
   })
   @ApiTransactionErrors(
-    'TRANSACTION_NOT_FOUND',
-    'STARTING_BALANCE_READ_ONLY',
-    'ACCOUNT_CLOSED',
-    'ACCOUNT_BUSY',
+    TransactionErrorCode.TRANSACTION_NOT_FOUND,
+    TransactionErrorCode.STARTING_BALANCE_READ_ONLY,
+    AccountErrorCode.ACCOUNT_CLOSED,
+    AccountErrorCode.ACCOUNT_BUSY,
   )
   remove(@Param('id', { schema: pathIdSchema }) id: string): Promise<void> {
     return this.transactions.remove(id);

@@ -1,4 +1,6 @@
-import { Transaction } from '@prisma/client';
+import { Transaction, TransactionKind } from '@prisma/client';
+import { TransactionField } from './dto/transaction-fields.js';
+import { CategoryErrorCode } from '../../common/api-error-codes.js';
 import { CalendarDate, toDbDate } from '../../common/calendar-date.js';
 import type {
   AccountState,
@@ -142,7 +144,7 @@ export async function writeTransferPair(
   }
   const source = await writer.create({
     accountId: from.id,
-    kind: 'TRANSFER',
+    kind: TransactionKind.TRANSFER,
     date: transfer.date,
     amount: -transfer.amount,
     categoryId: fromCategory,
@@ -150,7 +152,7 @@ export async function writeTransferPair(
   });
   const destination = await writer.create({
     accountId: to.id,
-    kind: 'TRANSFER',
+    kind: TransactionKind.TRANSFER,
     date: transfer.date,
     amount: transfer.amount,
     categoryId: toCategory,
@@ -169,7 +171,10 @@ export async function checkCategory(
   categoryId: string,
 ): Promise<void> {
   if (!(await writer.isKnownCategory(categoryId))) {
-    throw unknownReference('categoryId', 'UNKNOWN_CATEGORY');
+    throw unknownReference(
+      TransactionField.CATEGORY,
+      CategoryErrorCode.UNKNOWN_CATEGORY,
+    );
   }
 }
 
@@ -182,7 +187,7 @@ export async function checkCounterpartDate(
   account: AccountState,
   date: CalendarDate,
   /** The field the message names: the date given, or the account chosen. */
-  field = 'date',
+  field: string = TransactionField.DATE,
 ): Promise<void> {
   const start = account.startingBalance.date;
   if (date < start) {

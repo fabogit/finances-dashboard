@@ -1,5 +1,10 @@
 import { Injectable } from '@nestjs/common';
-import { Transaction } from '@prisma/client';
+import { Transaction, TransactionKind } from '@prisma/client';
+import { TransactionField } from './dto/transaction-fields.js';
+import {
+  AccountErrorCode,
+  TransactionErrorCode,
+} from '../../common/api-error-codes.js';
 import { fromDbDate } from '../../common/calendar-date.js';
 import {
   AccountMissingError,
@@ -46,7 +51,7 @@ export class TransfersService {
   /** Records a transfer by hand, both sides on the date given (D-24). */
   async create(dto: CreateTransferDto): Promise<TransferPair> {
     if (dto.fromAccountId === dto.toAccountId) {
-      throw transferSameAccount('toAccountId');
+      throw transferSameAccount(TransactionField.TO_ACCOUNT);
     }
     let pair: [Transaction, Transaction];
     try {
@@ -70,9 +75,9 @@ export class TransfersService {
     } catch (error) {
       if (error instanceof AccountMissingError) {
         const field = error.ids.includes(dto.fromAccountId)
-          ? 'fromAccountId'
-          : 'toAccountId';
-        throw unknownReference(field, 'UNKNOWN_ACCOUNT');
+          ? TransactionField.FROM_ACCOUNT
+          : TransactionField.TO_ACCOUNT;
+        throw unknownReference(field, AccountErrorCode.UNKNOWN_ACCOUNT);
       }
       throw translate(error);
     }
@@ -91,12 +96,15 @@ export class TransfersService {
   ): Promise<TransferPair> {
     const accountIds = await this.transactions.accountsOf(dto.transactionId);
     if (!accountIds) {
-      throw unknownReference('transactionId', 'UNKNOWN_TRANSACTION');
+      throw unknownReference(
+        TransactionField.TRANSACTION,
+        TransactionErrorCode.UNKNOWN_TRANSACTION,
+      );
     }
     const [sourceAccountId] = accountIds;
     const targetId = dto.accountId;
     if (sourceAccountId === targetId) {
-      throw transferSameAccount('accountId');
+      throw transferSameAccount(TransactionField.ACCOUNT);
     }
     let pair: [Transaction, Transaction];
     try {
@@ -106,20 +114,29 @@ export class TransfersService {
           const row = await ledger.find(dto.transactionId);
           // Deleted, or moved to another account, while the lock was awaited.
           if (!row || row.accountId !== sourceAccountId) {
-            throw unknownReference('transactionId', 'UNKNOWN_TRANSACTION');
+            throw unknownReference(
+              TransactionField.TRANSACTION,
+              TransactionErrorCode.UNKNOWN_TRANSACTION,
+            );
           }
           await assertOpen(ledger, accounts);
-          if (row.kind !== 'REGULAR') {
-            throw notTransferable('transactionId', row.kind);
+          if (row.kind !== TransactionKind.REGULAR) {
+            throw notTransferable(TransactionField.TRANSACTION, row.kind);
           }
-          if (row.amount === 0) throw transferAmountZero('transactionId');
+          if (row.amount === 0)
+            throw transferAmountZero(TransactionField.TRANSACTION);
           if (!isValidCents(-row.amount)) {
-            throw transferAmountOutOfRange('transactionId');
+            throw transferAmountOutOfRange(TransactionField.TRANSACTION);
           }
           const source = accounts.find((a) => a.id === sourceAccountId)!;
           const target = accounts.find((a) => a.id === targetId)!;
           const date = fromDbDate(row.date);
-          await checkCounterpartDate(ledger, target, date, 'accountId');
+          await checkCounterpartDate(
+            ledger,
+            target,
+            date,
+            TransactionField.ACCOUNT,
+          );
           const isBudgetCrossing = source.isOnBudget !== target.isOnBudget;
           // `undefined` keeps the category as it is, `null` clears it. The one
           // read above is not written back: the account lock does not hold the
@@ -135,7 +152,7 @@ export class TransfersService {
           }
           const counterpart = await ledger.create({
             accountId: target.id,
-            kind: 'TRANSFER',
+            kind: TransactionKind.TRANSFER,
             date,
             amount: -row.amount,
             categoryId: targetCategory,
@@ -143,7 +160,7 @@ export class TransfersService {
             transferId: row.id,
           });
           const side = await ledger.update(row.id, {
-            kind: 'TRANSFER',
+            kind: TransactionKind.TRANSFER,
             payeeId: null,
             categoryId: sourceCategory,
             transferId: counterpart.id,
@@ -154,10 +171,16 @@ export class TransfersService {
     } catch (error) {
       if (error instanceof AccountMissingError) {
         if (error.ids.includes(targetId)) {
-          throw unknownReference('accountId', 'UNKNOWN_ACCOUNT');
+          throw unknownReference(
+            TransactionField.ACCOUNT,
+            AccountErrorCode.UNKNOWN_ACCOUNT,
+          );
         }
         // The transaction's account was deleted, with it, meanwhile.
-        throw unknownReference('transactionId', 'UNKNOWN_TRANSACTION');
+        throw unknownReference(
+          TransactionField.TRANSACTION,
+          TransactionErrorCode.UNKNOWN_TRANSACTION,
+        );
       }
       throw translate(error);
     }
@@ -181,13 +204,13 @@ export class TransfersService {
       if (!accounts) {
         throw unknownReference(
           `transactionIds.${index}`,
-          'UNKNOWN_TRANSACTION',
+          TransactionErrorCode.UNKNOWN_TRANSACTION,
         );
       }
       accountIds.push(accounts[0]);
     }
     if (accountIds[0] === accountIds[1]) {
-      throw transferSameAccount('transactionIds');
+      throw transferSameAccount(TransactionField.TRANSACTIONS);
     }
     let pair: [Transaction, Transaction];
     try {
@@ -202,10 +225,10 @@ export class TransfersService {
             if (!row) {
               throw unknownReference(
                 `transactionIds.${index}`,
-                'UNKNOWN_TRANSACTION',
+                TransactionErrorCode.UNKNOWN_TRANSACTION,
               );
             }
-            if (row.kind !== 'REGULAR') {
+            if (row.kind !== TransactionKind.REGULAR) {
               throw notTransferable(`transactionIds.${index}`, row.kind);
             }
             rows.push(row);
@@ -230,7 +253,7 @@ export class TransfersService {
             const counterpart = sides[1 - index];
             linked.push(
               await ledger.update(side.id, {
-                kind: 'TRANSFER',
+                kind: TransactionKind.TRANSFER,
                 payeeId: null,
                 // `undefined` keeps it, as in `fromTransaction`.
                 categoryId:
@@ -251,7 +274,7 @@ export class TransfersService {
         const index = error.ids.includes(accountIds[0]) ? 0 : 1;
         throw unknownReference(
           `transactionIds.${index}`,
-          'UNKNOWN_TRANSACTION',
+          TransactionErrorCode.UNKNOWN_TRANSACTION,
         );
       }
       throw translate(error);

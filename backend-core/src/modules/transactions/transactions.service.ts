@@ -1,5 +1,11 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
-import { Transaction } from '@prisma/client';
+import { Injectable } from '@nestjs/common';
+import { Transaction, TransactionKind } from '@prisma/client';
+import { TransactionField } from './dto/transaction-fields.js';
+import {
+  AccountErrorCode,
+  PayeeErrorCode,
+} from '../../common/api-error-codes.js';
+import { badRequest } from '../../common/api-exceptions.js';
 import { fromDbDate } from '../../common/calendar-date.js';
 import { isValidCents } from '../../common/money.schema.js';
 import { AccountState } from '../accounts/account-lock.js';
@@ -82,7 +88,7 @@ export class TransactionsService {
     const { limit = SEARCH_DEFAULT_LIMIT, cursor, ...filters } = dto;
     const after = cursor === undefined ? null : decodeCursor(cursor);
     if (cursor !== undefined && !after) {
-      throw new BadRequestException(
+      throw badRequest(
         'cursor: not a cursor of this search; send the nextCursor of the previous page',
       );
     }
@@ -131,7 +137,7 @@ export class TransactionsService {
             hasReferenceFromRules = Boolean(given.payeeId ?? given.categoryId);
             return ledger.create({
               accountId: dto.accountId,
-              kind: 'REGULAR',
+              kind: TransactionKind.REGULAR,
               date: dto.date,
               amount: dto.amount,
               categoryId: dto.categoryId ?? given.categoryId,
@@ -145,7 +151,10 @@ export class TransactionsService {
         if (attempt === 0 && hasReferenceFromRules && isReferenceGone(error))
           continue;
         if (error instanceof AccountMissingError) {
-          throw unknownReference('accountId', 'UNKNOWN_ACCOUNT');
+          throw unknownReference(
+            TransactionField.ACCOUNT,
+            AccountErrorCode.UNKNOWN_ACCOUNT,
+          );
         }
         throw translate(error);
       }
@@ -167,7 +176,8 @@ export class TransactionsService {
     const row = await this.onTransaction(
       id,
       async (ledger, { row, account, counterpart, other }) => {
-        if (row.kind === 'STARTING_BALANCE') throw startingBalanceReadOnly();
+        if (row.kind === TransactionKind.STARTING_BALANCE)
+          throw startingBalanceReadOnly();
         // On a closed account only the classification changes (D-115).
         const moved = balanceMovedByEdit(
           {
@@ -183,15 +193,19 @@ export class TransactionsService {
           ...(moved.isOtherMoved && other ? [other] : []),
         ]);
         let kind = row.kind;
-        if (dto.kind === 'REGULAR' && row.kind !== 'REGULAR') {
-          if (row.kind !== 'ADJUSTMENT') throw kindNotConvertible(row.kind);
-          kind = 'REGULAR';
+        if (
+          dto.kind === TransactionKind.REGULAR &&
+          row.kind !== TransactionKind.REGULAR
+        ) {
+          if (row.kind !== TransactionKind.ADJUSTMENT)
+            throw kindNotConvertible(row.kind);
+          kind = TransactionKind.REGULAR;
         }
         const start = account.startingBalance.date;
         if (dto.date !== undefined && dto.date < start) {
           throw dateBeforeStartingBalance(dto.date, start);
         }
-        if (kind === 'TRANSFER' && dto.amount !== undefined) {
+        if (kind === TransactionKind.TRANSFER && dto.amount !== undefined) {
           if (dto.amount === 0) throw transferAmountZero();
           if (!isValidCents(-dto.amount)) throw transferAmountOutOfRange();
         }
@@ -239,7 +253,8 @@ export class TransactionsService {
     await this.onTransaction(
       id,
       async (ledger, { row, account, counterpart, other }) => {
-        if (row.kind === 'STARTING_BALANCE') throw startingBalanceReadOnly();
+        if (row.kind === TransactionKind.STARTING_BALANCE)
+          throw startingBalanceReadOnly();
         // A deletion moves the balance of both sides of a transfer (D-115).
         await assertOpen(ledger, other ? [account, other] : [account]);
         await ledger.remove(counterpart ? [row.id, counterpart.id] : [row.id]);
@@ -348,8 +363,10 @@ async function checkNewTransaction(
   const start = account.startingBalance.date;
   if (dto.date < start) throw dateBeforeStartingBalance(dto.date, start);
   if (dto.categoryId !== undefined) {
-    if (!isCategoryAllowed('REGULAR', account.isOnBudget, null)) {
-      throw categoryNotAllowed(categoryRefusal('REGULAR', account.isOnBudget));
+    if (!isCategoryAllowed(TransactionKind.REGULAR, account.isOnBudget, null)) {
+      throw categoryNotAllowed(
+        categoryRefusal(TransactionKind.REGULAR, account.isOnBudget),
+      );
     }
     await checkCategory(ledger, dto.categoryId);
   }
@@ -399,7 +416,10 @@ export async function checkPayee(
   payeeId: string,
 ): Promise<void> {
   if (!(await ledger.isKnownPayee(payeeId))) {
-    throw unknownReference('payeeId', 'UNKNOWN_PAYEE');
+    throw unknownReference(
+      TransactionField.PAYEE,
+      PayeeErrorCode.UNKNOWN_PAYEE,
+    );
   }
 }
 
@@ -407,7 +427,7 @@ export async function checkPayee(
 export function assertPayeeAllowed(kind: Transaction['kind']): void {
   if (!isPayeeAllowed(kind)) {
     throw payeeNotAllowed(
-      kind === 'TRANSFER'
+      kind === TransactionKind.TRANSFER
         ? 'a transfer has no payee (D-72)'
         : `a ${kind} has no payee`,
     );
