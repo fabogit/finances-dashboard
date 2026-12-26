@@ -16,7 +16,7 @@ import {
 import {
   CompiledRules,
   evaluateRulesPausing,
-  RuleOutcome,
+  RuleSettableField,
 } from './engine/rule-engine.js';
 import { yielding } from './engine/yielding.js';
 import {
@@ -180,16 +180,16 @@ async function changeOf(
     notes: row.notes,
   };
   const outcome = await evaluateRulesPausing(rules, candidate, breathe);
-  const changed = (field: 'payeeId' | 'categoryId' | 'notes') => {
-    const set: RuleOutcome[typeof field] = outcome[field];
+  const changed = (field: RuleSettableField) => {
+    const set = outcome[field];
     return set && set.value !== row[field]
       ? { from: row[field], to: set.value, ruleId: set.ruleId }
       : null;
   };
   const change = {
-    payeeId: changed('payeeId'),
-    categoryId: changed('categoryId'),
-    notes: changed('notes'),
+    payeeId: changed(RuleSettableField.PAYEE),
+    categoryId: changed(RuleSettableField.CATEGORY),
+    notes: changed(RuleSettableField.NOTES),
   };
   if (!change.payeeId && !change.categoryId && !change.notes) return null;
   return {
@@ -212,7 +212,7 @@ async function changeOf(
  */
 function versionOf(
   row: Transaction,
-  change: Pick<ApplicationChange, 'payeeId' | 'categoryId' | 'notes'>,
+  change: Pick<ApplicationChange, RuleSettableField>,
 ): string {
   return createHash('sha256')
     .update(

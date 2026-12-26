@@ -17,6 +17,7 @@ import {
 import {
   LockedRules,
   NO_REFERENCES,
+  ReferenceKind,
   RuleReferences,
   RulesRepository,
 } from './rules.repository.js';
@@ -80,7 +81,10 @@ export class RulesService {
       if (beforeRuleId === id) return;
       const before = beforeRuleId && (await rules.find(beforeRuleId));
       if (beforeRuleId && !before) {
-        throw unknownRuleReference('beforeRuleId', RuleErrorCode.UNKNOWN_RULE);
+        throw unknownRuleReference(
+          'beforeRuleId' satisfies keyof MoveRuleDto,
+          RuleErrorCode.UNKNOWN_RULE,
+        );
       }
       await rules.move(rule, before || null);
     });
@@ -119,70 +123,59 @@ export class RulesService {
   }
 }
 
-/** An id that a rule names: its path in the body, its kind, and its code. */
+/** The code of the refusal of an id that no row of the user has, by its kind. */
+const UNKNOWN_CODES = {
+  [ReferenceKind.ACCOUNTS]: RuleErrorCode.UNKNOWN_ACCOUNT,
+  [ReferenceKind.CATEGORIES]: RuleErrorCode.UNKNOWN_CATEGORY,
+  [ReferenceKind.PAYEES]: RuleErrorCode.UNKNOWN_PAYEE,
+} as const satisfies Record<ReferenceKind, UnknownRuleReference>;
+
+/** An id that a rule names: its kind, and its path in the body. */
 interface NamedReference {
+  kind: ReferenceKind;
   id: string;
   path: string;
-  kind: keyof RuleReferences;
-  code: UnknownRuleReference;
 }
 
 /** The ids that the lists of the request name, each with its path in the body. */
 function namedIn({ conditions = [], actions = [] }: UpdateRuleDto) {
   const named: NamedReference[] = [];
+  const add = (kind: ReferenceKind, id: string, path: string) =>
+    named.push({ kind, id, path });
   conditions.forEach((condition, i) => {
     const path = `conditions.${i}`;
     if (condition.field === RuleConditionField.PAYEE) {
       condition.payeeIds.forEach((id, j) =>
-        named.push(payee(id, `${path}.payeeIds.${j}`)),
+        add(ReferenceKind.PAYEES, id, `${path}.payeeIds.${j}`),
       );
     } else if (condition.field === RuleConditionField.ACCOUNT) {
       condition.accountIds.forEach((id, j) =>
-        named.push(account(id, `${path}.accountIds.${j}`)),
+        add(ReferenceKind.ACCOUNTS, id, `${path}.accountIds.${j}`),
       );
     }
   });
   actions.forEach((action, i) => {
     const path = `actions.${i}`;
     if (action.type === RuleActionType.SET_PAYEE) {
-      named.push(payee(action.payeeId, `${path}.payeeId`));
+      add(ReferenceKind.PAYEES, action.payeeId, `${path}.payeeId`);
     } else if (action.type === RuleActionType.TRANSFER_TO) {
-      named.push(account(action.accountId, `${path}.accountId`));
+      add(ReferenceKind.ACCOUNTS, action.accountId, `${path}.accountId`);
     } else if (action.type === RuleActionType.SET_CATEGORY) {
-      named.push({
-        id: action.categoryId,
-        path: `${path}.categoryId`,
-        kind: 'categories',
-        code: RuleErrorCode.UNKNOWN_CATEGORY,
-      });
+      add(ReferenceKind.CATEGORIES, action.categoryId, `${path}.categoryId`);
     }
   });
   return named;
 }
 
-const payee = (id: string, path: string): NamedReference => ({
-  id,
-  path,
-  kind: 'payees',
-  code: RuleErrorCode.UNKNOWN_PAYEE,
-});
-
-const account = (id: string, path: string): NamedReference => ({
-  id,
-  path,
-  kind: 'accounts',
-  code: RuleErrorCode.UNKNOWN_ACCOUNT,
-});
-
 /** The ids that the request names, by kind, to lock them. */
 function referencesOf(dto: UpdateRuleDto): RuleReferences {
   const named = namedIn(dto);
-  const of = (kind: keyof RuleReferences) =>
+  const of = (kind: ReferenceKind) =>
     named.filter((ref) => ref.kind === kind).map(({ id }) => id);
   return {
-    accounts: of('accounts'),
-    categories: of('categories'),
-    payees: of('payees'),
+    [ReferenceKind.ACCOUNTS]: of(ReferenceKind.ACCOUNTS),
+    [ReferenceKind.CATEGORIES]: of(ReferenceKind.CATEGORIES),
+    [ReferenceKind.PAYEES]: of(ReferenceKind.PAYEES),
   };
 }
 
@@ -192,5 +185,7 @@ function checkReferences(
   found: RuleReferences<ReadonlySet<string>>,
 ): void {
   const missing = namedIn(dto).find(({ kind, id }) => !found[kind].has(id));
-  if (missing) throw unknownRuleReference(missing.path, missing.code);
+  if (missing) {
+    throw unknownRuleReference(missing.path, UNKNOWN_CODES[missing.kind]);
+  }
 }

@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { Transaction, TransactionKind } from '@prisma/client';
+import { Prisma, Transaction, TransactionKind } from '@prisma/client';
 import { ClsService } from 'nestjs-cls';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { MissingUserContextError } from '../../prisma/user-scope.js';
@@ -13,6 +13,7 @@ import {
   TransactionFilters,
   transactionsWhere,
 } from '../transactions/transaction-filters.js';
+import { RuleSettableField } from './engine/rule-engine.js';
 import { lockTransactions, sharePayees } from './rule-lock.js';
 import { PreviewOutdatedError } from './rules.errors.js';
 
@@ -82,17 +83,18 @@ export class RuleApplicationRepository {
    */
   async write(changes: PlannedChange[]): Promise<void> {
     const userId = this.cls.get('userId');
-    if (!userId) throw new MissingUserContextError('Transaction', 'write');
+    if (!userId)
+      throw new MissingUserContextError(Prisma.ModelName.Transaction, 'write');
     const accounts = new Set(changes.map(({ row }) => row.accountId));
     // The categories they have now too: the deletion of one changes its
     // transactions in no order of id, and holds it meanwhile (D-159).
     const categories = [
       ...new Set([
-        ...valuesOf(changes, 'categoryId'),
+        ...valuesOf(changes, RuleSettableField.CATEGORY),
         ...changes.flatMap(({ row }) => row.categoryId ?? []),
       ]),
     ];
-    const payees = valuesOf(changes, 'payeeId');
+    const payees = valuesOf(changes, RuleSettableField.PAYEE);
     try {
       await this.lock.run([...accounts], async (tx) => {
         const foundCategories = await shareCategories(tx, userId, categories);
@@ -136,7 +138,7 @@ export class RuleApplicationRepository {
 /** The distinct ids that the changes set in a field. */
 function valuesOf(
   changes: PlannedChange[],
-  field: 'payeeId' | 'categoryId',
+  field: Exclude<RuleSettableField, typeof RuleSettableField.NOTES>,
 ): string[] {
   const ids = changes.flatMap(({ values }) => values[field] ?? []);
   return [...new Set(ids)];

@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { RuleConditionField, RuleConditionsOp } from '@prisma/client';
+import { Prisma, RuleConditionField, RuleConditionsOp } from '@prisma/client';
 import { ClsService } from 'nestjs-cls';
 import {
   isRowLockBusy,
@@ -23,12 +23,17 @@ import {
 } from './rule.mapper.js';
 import { RulesBusyError } from './rules.errors.js';
 
-/** The rows that a rule points to, by kind. */
-export interface RuleReferences<T = string[]> {
-  accounts: T;
-  categories: T;
-  payees: T;
-}
+/** The kinds of row that a rule points to. */
+export const ReferenceKind = {
+  ACCOUNTS: 'accounts',
+  CATEGORIES: 'categories',
+  PAYEES: 'payees',
+} as const;
+
+export type ReferenceKind = (typeof ReferenceKind)[keyof typeof ReferenceKind];
+
+/** Something for each kind of row that a rule points to: its ids, by default. */
+export type RuleReferences<T = string[]> = Record<ReferenceKind, T>;
 
 /** What a write changes of a rule; a list left out stays as it is. */
 export interface RuleChange {
@@ -103,7 +108,8 @@ export class RulesRepository {
     work: (rules: LockedRules) => Promise<T>,
   ): Promise<T> {
     const userId = this.cls.get('userId');
-    if (!userId) throw new MissingUserContextError('Rule', 'withList');
+    if (!userId)
+      throw new MissingUserContextError(Prisma.ModelName.Rule, 'withList');
     try {
       return await this.prisma.$transaction(async (tx) => {
         await tx.$queryRaw(setLockTimeout());

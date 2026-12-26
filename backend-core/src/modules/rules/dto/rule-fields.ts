@@ -88,21 +88,29 @@ const textConditionSchema = z
     }
   });
 
+/** The two lists of ids a condition can have: what they name, and their field. */
+const REFERENCES = {
+  PAYEE: { name: 'payee', field: 'payeeIds' },
+  ACCOUNT: { name: 'account', field: 'accountIds' },
+} as const;
+
+type References = (typeof REFERENCES)[keyof typeof REFERENCES];
+
 /** The ids of a condition: at least one, each once, one unless several are taken. */
-const referencesSchema = (what: 'payee' | 'account') =>
+const referencesSchema = ({ name }: References) =>
   z
     .array(idSchema)
-    .min(1, { error: `choose a ${what}, or remove the condition` })
+    .min(1, { error: `choose a ${name}, or remove the condition` })
     .max(RULE_MAX_VALUES)
     .refine((ids) => new Set(ids).size === ids.length, {
-      error: `the same ${what} is there twice`,
+      error: `the same ${name} is there twice`,
     })
     .meta({
-      description: `The ${what}s, a set with no order; several only with ONE_OF and NOT_ONE_OF. Empty in an answer when they were deleted (D-91), and then refused if it is sent back`,
+      description: `The ${name}s, a set with no order; several only with ONE_OF and NOT_ONE_OF. Empty in an answer when they were deleted (D-91), and then refused if it is sent back`,
     });
 
 const oneIdRefused = (
-  field: 'payeeIds' | 'accountIds',
+  { field }: References,
   operator: RuleReferenceOperator,
 ) => ({
   code: 'custom' as const,
@@ -114,11 +122,11 @@ const payeeConditionSchema = z
   .object({
     field: z.literal(RuleConditionField.PAYEE),
     operator: z.enum(REFERENCE_OPERATORS),
-    payeeIds: referencesSchema('payee'),
+    payeeIds: referencesSchema(REFERENCES.PAYEE),
   })
   .superRefine(({ operator, payeeIds }, context) => {
     if (!takesSeveral(operator) && payeeIds.length > 1) {
-      context.addIssue(oneIdRefused('payeeIds', operator));
+      context.addIssue(oneIdRefused(REFERENCES.PAYEE, operator));
     }
   });
 
@@ -126,11 +134,11 @@ const accountConditionSchema = z
   .object({
     field: z.literal(RuleConditionField.ACCOUNT),
     operator: z.enum(REFERENCE_OPERATORS),
-    accountIds: referencesSchema('account'),
+    accountIds: referencesSchema(REFERENCES.ACCOUNT),
   })
   .superRefine(({ operator, accountIds }, context) => {
     if (!takesSeveral(operator) && accountIds.length > 1) {
-      context.addIssue(oneIdRefused('accountIds', operator));
+      context.addIssue(oneIdRefused(REFERENCES.ACCOUNT, operator));
     }
   });
 

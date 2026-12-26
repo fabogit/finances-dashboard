@@ -59,7 +59,14 @@ export interface SetByRule<T> {
 }
 
 /** The fields of a transaction that rules set. */
-export type RuleSettableField = 'payeeId' | 'categoryId' | 'notes';
+export const RuleSettableField = {
+  PAYEE: 'payeeId',
+  CATEGORY: 'categoryId',
+  NOTES: 'notes',
+} as const satisfies Record<string, keyof RuleCandidate>;
+
+export type RuleSettableField =
+  (typeof RuleSettableField)[keyof typeof RuleSettableField];
 
 /** What the rules give to a transaction; null where no rule sets the field. */
 export interface RuleOutcome extends Record<
@@ -160,13 +167,14 @@ function* evaluating(
     for (const action of rule.actions) {
       switch (action.type) {
         case RuleActionType.SET_PAYEE:
-          set('payeeId', action.payeeId);
+          set(RuleSettableField.PAYEE, action.payeeId);
           break;
         case RuleActionType.SET_CATEGORY:
-          if (candidate.isOnBudget) set('categoryId', action.categoryId);
+          if (candidate.isOnBudget)
+            set(RuleSettableField.CATEGORY, action.categoryId);
           break;
         case RuleActionType.SET_NOTES:
-          set('notes', action.notes);
+          set(RuleSettableField.NOTES, action.notes);
           break;
         case RuleActionType.TRANSFER_TO:
           outcome.transferAccountId ??= {

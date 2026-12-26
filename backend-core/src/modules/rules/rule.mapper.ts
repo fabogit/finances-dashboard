@@ -98,13 +98,13 @@ function toCondition(row: ConditionRow): ConditionDefinition {
       return {
         field: row.field,
         operator: row.operator as RuleReferenceOperator,
-        payeeIds: idsOf(row, 'payeeId'),
+        payeeIds: idsOf(row, ({ payeeId }) => payeeId),
       };
     case RuleConditionField.ACCOUNT:
       return {
         field: row.field,
         operator: row.operator as RuleReferenceOperator,
-        accountIds: idsOf(row, 'accountId'),
+        accountIds: idsOf(row, ({ accountId }) => accountId),
       };
     case RuleConditionField.AMOUNT:
     case RuleConditionField.AMOUNT_IN:
@@ -152,9 +152,12 @@ function toAction(row: ActionRow): ActionDefinition {
 }
 
 /** The payees or the accounts of a condition, in order of id. */
-function idsOf(row: ConditionRow, column: 'payeeId' | 'accountId'): string[] {
+function idsOf(
+  row: ConditionRow,
+  idOf: (reference: ConditionRow['references'][number]) => string | null,
+): string[] {
   return row.references
-    .map((reference) => reference[column])
+    .map(idOf)
     .filter((id) => id !== null)
     .toSorted();
 }
