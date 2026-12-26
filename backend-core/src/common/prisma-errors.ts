@@ -7,6 +7,16 @@ import { Prisma } from '@prisma/client';
  * an error of its domain (a name already taken) reads it the same way.
  */
 
+/** The codes of the errors of Prisma that code compares, by what they mean. */
+export const PrismaErrorCode = {
+  UNIQUE_CONSTRAINT: 'P2002',
+  FOREIGN_KEY: 'P2003',
+  RAW_QUERY: 'P2010',
+  RECORD_NOT_FOUND: 'P2025',
+  TRANSACTION_API: 'P2028',
+  TRANSACTION_CONFLICT: 'P2034',
+} as const;
+
 /**
  * The PostgreSQL error code (SQLSTATE) behind a Prisma error, as the driver
  * adapter of Prisma 7 reports it; undefined when the error did not come from
@@ -60,6 +70,12 @@ export function uniqueFieldsOf(
 }
 
 /**
+ * The fields of the constraint that keeps a name unique per user, as
+ * `uniqueFieldsOf` names them (D-79).
+ */
+export const USER_NAME_KEY_FIELDS = 'userId, nameKey';
+
+/**
  * Whether a write failed on the unique constraint of `model` with `fields`
  * (P2002), named as `uniqueFieldsOf` names them.
  */
@@ -70,7 +86,7 @@ export function isUniqueConflict(
 ): boolean {
   return (
     error instanceof Prisma.PrismaClientKnownRequestError &&
-    error.code === 'P2002' &&
+    error.code === PrismaErrorCode.UNIQUE_CONSTRAINT &&
     error.meta?.modelName === model &&
     uniqueFieldsOf(error) === fields
   );
@@ -83,7 +99,7 @@ export function isUniqueConflict(
 export function isRecordMissing(error: unknown): boolean {
   return (
     error instanceof Prisma.PrismaClientKnownRequestError &&
-    error.code === 'P2025'
+    error.code === PrismaErrorCode.RECORD_NOT_FOUND
   );
 }
 

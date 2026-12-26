@@ -1,8 +1,14 @@
-import {
+import type {
   ConflictException,
   NotFoundException,
   UnprocessableEntityException,
 } from '@nestjs/common';
+import { AccountErrorCode } from '../../common/api-error-codes.js';
+import {
+  conflict,
+  notFound,
+  unprocessable,
+} from '../../common/api-exceptions.js';
 import { ResourceBusyException } from '../../common/resource-busy.js';
 
 /**
@@ -63,7 +69,7 @@ export class AccountBusyError extends Error {
  * for both, so it tells nothing about other users' rows (D-48, D-130).
  */
 export function accountNotFound(): NotFoundException {
-  return new NotFoundException('Account not found', 'ACCOUNT_NOT_FOUND');
+  return notFound('Account not found', AccountErrorCode.ACCOUNT_NOT_FOUND);
 }
 
 /**
@@ -72,9 +78,9 @@ export function accountNotFound(): NotFoundException {
  */
 export function accountClosed(name?: string): ConflictException {
   const account = name === undefined ? 'The account' : `The account "${name}"`;
-  return new ConflictException(
+  return conflict(
     `${account} is closed: reopen it first (D-115)`,
-    'ACCOUNT_CLOSED',
+    AccountErrorCode.ACCOUNT_CLOSED,
   );
 }
 
@@ -84,9 +90,9 @@ export function accountClosed(name?: string): ConflictException {
  * closed account. The user moves or deletes that transaction first.
  */
 export function accountHasFutureTransactions(today: string): ConflictException {
-  return new ConflictException(
+  return conflict(
     `The account has a transaction dated after today, ${today}: move it to today or earlier, or delete it, then close the account`,
-    'ACCOUNT_HAS_FUTURE_TRANSACTIONS',
+    AccountErrorCode.ACCOUNT_HAS_FUTURE_TRANSACTIONS,
   );
 }
 
@@ -94,9 +100,9 @@ export function accountHasFutureTransactions(today: string): ConflictException {
 export function transferAccountRequired(
   balance: number,
 ): UnprocessableEntityException {
-  return new UnprocessableEntityException(
+  return unprocessable(
     `transferAccountId: the account has a balance of ${balance} cents to move to another account (D-63)`,
-    'TRANSFER_ACCOUNT_REQUIRED',
+    AccountErrorCode.TRANSFER_ACCOUNT_REQUIRED,
   );
 }
 
@@ -107,9 +113,9 @@ export function transferAccountRequired(
  * (D-147). The other way round, into the budget, it is not.
  */
 export function closingCategoryRequired(): UnprocessableEntityException {
-  return new UnprocessableEntityException(
+  return unprocessable(
     'categoryId: the balance leaves the budget for an off-budget account, so the closing transfer needs a category (D-147)',
-    'CATEGORY_REQUIRED',
+    AccountErrorCode.CATEGORY_REQUIRED,
   );
 }
 
@@ -118,9 +124,9 @@ export function closingCategoryRequired(): UnprocessableEntityException {
  * no closing transfer can carry it; no value of the body changes that.
  */
 export function closingBalanceOutOfRange(balance: number): ConflictException {
-  return new ConflictException(
+  return conflict(
     `The balance of ${balance} cents does not fit in the amount of a transaction (D-59): it cannot be moved by one closing transfer`,
-    'CLOSING_BALANCE_OUT_OF_RANGE',
+    AccountErrorCode.CLOSING_BALANCE_OUT_OF_RANGE,
   );
 }
 
@@ -130,9 +136,9 @@ export function closingBalanceOutOfRange(balance: number): ConflictException {
  * Net Worth: it is closed instead, or deleted by force (D-63, D-80).
  */
 export function accountHasTransactions(): ConflictException {
-  return new ConflictException(
+  return conflict(
     'The account has transactions, or a starting balance other than 0: close it, or delete it with its transactions by a forced deletion (D-63, D-80)',
-    'ACCOUNT_HAS_TRANSACTIONS',
+    AccountErrorCode.ACCOUNT_HAS_TRANSACTIONS,
   );
 }
 
@@ -144,9 +150,9 @@ export function accountHasTransactions(): ConflictException {
  */
 export function accountHasGoal(names: string[]): ConflictException {
   const goals = names.map((name) => `"${name}"`).join(', ');
-  return new ConflictException(
+  return conflict(
     `The savings ${names.length === 1 ? 'goal' : 'goals'} ${goals} ${names.length === 1 ? 'uses' : 'use'} this account: move ${names.length === 1 ? 'it' : 'them'} to another account or delete ${names.length === 1 ? 'it' : 'them'} first (D-106)`,
-    'ACCOUNT_HAS_GOAL',
+    AccountErrorCode.ACCOUNT_HAS_GOAL,
   );
 }
 
@@ -158,9 +164,9 @@ export function startingBalanceAfterTransaction(
   transactionDate: string,
   date: string,
 ): UnprocessableEntityException {
-  return new UnprocessableEntityException(
+  return unprocessable(
     `date: the account has a transaction dated ${transactionDate}, before ${date}; no transaction may be dated before the starting balance (D-65)`,
-    'STARTING_BALANCE_AFTER_TRANSACTION',
+    AccountErrorCode.STARTING_BALANCE_AFTER_TRANSACTION,
   );
 }
 
@@ -169,9 +175,9 @@ export function dateBeforeStartingBalance(
   date: string,
   start: string,
 ): UnprocessableEntityException {
-  return new UnprocessableEntityException(
+  return unprocessable(
     `date: ${date} is before the starting balance of ${start} (D-65)`,
-    'DATE_BEFORE_STARTING_BALANCE',
+    AccountErrorCode.DATE_BEFORE_STARTING_BALANCE,
   );
 }
 
@@ -179,9 +185,9 @@ export function dateBeforeStartingBalance(
 export function adjustmentOutOfRange(
   difference: number,
 ): UnprocessableEntityException {
-  return new UnprocessableEntityException(
+  return unprocessable(
     `balance: the difference of ${difference} cents does not fit in the amount of a transaction (D-59)`,
-    'ADJUSTMENT_OUT_OF_RANGE',
+    AccountErrorCode.ADJUSTMENT_OUT_OF_RANGE,
   );
 }
 
@@ -193,6 +199,6 @@ export function adjustmentOutOfRange(
 export function accountBusy(): ResourceBusyException {
   return new ResourceBusyException(
     'The account is busy with another write: retry (D-139)',
-    'ACCOUNT_BUSY',
+    AccountErrorCode.ACCOUNT_BUSY,
   );
 }

@@ -21,6 +21,8 @@ import {
   SwaggerModule,
 } from '@nestjs/swagger';
 import helmet from 'helmet';
+import { RequestErrorCode } from './common/api-error-codes.js';
+import { forbidden } from './common/api-exceptions.js';
 import { isAllowedHost } from './common/allowed-hosts.js';
 import { Env } from './common/env.schema.js';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter.js';
@@ -100,7 +102,7 @@ export function configureApp(app: NestNodeApplication): void {
       ) => {
         next(
           error instanceof ForbiddenException
-            ? new ForbiddenException(error.message, 'CROSS_SITE_REQUEST')
+            ? forbidden(error.message, RequestErrorCode.CROSS_SITE_REQUEST)
             : error,
         );
       },
@@ -120,9 +122,9 @@ export function configureApp(app: NestNodeApplication): void {
       next(
         isAllowedHost(req.headers.host, allowedHosts)
           ? undefined
-          : new ForbiddenException(
+          : forbidden(
               'This host is not allowed: ALLOWED_HOSTS names the others the core answers',
-              'HOST_NOT_ALLOWED',
+              RequestErrorCode.HOST_NOT_ALLOWED,
             ),
       );
     },

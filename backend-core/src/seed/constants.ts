@@ -3,7 +3,20 @@
  * (documents/development/seed.md). Each profile is built by its own module in
  * `profiles/`, whose JSDoc says what it contains and why.
  */
-export const SEED_PROFILES = ['empty', 'minimal', 'demo', 'edge'] as const;
+export const SeedProfile = {
+  EMPTY: 'empty',
+  MINIMAL: 'minimal',
+  DEMO: 'demo',
+  EDGE: 'edge',
+} as const;
+
+/** Every profile, in that order: what the command accepts. */
+export const SEED_PROFILES = [
+  SeedProfile.EMPTY,
+  SeedProfile.MINIMAL,
+  SeedProfile.DEMO,
+  SeedProfile.EDGE,
+] as const;
 
 /** The name of a profile. */
 export type SeedProfile = (typeof SEED_PROFILES)[number];

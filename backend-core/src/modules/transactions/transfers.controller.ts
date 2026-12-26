@@ -7,6 +7,12 @@ import {
   SerializeOptions,
 } from '@nestjs/common';
 import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import {
+  AccountErrorCode,
+  CategoryErrorCode,
+  FilterErrorCode,
+  TransactionErrorCode,
+} from '../../common/api-error-codes.js';
 import { ApiTransactionErrors } from './api-transaction-errors.decorator.js';
 import { createTransferSchema } from './dto/create-transfer.dto.js';
 import { linkTransferSchema } from './dto/link-transfer.dto.js';
@@ -37,15 +43,15 @@ export class TransfersController {
     standardSchema: transferPairSchema,
   })
   @ApiTransactionErrors(
-    'UNKNOWN_ACCOUNT',
-    'UNKNOWN_CATEGORY',
-    'TRANSFER_SAME_ACCOUNT',
-    'DATE_BEFORE_STARTING_BALANCE',
-    'COUNTERPART_BEFORE_STARTING_BALANCE',
-    'CATEGORY_NOT_ALLOWED',
-    'ACCOUNT_CLOSED',
-    'DB_FOREIGN_KEY',
-    'ACCOUNT_BUSY',
+    AccountErrorCode.UNKNOWN_ACCOUNT,
+    CategoryErrorCode.UNKNOWN_CATEGORY,
+    TransactionErrorCode.TRANSFER_SAME_ACCOUNT,
+    AccountErrorCode.DATE_BEFORE_STARTING_BALANCE,
+    TransactionErrorCode.COUNTERPART_BEFORE_STARTING_BALANCE,
+    TransactionErrorCode.CATEGORY_NOT_ALLOWED,
+    AccountErrorCode.ACCOUNT_CLOSED,
+    FilterErrorCode.DB_FOREIGN_KEY,
+    AccountErrorCode.ACCOUNT_BUSY,
   )
   create(
     @Body({ schema: createTransferSchema }) dto: CreateTransferDto,
@@ -63,18 +69,18 @@ export class TransfersController {
     standardSchema: transferPairSchema,
   })
   @ApiTransactionErrors(
-    'UNKNOWN_TRANSACTION',
-    'UNKNOWN_ACCOUNT',
-    'UNKNOWN_CATEGORY',
-    'NOT_TRANSFERABLE',
-    'TRANSFER_SAME_ACCOUNT',
-    'TRANSFER_AMOUNT_ZERO',
-    'TRANSFER_AMOUNT_OUT_OF_RANGE',
-    'COUNTERPART_BEFORE_STARTING_BALANCE',
-    'CATEGORY_NOT_ALLOWED',
-    'ACCOUNT_CLOSED',
-    'DB_FOREIGN_KEY',
-    'ACCOUNT_BUSY',
+    TransactionErrorCode.UNKNOWN_TRANSACTION,
+    AccountErrorCode.UNKNOWN_ACCOUNT,
+    CategoryErrorCode.UNKNOWN_CATEGORY,
+    TransactionErrorCode.NOT_TRANSFERABLE,
+    TransactionErrorCode.TRANSFER_SAME_ACCOUNT,
+    TransactionErrorCode.TRANSFER_AMOUNT_ZERO,
+    TransactionErrorCode.TRANSFER_AMOUNT_OUT_OF_RANGE,
+    TransactionErrorCode.COUNTERPART_BEFORE_STARTING_BALANCE,
+    TransactionErrorCode.CATEGORY_NOT_ALLOWED,
+    AccountErrorCode.ACCOUNT_CLOSED,
+    FilterErrorCode.DB_FOREIGN_KEY,
+    AccountErrorCode.ACCOUNT_BUSY,
   )
   fromTransaction(
     @Body({ schema: transferFromTransactionSchema })
@@ -94,13 +100,13 @@ export class TransfersController {
     standardSchema: transferPairSchema,
   })
   @ApiTransactionErrors(
-    'UNKNOWN_TRANSACTION',
-    'NOT_TRANSFERABLE',
-    'TRANSFER_SAME_ACCOUNT',
-    'AMOUNTS_NOT_OPPOSITE',
-    'NOTES_DIFFER',
-    'ACCOUNT_CLOSED',
-    'ACCOUNT_BUSY',
+    TransactionErrorCode.UNKNOWN_TRANSACTION,
+    TransactionErrorCode.NOT_TRANSFERABLE,
+    TransactionErrorCode.TRANSFER_SAME_ACCOUNT,
+    TransactionErrorCode.AMOUNTS_NOT_OPPOSITE,
+    TransactionErrorCode.NOTES_DIFFER,
+    AccountErrorCode.ACCOUNT_CLOSED,
+    AccountErrorCode.ACCOUNT_BUSY,
   )
   link(
     @Body({ schema: linkTransferSchema }) dto: LinkTransferDto,

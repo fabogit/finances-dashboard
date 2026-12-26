@@ -11,6 +11,12 @@ import {
   SerializeOptions,
 } from '@nestjs/common';
 import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import {
+  AccountErrorCode,
+  CategoryErrorCode,
+  PayeeErrorCode,
+  RuleErrorCode,
+} from '../../common/api-error-codes.js';
 import { pathIdSchema } from '../../common/id.schema.js';
 import { ApiRuleErrors } from './api-rule-errors.decorator.js';
 import { createRuleSchema } from './dto/create-rule.dto.js';
@@ -21,7 +27,6 @@ import { ruleResponseSchema } from './dto/rule-response.dto.js';
 import type { RuleResponse } from './dto/rule-response.dto.js';
 import { updateRuleSchema } from './dto/update-rule.dto.js';
 import type { UpdateRuleDto } from './dto/update-rule.dto.js';
-import { RuleErrorCode } from './rules.errors.js';
 import { RulesService } from './rules.service.js';
 
 /** The rules of the user, in order (rules-payees.md § Rules). */
@@ -54,9 +59,9 @@ export class RulesController {
     standardSchema: ruleResponseSchema,
   })
   @ApiRuleErrors(
-    RuleErrorCode.UNKNOWN_ACCOUNT,
-    RuleErrorCode.UNKNOWN_CATEGORY,
-    RuleErrorCode.UNKNOWN_PAYEE,
+    AccountErrorCode.UNKNOWN_ACCOUNT,
+    CategoryErrorCode.UNKNOWN_CATEGORY,
+    PayeeErrorCode.UNKNOWN_PAYEE,
     RuleErrorCode.RULES_BUSY,
   )
   create(
@@ -76,9 +81,9 @@ export class RulesController {
   })
   @ApiRuleErrors(
     RuleErrorCode.RULE_NOT_FOUND,
-    RuleErrorCode.UNKNOWN_ACCOUNT,
-    RuleErrorCode.UNKNOWN_CATEGORY,
-    RuleErrorCode.UNKNOWN_PAYEE,
+    AccountErrorCode.UNKNOWN_ACCOUNT,
+    CategoryErrorCode.UNKNOWN_CATEGORY,
+    PayeeErrorCode.UNKNOWN_PAYEE,
     RuleErrorCode.RULES_BUSY,
   )
   update(

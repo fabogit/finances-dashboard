@@ -1,16 +1,17 @@
 import { applyDecorators, HttpStatus, UseInterceptors } from '@nestjs/common';
 import { ApiBody, ApiConsumes } from '@nestjs/swagger';
+import { UploadErrorCode } from '../api-error-codes.js';
 import { apiErrorsOf } from '../decorators/api-errors.decorator.js';
 import { UPLOAD_LIMIT_PLACEHOLDER } from './upload-limit.js';
 import { UploadInterceptor } from './upload.interceptor.js';
 
 const ApiUploadErrors = apiErrorsOf({
-  UPLOAD_LENGTH_REQUIRED: {
+  [UploadErrorCode.UPLOAD_LENGTH_REQUIRED]: {
     status: HttpStatus.LENGTH_REQUIRED,
     description:
       'The request does not declare its size in `Content-Length`: it was sent in chunks, or has no body',
   },
-  UPLOAD_TOO_LARGE: {
+  [UploadErrorCode.UPLOAD_TOO_LARGE]: {
     status: HttpStatus.PAYLOAD_TOO_LARGE,
     description: `The file is over the limit of ${UPLOAD_LIMIT_PLACEHOLDER}, or the form is over it with its other fields. When the declared size is far over, the connection is closed before the body is read`,
   },
@@ -36,6 +37,9 @@ export function FileUpload(field: string) {
         properties: { [field]: { type: 'string', format: 'binary' } },
       },
     }),
-    ApiUploadErrors('UPLOAD_LENGTH_REQUIRED', 'UPLOAD_TOO_LARGE'),
+    ApiUploadErrors(
+      UploadErrorCode.UPLOAD_LENGTH_REQUIRED,
+      UploadErrorCode.UPLOAD_TOO_LARGE,
+    ),
   );
 }

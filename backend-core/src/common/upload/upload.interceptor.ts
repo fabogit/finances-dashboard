@@ -1,9 +1,7 @@
 import {
-  BadRequestException,
   CallHandler,
   ExecutionContext,
   HttpException,
-  HttpStatus,
   Inject,
   mixin,
   NestInterceptor,
@@ -14,6 +12,12 @@ import { ConfigService } from '@nestjs/config';
 import { FileInterceptor } from '@nestjs/platform-node';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { Observable, throwError } from 'rxjs';
+import { UploadErrorCode } from '../api-error-codes.js';
+import {
+  badRequest,
+  lengthRequired,
+  payloadTooLarge,
+} from '../api-exceptions.js';
 import type { Env } from '../env.schema.js';
 import { closeAfterReply } from './close-unread.js';
 import { formatUploadLimit } from './upload-limit.js';
@@ -90,13 +94,9 @@ export function UploadInterceptor(field: string): Type<NestInterceptor> {
     /** The error for a declared size, or none if the form can be read. */
     private refusalOf(length: string | undefined): HttpException | undefined {
       if (length === undefined) {
-        return new HttpException(
-          HttpException.createBody(
-            'An upload must declare its size in Content-Length',
-            'UPLOAD_LENGTH_REQUIRED',
-            HttpStatus.LENGTH_REQUIRED,
-          ),
-          HttpStatus.LENGTH_REQUIRED,
+        return lengthRequired(
+          'An upload must declare its size in Content-Length',
+          UploadErrorCode.UPLOAD_LENGTH_REQUIRED,
         );
       }
       return Number(length) > this.maxBytes + UPLOAD_FORM_MARGIN_BYTES
@@ -105,14 +105,14 @@ export function UploadInterceptor(field: string): Type<NestInterceptor> {
     }
 
     private tooLarge(): HttpException {
-      return new PayloadTooLargeException(
+      return payloadTooLarge(
         `The upload is over the limit of ${formatUploadLimit(this.maxBytes)}`,
-        'UPLOAD_TOO_LARGE',
+        UploadErrorCode.UPLOAD_TOO_LARGE,
       );
     }
 
     private notOneFile(cause?: unknown): HttpException {
-      return new BadRequestException(
+      return badRequest(
         `The body must be a form (multipart/form-data) with one file, in the field \`${field}\`, and no text over ${formatUploadLimit(UPLOAD_FORM_MARGIN_BYTES)}`,
         { cause },
       );

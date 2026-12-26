@@ -1,9 +1,17 @@
-import {
+import type {
   ConflictException,
   NotFoundException,
   UnprocessableEntityException,
 } from '@nestjs/common';
+import { CategoryErrorCode } from '../../common/api-error-codes.js';
+import {
+  conflict,
+  notFound,
+  unprocessable,
+} from '../../common/api-exceptions.js';
 import { ResourceBusyException } from '../../common/resource-busy.js';
+import type { DeletionRequestDto } from './dto/deletion-request.dto.js';
+import type { UpdateCategoryDto } from './dto/update-category.dto.js';
 
 /**
  * Errors of the categories module. The repository throws domain errors, which
@@ -53,15 +61,15 @@ export class CategoryBusyError extends Error {
 export function categoryBusy(): ResourceBusyException {
   return new ResourceBusyException(
     'The category is busy with another write: retry',
-    'CATEGORY_BUSY',
+    CategoryErrorCode.CATEGORY_BUSY,
   );
 }
 
 /** A group name is unique per user, ignoring case and surrounding spaces (D-79). */
 export function categoryGroupNameTaken(): ConflictException {
-  return new ConflictException(
+  return conflict(
     'name: a category group with this name already exists',
-    'CATEGORY_GROUP_NAME_TAKEN',
+    CategoryErrorCode.CATEGORY_GROUP_NAME_TAKEN,
   );
 }
 
@@ -75,9 +83,9 @@ export class CategoryNameTakenError extends Error {
 
 /** A category name is unique within its group, ignoring case (D-75). */
 export function categoryNameTaken(): ConflictException {
-  return new ConflictException(
+  return conflict(
     'name: the group already has a category with this name',
-    'CATEGORY_NAME_TAKEN',
+    CategoryErrorCode.CATEGORY_NAME_TAKEN,
   );
 }
 
@@ -87,17 +95,17 @@ export function categoryNameTaken(): ConflictException {
  * case (D-48).
  */
 export function unknownGroup(): UnprocessableEntityException {
-  return new UnprocessableEntityException(
+  return unprocessable(
     'groupId: no category group of the user has this id',
-    'UNKNOWN_GROUP',
+    CategoryErrorCode.UNKNOWN_GROUP,
   );
 }
 
 /** The 50/30/20 split classifies spending, not income (D-142). */
 export function expenseTypeOnIncome(): UnprocessableEntityException {
-  return new UnprocessableEntityException(
+  return unprocessable(
     'expenseType: only a category of a spending group has a 50/30/20 classification',
-    'EXPENSE_TYPE_ON_INCOME',
+    CategoryErrorCode.EXPENSE_TYPE_ON_INCOME,
   );
 }
 
@@ -106,16 +114,25 @@ export function expenseTypeOnIncome(): UnprocessableEntityException {
  * answer for both, so it tells nothing about other users' rows (D-48, D-130).
  */
 export function categoryGroupNotFound(): NotFoundException {
-  return new NotFoundException(
+  return notFound(
     'Category group not found',
-    'CATEGORY_GROUP_NOT_FOUND',
+    CategoryErrorCode.CATEGORY_GROUP_NOT_FOUND,
   );
 }
 
 /** The category of the path does not exist, or belongs to another user (D-48). */
 export function categoryNotFound(): NotFoundException {
-  return new NotFoundException('Category not found', 'CATEGORY_NOT_FOUND');
+  return notFound('Category not found', CategoryErrorCode.CATEGORY_NOT_FOUND);
 }
+
+/** The fields of a body that can ask to cross the income/spending line. */
+export const CrossingField = {
+  GROUP: 'groupId',
+  TARGET: 'targetCategoryId',
+} as const satisfies Record<
+  string,
+  keyof UpdateCategoryDto | keyof DeletionRequestDto
+>;
 
 /**
  * A category never crosses the income/spending line: past income would
@@ -123,15 +140,15 @@ export function categoryNotFound(): NotFoundException {
  * it: the group of a move, or the target of a deletion.
  */
 export function incomeSpendingMismatch(
-  field: 'groupId' | 'targetCategoryId',
+  field: (typeof CrossingField)[keyof typeof CrossingField],
 ): UnprocessableEntityException {
   const what =
-    field === 'groupId'
+    field === CrossingField.GROUP
       ? 'a category never moves between an income group and a spending group'
       : 'a deletion never moves the contents of a category across the income/spending line';
-  return new UnprocessableEntityException(
+  return unprocessable(
     `${field}: ${what} (D-74)`,
-    'INCOME_SPENDING_MISMATCH',
+    CategoryErrorCode.INCOME_SPENDING_MISMATCH,
   );
 }
 
@@ -141,24 +158,24 @@ export function incomeSpendingMismatch(
  * (D-48).
  */
 export function unknownDeletionTarget(): UnprocessableEntityException {
-  return new UnprocessableEntityException(
+  return unprocessable(
     'targetCategoryId: no category of the user has this id',
-    'UNKNOWN_DELETION_TARGET',
+    CategoryErrorCode.UNKNOWN_DELETION_TARGET,
   );
 }
 
 /** The target of a deletion is the category being deleted (D-29). */
 export function deletionTargetIsSelf(): UnprocessableEntityException {
-  return new UnprocessableEntityException(
+  return unprocessable(
     'targetCategoryId: the target is the category being deleted',
-    'DELETION_TARGET_IS_SELF',
+    CategoryErrorCode.DELETION_TARGET_IS_SELF,
   );
 }
 
 /** The target of a group deletion is one of the categories it deletes (D-77). */
 export function deletionTargetInGroup(): UnprocessableEntityException {
-  return new UnprocessableEntityException(
+  return unprocessable(
     'targetCategoryId: the target is in the group being deleted',
-    'DELETION_TARGET_IN_GROUP',
+    CategoryErrorCode.DELETION_TARGET_IN_GROUP,
   );
 }

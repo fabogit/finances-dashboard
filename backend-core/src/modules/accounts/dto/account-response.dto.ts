@@ -1,3 +1,4 @@
+import { TransactionKind } from '@prisma/client';
 import { z } from 'zod';
 import { calendarDateSchema } from '../../../common/calendar-date.js';
 import { balanceSchema, centsSchema } from '../../../common/money.schema.js';
@@ -79,7 +80,7 @@ export const adjustmentSchema = z
   .object({
     id: z.uuid(),
     kind: z
-      .literal('ADJUSTMENT')
+      .literal(TransactionKind.ADJUSTMENT)
       .meta({ description: 'The kind of the transaction written' }),
     amount: centsSchema,
     date: calendarDateSchema,

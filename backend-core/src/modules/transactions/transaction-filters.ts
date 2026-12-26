@@ -1,4 +1,5 @@
 import { Prisma, TransactionKind } from '@prisma/client';
+import { TransactionField } from './dto/transaction-fields.js';
 import { CalendarDate, toDbDate } from '../../common/calendar-date.js';
 import { SearchPosition } from './search-cursor.js';
 
@@ -51,9 +52,10 @@ export function transactionsWhere(
     });
   }
   if (filters.categoryIds) {
-    where.push(oneOf('categoryId', filters.categoryIds));
+    where.push(oneOf(TransactionField.CATEGORY, filters.categoryIds));
   }
-  if (filters.payeeIds) where.push(oneOf('payeeId', filters.payeeIds));
+  if (filters.payeeIds)
+    where.push(oneOf(TransactionField.PAYEE, filters.payeeIds));
   if (filters.amountMin !== undefined || filters.amountMax !== undefined) {
     where.push({
       amount: { gte: filters.amountMin, lte: filters.amountMax },
@@ -92,7 +94,7 @@ export function transactionsWhere(
  * `null` is among them.
  */
 function oneOf(
-  field: 'categoryId' | 'payeeId',
+  field: typeof TransactionField.CATEGORY | typeof TransactionField.PAYEE,
   ids: (string | null)[],
 ): Prisma.TransactionWhereInput {
   const present = ids.filter((id): id is string => id !== null);

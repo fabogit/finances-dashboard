@@ -27,26 +27,7 @@ export interface BootstrapGroup {
   readonly categories: readonly BootstrapCategory[];
 }
 
-/**
- * The groups and categories every new user starts with (D-28, D-134, CAT-8).
- * This file defines the list (D-134): the names are the ones the examples of
- * the spec use ("Food › Groceries", "Bank › Fees", "Savings › Interest",
- * "Home › Other", "Car › Other"), in English like the rest of the product.
- *
- * - One income group; every other group is spending (D-74).
- * - `Other`, in every spending group except `Savings`, is where a transaction
- *   goes when nothing fits, and the category the specs use to talk about names
- *   that repeat across groups (CAT-12).
- * - `expenseType` is set where the 50/30/20 split is obvious (rent, utilities,
- *   groceries are needs; restaurants, travel, subscriptions are wants; saving
- *   and investing are savings) and left out elsewhere.
- * - `Savings` is a spending group: money moved there is not income, and
- *   `Interest` is the category of the interest a savings account credits.
- *
- * The seed generator creates this list for every profile; the application can
- * create it when it creates a user.
- */
-export const BOOTSTRAP_CATEGORY_GROUPS: readonly BootstrapGroup[] = [
+const GROUPS = [
   {
     name: 'Income',
     isIncome: true,
@@ -149,4 +130,32 @@ export const BOOTSTRAP_CATEGORY_GROUPS: readonly BootstrapGroup[] = [
       { name: 'Other', systemKey: 'BANK_OTHER' },
     ],
   },
-];
+] as const satisfies readonly BootstrapGroup[];
+
+/**
+ * The `systemKey` of a category of the list: a key that is not in it does not
+ * compile where this type is asked for.
+ */
+export type SystemKey =
+  (typeof GROUPS)[number]['categories'][number]['systemKey'];
+
+/**
+ * The groups and categories every new user starts with (D-28, D-134, CAT-8).
+ * This file defines the list (D-134): the names are the ones the examples of
+ * the spec use ("Food › Groceries", "Bank › Fees", "Savings › Interest",
+ * "Home › Other", "Car › Other"), in English like the rest of the product.
+ *
+ * - One income group; every other group is spending (D-74).
+ * - `Other`, in every spending group except `Savings`, is where a transaction
+ *   goes when nothing fits, and the category the specs use to talk about names
+ *   that repeat across groups (CAT-12).
+ * - `expenseType` is set where the 50/30/20 split is obvious (rent, utilities,
+ *   groceries are needs; restaurants, travel, subscriptions are wants; saving
+ *   and investing are savings) and left out elsewhere.
+ * - `Savings` is a spending group: money moved there is not income, and
+ *   `Interest` is the category of the interest a savings account credits.
+ *
+ * The seed generator creates this list for every profile; the application can
+ * create it when it creates a user.
+ */
+export const BOOTSTRAP_CATEGORY_GROUPS: readonly BootstrapGroup[] = GROUPS;

@@ -4,6 +4,7 @@ import { ClsService } from 'nestjs-cls';
 import {
   isRecordMissing,
   isUniqueConflict,
+  USER_NAME_KEY_FIELDS,
 } from '../../common/prisma-errors.js';
 import {
   isRowLockBusy,
@@ -29,10 +30,19 @@ type ScopedTransaction = Parameters<
 /** The scoped client, or the scoped client inside an interactive `$transaction`. */
 type ScopedClient = PrismaService | ScopedTransaction;
 
+/** How a lock holds a row: written, or only kept from being deleted. */
+const LockMode = { UPDATE: 'UPDATE', KEY_SHARE: 'KEY SHARE' } as const;
+
+/**
+ * The fields of the constraint that keeps a category name unique in its group,
+ * as `uniqueFieldsOf` names them (D-75).
+ */
+const GROUP_NAME_KEY_FIELDS = 'userId, groupId, nameKey';
+
 /** Rows to lock in one mode: `FOR UPDATE`, or `FOR KEY SHARE` for a target. */
 interface LockRequest {
   ids: string[];
-  mode: 'UPDATE' | 'KEY SHARE';
+  mode: (typeof LockMode)[keyof typeof LockMode];
   /** Only the rows still in this group, for the categories of a group. */
   groupId?: string;
 }
@@ -134,7 +144,8 @@ export class CategoriesRepository {
   /** The user of the request context (D-128). */
   private userId(operation: string): string {
     const userId = this.cls.get('userId');
-    if (!userId) throw new MissingUserContextError('Category', operation);
+    if (!userId)
+      throw new MissingUserContextError(Prisma.ModelName.Category, operation);
     return userId;
   }
 
@@ -145,7 +156,13 @@ export class CategoriesRepository {
         data: { userId: this.userId('createGroup'), ...input },
       });
     } catch (error) {
-      if (isUniqueConflict(error, 'CategoryGroup', 'userId, nameKey')) {
+      if (
+        isUniqueConflict(
+          error,
+          Prisma.ModelName.CategoryGroup,
+          USER_NAME_KEY_FIELDS,
+        )
+      ) {
         throw new CategoryGroupNameTakenError();
       }
       throw error;
@@ -188,7 +205,13 @@ export class CategoriesRepository {
     try {
       return await this.prisma.categoryGroup.update({ where: { id }, data });
     } catch (error) {
-      if (isUniqueConflict(error, 'CategoryGroup', 'userId, nameKey')) {
+      if (
+        isUniqueConflict(
+          error,
+          Prisma.ModelName.CategoryGroup,
+          USER_NAME_KEY_FIELDS,
+        )
+      ) {
         throw new CategoryGroupNameTakenError();
       }
       if (isRecordMissing(error)) throw new CategoryGroupMissingError();
@@ -257,9 +280,9 @@ export class CategoriesRepository {
   ): Promise<T> {
     const userId = this.userId('withCategoryDeletion');
     return this.locking(async (tx) => {
-      const wanted: LockRequest[] = [{ ids: [id], mode: 'UPDATE' }];
+      const wanted: LockRequest[] = [{ ids: [id], mode: LockMode.UPDATE }];
       if (target !== null && target !== id) {
-        wanted.push({ ids: [target], mode: 'KEY SHARE' });
+        wanted.push({ ids: [target], mode: LockMode.KEY_SHARE });
       }
       const locked = await lockInOrder(tx, userId, wanted);
       const category = locked.get(id);
@@ -299,9 +322,10 @@ export class CategoriesRepository {
       });
       const ids = inGroup.map((c) => c.id).filter((id) => id !== target);
       const wanted: LockRequest[] = [
-        { ids, mode: 'UPDATE', groupId: group.id },
+        { ids, mode: LockMode.UPDATE, groupId: group.id },
       ];
-      if (target !== null) wanted.push({ ids: [target], mode: 'KEY SHARE' });
+      if (target !== null)
+        wanted.push({ ids: [target], mode: LockMode.KEY_SHARE });
       const locked = await lockInOrder(tx, userId, wanted);
       const categories = [...locked.values()]
         .filter((c) => c.id !== target)
@@ -395,7 +419,7 @@ async function lockInOrder(
   const locked = new Map<string, LockedCategory>();
   for (const batch of batches) {
     const lock =
-      batch.mode === 'UPDATE'
+      batch.mode === LockMode.UPDATE
         ? Prisma.sql`FOR UPDATE OF c`
         : Prisma.sql`FOR KEY SHARE OF c`;
     const inGroup = batch.groupId
@@ -575,5 +599,9 @@ async function countReferences(
 
 /** Whether a write failed on `(userId, groupId, nameKey)` of `Category`. */
 function isCategoryNameConflict(error: unknown): boolean {
-  return isUniqueConflict(error, 'Category', 'userId, groupId, nameKey');
+  return isUniqueConflict(
+    error,
+    Prisma.ModelName.Category,
+    GROUP_NAME_KEY_FIELDS,
+  );
 }

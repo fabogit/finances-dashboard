@@ -1,3 +1,13 @@
+import type { SystemKey } from '../../common/bootstrap-categories.js';
+import {
+  RuleActionType,
+  RuleOperator,
+  RuleConditionField,
+  RuleConditionsOp,
+  AccountType,
+  SignConvention,
+  GoalStatus,
+} from '@prisma/client';
 import type { SeedOptions } from '../args.js';
 import { categoryLookup, UserBuilder } from '../builder.js';
 import { mergeSeedData, type SeedData } from '../data.js';
@@ -79,11 +89,17 @@ type Demo = ReturnType<typeof populateDemo>;
 function addEdgeCases(b: UserBuilder, demo: Demo): void {
   const { history, accounts } = demo;
   const { start, today } = history;
-  const category = categoryLookup(demo.bootstrap.categories);
+  const category: (key: SystemKey) => string = categoryLookup(
+    demo.bootstrap.categories,
+  );
   const { checking, card, brokerage } = accounts;
 
   // DM-3: 0.10, then +0.20 and -0.30 on the same day: exactly 0.00
-  const penny = b.account({ name: 'Penny', type: 'CASH', isOnBudget: true });
+  const penny = b.account({
+    name: 'Penny',
+    type: AccountType.CASH,
+    isOnBudget: true,
+  });
   b.startingBalance(penny, start, 10);
   b.transaction({ accountId: penny, date: start, amount: 20 });
   b.transaction({ accountId: penny, date: start, amount: -30 });
@@ -180,13 +196,13 @@ function addEdgeCases(b: UserBuilder, demo: Demo): void {
   // BAL-12: an account opened and never used; one that Checking paid into
   const spare = b.account({
     name: 'Spare',
-    type: 'CHECKING',
+    type: AccountType.CHECKING,
     isOnBudget: true,
   });
   b.startingBalance(spare, start, 0);
   const oldCard = b.account({
     name: 'Old card',
-    type: 'CREDIT_CARD',
+    type: AccountType.CREDIT_CARD,
     isOnBudget: true,
   });
   b.startingBalance(oldCard, start, 0);
@@ -204,7 +220,7 @@ function addEdgeCases(b: UserBuilder, demo: Demo): void {
   );
   const closedCard = b.account({
     name: 'Closed card',
-    type: 'CREDIT_CARD',
+    type: AccountType.CREDIT_CARD,
     isOnBudget: true,
     closedAt: closedOn,
   });
@@ -226,41 +242,61 @@ function addEdgeCases(b: UserBuilder, demo: Demo): void {
 
   // CAT-6, RUL-12: a rule that lost its actions; a condition on a deleted payee
   b.rule({
-    conditionsOp: 'ALL',
+    conditionsOp: RuleConditionsOp.ALL,
     conditions: [
       {
-        field: 'DESCRIPTION',
-        operator: 'CONTAINS',
+        field: RuleConditionField.DESCRIPTION,
+        operator: RuleOperator.CONTAINS,
         textValues: ['OLD SUBSCRIPTION'],
       },
     ],
     actions: [],
   });
   b.rule({
-    conditionsOp: 'ALL',
-    conditions: [{ field: 'PAYEE', operator: 'IS', payeeIds: [] }],
-    actions: [{ type: 'SET_CATEGORY', categoryId: category('BAR') }],
+    conditionsOp: RuleConditionsOp.ALL,
+    conditions: [
+      {
+        field: RuleConditionField.PAYEE,
+        operator: RuleOperator.IS,
+        payeeIds: [],
+      },
+    ],
+    actions: [
+      { type: RuleActionType.SET_CATEGORY, categoryId: category('BAR') },
+    ],
   });
 
   // RUL-8, RUL-13: the demo rules point at Deposit, which carries a goal and
   // cannot be deleted (GOL-8). These point at "Old card", which can, so that
   // deleting an account has a rule to act on.
   b.rule({
-    conditionsOp: 'ALL',
+    conditionsOp: RuleConditionsOp.ALL,
     conditions: [
-      { field: 'DESCRIPTION', operator: 'CONTAINS', textValues: ['OLD CARD'] },
+      {
+        field: RuleConditionField.DESCRIPTION,
+        operator: RuleOperator.CONTAINS,
+        textValues: ['OLD CARD'],
+      },
     ],
-    actions: [{ type: 'TRANSFER_TO', accountId: oldCard }],
+    actions: [{ type: RuleActionType.TRANSFER_TO, accountId: oldCard }],
   });
   b.rule({
-    conditionsOp: 'ALL',
-    conditions: [{ field: 'ACCOUNT', operator: 'IS', accountIds: [oldCard] }],
-    actions: [{ type: 'SET_CATEGORY', categoryId: category('BANK_OTHER') }],
+    conditionsOp: RuleConditionsOp.ALL,
+    conditions: [
+      {
+        field: RuleConditionField.ACCOUNT,
+        operator: RuleOperator.IS,
+        accountIds: [oldCard],
+      },
+    ],
+    actions: [
+      { type: RuleActionType.SET_CATEGORY, categoryId: category('BANK_OTHER') },
+    ],
   });
 
   // Goals, one account each (a goal that is not archived owns its account, GOL-9)
   const goalAccount = (name: string, opening: number): string => {
-    const id = b.account({ name, type: 'SAVINGS', isOnBudget: true });
+    const id = b.account({ name, type: AccountType.SAVINGS, isOnBudget: true });
     b.startingBalance(id, start, opening);
     return id;
   };
@@ -273,7 +309,7 @@ function addEdgeCases(b: UserBuilder, demo: Demo): void {
     name: 'New car',
     targetAmount: 1_500_000,
     accountId: carFund,
-    status: 'PAUSED',
+    status: GoalStatus.PAUSED,
   });
   // GOL-9: archived, with the name of an active goal on the same account
   b.goal(
@@ -281,7 +317,7 @@ function addEdgeCases(b: UserBuilder, demo: Demo): void {
       name: 'Emergency fund',
       targetAmount: 500_000,
       accountId: accounts.deposit,
-      status: 'ARCHIVED',
+      status: GoalStatus.ARCHIVED,
     },
     '#archived',
   );
@@ -325,7 +361,7 @@ function populateSecondUser(
   random: ReturnType<typeof createRandom>,
 ): void {
   const { categories } = b.bootstrapCategories();
-  const category = categoryLookup(categories);
+  const category: (key: SystemKey) => string = categoryLookup(categories);
   const start = firstOfMonth(
     addMonths(options.today, -Math.min(options.months, 3)),
   );
@@ -341,19 +377,19 @@ function populateSecondUser(
     },
     dateFormat: 'DD/MM/YYYY',
     decimalSeparator: ',',
-    signConvention: 'SIGNED',
+    signConvention: SignConvention.SIGNED,
   });
   // DM-6: a mapping, with its template and its category
   b.mapping(template, 'Ristoranti', category('RESTAURANTS'));
   const checking = b.account({
     name: 'Checking',
-    type: 'CHECKING',
+    type: AccountType.CHECKING,
     isOnBudget: true,
     defaultImportTemplateId: template,
   });
   const deposit = b.account({
     name: 'Deposit',
-    type: 'SAVINGS',
+    type: AccountType.SAVINGS,
     isOnBudget: true,
   });
   b.startingBalance(checking, start, 100_000);
@@ -380,9 +416,20 @@ function populateSecondUser(
     });
   }
   b.rule({
-    conditionsOp: 'ALL',
-    conditions: [{ field: 'PAYEE', operator: 'IS', payeeIds: [trattoria] }],
-    actions: [{ type: 'SET_CATEGORY', categoryId: category('RESTAURANTS') }],
+    conditionsOp: RuleConditionsOp.ALL,
+    conditions: [
+      {
+        field: RuleConditionField.PAYEE,
+        operator: RuleOperator.IS,
+        payeeIds: [trattoria],
+      },
+    ],
+    actions: [
+      {
+        type: RuleActionType.SET_CATEGORY,
+        categoryId: category('RESTAURANTS'),
+      },
+    ],
   });
   // DM-6: the two ends of a transfer, the relation that points to its own table
   b.transfer({
@@ -393,22 +440,36 @@ function populateSecondUser(
   });
   // DM-6: a rule that marks a transfer and one on an account, with payee and account references
   b.rule({
-    conditionsOp: 'ALL',
+    conditionsOp: RuleConditionsOp.ALL,
     conditions: [
-      { field: 'DESCRIPTION', operator: 'CONTAINS', textValues: ['GIROCONTO'] },
+      {
+        field: RuleConditionField.DESCRIPTION,
+        operator: RuleOperator.CONTAINS,
+        textValues: ['GIROCONTO'],
+      },
     ],
     actions: [
-      { type: 'TRANSFER_TO', accountId: deposit },
-      { type: 'SET_PAYEE', payeeId: esselunga },
+      { type: RuleActionType.TRANSFER_TO, accountId: deposit },
+      { type: RuleActionType.SET_PAYEE, payeeId: esselunga },
     ],
   });
   b.rule({
-    conditionsOp: 'ALL',
+    conditionsOp: RuleConditionsOp.ALL,
     conditions: [
-      { field: 'ACCOUNT', operator: 'IS', accountIds: [checking] },
-      { field: 'PAYEE', operator: 'IS', payeeIds: [esselunga] },
+      {
+        field: RuleConditionField.ACCOUNT,
+        operator: RuleOperator.IS,
+        accountIds: [checking],
+      },
+      {
+        field: RuleConditionField.PAYEE,
+        operator: RuleOperator.IS,
+        payeeIds: [esselunga],
+      },
     ],
-    actions: [{ type: 'SET_CATEGORY', categoryId: category('GROCERIES') }],
+    actions: [
+      { type: RuleActionType.SET_CATEGORY, categoryId: category('GROCERIES') },
+    ],
   });
   // DM-1: a payment late on the last day of the previous month in New York,
   // which falls on the next month in UTC; its date and its month stay as booked

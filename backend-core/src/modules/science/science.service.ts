@@ -1,10 +1,4 @@
-import {
-  BadGatewayException,
-  GatewayTimeoutException,
-  Injectable,
-  Logger,
-  ServiceUnavailableException,
-} from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { HttpService } from '@nestjs/axios';
 import {
@@ -24,6 +18,12 @@ import { ForecastResponse } from './dto/forecast-response.dto.js';
 import { ForecastRequestPayload } from './dto/forecast-request.dto.js';
 import { GoalProjectionRequestDto } from './dto/goal-projection-request.dto.js';
 import { GoalProjectionResponseDto } from './dto/goal-projection-response.dto.js';
+import { ScienceErrorCode } from '../../common/api-error-codes.js';
+import {
+  badGateway,
+  gatewayTimeout,
+  serviceUnavailable,
+} from '../../common/api-exceptions.js';
 import { SCIENCE_RETRY_BASE_DELAY_MS } from './science.constants.js';
 
 interface FastApiErrorResponse {
@@ -146,23 +146,26 @@ export class ScienceService {
     this.logger.error(`Science call ${path} failed: ${detail}`);
 
     if (this.isTimeout(error)) {
-      return new GatewayTimeoutException(
+      return gatewayTimeout(
         `Science service did not answer ${path} within ${this.timeoutMs} ms`,
-        { cause: error, description: 'SCIENCE_TIMEOUT' },
+        ScienceErrorCode.SCIENCE_TIMEOUT,
+        error,
       );
     }
 
     if (isAxiosError(error) && error.response) {
-      return new BadGatewayException(
+      return badGateway(
         `Science service error on ${path}: ${detail}`,
-        { cause: error, description: 'SCIENCE_BAD_RESPONSE' },
+        ScienceErrorCode.SCIENCE_BAD_RESPONSE,
+        error,
       );
     }
 
     if (isAxiosError(error)) {
-      return new ServiceUnavailableException(
+      return serviceUnavailable(
         `Science service unreachable on ${path}: ${error.code ?? error.message}`,
-        { cause: error, description: 'SCIENCE_UNAVAILABLE' },
+        ScienceErrorCode.SCIENCE_UNAVAILABLE,
+        error,
       );
     }
 

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { AccountErrorCode } from './api-error-codes.js';
 
 /**
  * The body of every error response, written by the global exception filter
@@ -28,7 +29,7 @@ export const apiErrorSchema = z
     error: z.string().meta({
       description:
         'The code of the error, for a client to act on: a code of the API, or the name of the status when there is none',
-      example: 'ACCOUNT_NOT_FOUND',
+      example: AccountErrorCode.ACCOUNT_NOT_FOUND,
     }),
   })
   .meta({ id: 'ApiError' });
