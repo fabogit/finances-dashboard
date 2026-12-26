@@ -10,6 +10,7 @@ import {
   SerializeOptions,
 } from '@nestjs/common';
 import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import { CategoryErrorCode } from '../../common/api-error-codes.js';
 import { pathIdSchema } from '../../common/id.schema.js';
 import { ApiCategoryErrors } from './api-category-errors.decorator.js';
 import { CategoriesService } from './categories.service.js';
@@ -44,7 +45,7 @@ export class CategoryGroupsController {
     description: 'The group, with no categories',
     standardSchema: categoryGroupResponseSchema,
   })
-  @ApiCategoryErrors('CATEGORY_GROUP_NAME_TAKEN')
+  @ApiCategoryErrors(CategoryErrorCode.CATEGORY_GROUP_NAME_TAKEN)
   create(
     @Body({ schema: createCategoryGroupSchema }) dto: CreateCategoryGroupDto,
   ): Promise<CategoryGroupResponse> {
@@ -74,7 +75,10 @@ export class CategoryGroupsController {
       'The group with its categories; isIncome is refused with a 400 (D-142)',
     standardSchema: categoryGroupResponseSchema,
   })
-  @ApiCategoryErrors('CATEGORY_GROUP_NOT_FOUND', 'CATEGORY_GROUP_NAME_TAKEN')
+  @ApiCategoryErrors(
+    CategoryErrorCode.CATEGORY_GROUP_NOT_FOUND,
+    CategoryErrorCode.CATEGORY_GROUP_NAME_TAKEN,
+  )
   rename(
     @Param('id', { schema: pathIdSchema }) id: string,
     @Body({ schema: updateCategoryGroupSchema }) dto: UpdateCategoryGroupDto,
@@ -93,10 +97,10 @@ export class CategoryGroupsController {
     standardSchema: groupDeletionPreviewSchema,
   })
   @ApiCategoryErrors(
-    'CATEGORY_GROUP_NOT_FOUND',
-    'UNKNOWN_DELETION_TARGET',
-    'DELETION_TARGET_IN_GROUP',
-    'INCOME_SPENDING_MISMATCH',
+    CategoryErrorCode.CATEGORY_GROUP_NOT_FOUND,
+    CategoryErrorCode.UNKNOWN_DELETION_TARGET,
+    CategoryErrorCode.DELETION_TARGET_IN_GROUP,
+    CategoryErrorCode.INCOME_SPENDING_MISMATCH,
   )
   previewDeletion(
     @Param('id', { schema: pathIdSchema }) id: string,
@@ -116,11 +120,11 @@ export class CategoryGroupsController {
     standardSchema: groupDeletionResultSchema,
   })
   @ApiCategoryErrors(
-    'CATEGORY_GROUP_NOT_FOUND',
-    'UNKNOWN_DELETION_TARGET',
-    'DELETION_TARGET_IN_GROUP',
-    'INCOME_SPENDING_MISMATCH',
-    'CATEGORY_BUSY',
+    CategoryErrorCode.CATEGORY_GROUP_NOT_FOUND,
+    CategoryErrorCode.UNKNOWN_DELETION_TARGET,
+    CategoryErrorCode.DELETION_TARGET_IN_GROUP,
+    CategoryErrorCode.INCOME_SPENDING_MISMATCH,
+    CategoryErrorCode.CATEGORY_BUSY,
   )
   confirmDeletion(
     @Param('id', { schema: pathIdSchema }) id: string,

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { WarningCode } from '../../../common/warning-codes.js';
 import { expenseTypeSchema } from './category-fields.js';
 
 /** A category: where a transaction or a budget amount is classified (D-27). */
@@ -72,9 +73,9 @@ export const deletionCountsSchema = z
  * mappings (D-95). A warning is listed only when its count is above zero.
  */
 export const DELETION_WARNINGS = [
-  'MONTHLY_BUDGETS_DELETED',
-  'RULE_ACTIONS_REMOVED',
-  'TEMPLATE_MAPPINGS_REMOVED',
+  WarningCode.MONTHLY_BUDGETS_DELETED,
+  WarningCode.RULE_ACTIONS_REMOVED,
+  WarningCode.TEMPLATE_MAPPINGS_REMOVED,
 ] as const;
 
 export type DeletionWarning = (typeof DELETION_WARNINGS)[number];

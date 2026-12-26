@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { Category, CategoryGroup } from '@prisma/client';
 import { toNameKey } from '../../common/name-key.js';
+import { WarningCode } from '../../common/warning-codes.js';
 import {
   toCategoryGroupResponse,
   toCategoryResponse,
@@ -22,6 +23,7 @@ import {
   deletionTargetInGroup,
   deletionTargetIsSelf,
   unknownDeletionTarget,
+  CrossingField,
 } from './categories.errors.js';
 import {
   CategoriesRepository,
@@ -138,7 +140,7 @@ export class CategoriesService {
       to = await this.categories.findGroup(dto.groupId);
       if (!to) throw unknownGroup();
       if (from.isIncome !== to.isIncome) {
-        throw incomeSpendingMismatch('groupId');
+        throw incomeSpendingMismatch(CrossingField.GROUP);
       }
     }
     const expenseType =
@@ -320,7 +322,7 @@ function checkCategoryTarget(
   if (targetId === category.id) throw deletionTargetIsSelf();
   if (!target) throw unknownDeletionTarget();
   if (target.isIncome !== category.isIncome) {
-    throw incomeSpendingMismatch('targetCategoryId');
+    throw incomeSpendingMismatch(CrossingField.TARGET);
   }
 }
 
@@ -338,7 +340,7 @@ function checkGroupTarget(
   if (!target) throw unknownDeletionTarget();
   if (target.groupId === group.id) throw deletionTargetInGroup();
   if (target.isIncome !== group.isIncome) {
-    throw incomeSpendingMismatch('targetCategoryId');
+    throw incomeSpendingMismatch(CrossingField.TARGET);
   }
 }
 
@@ -379,12 +381,13 @@ function warningsOf(
   targetId: string | null,
 ): DeletionWarning[] {
   const warnings: DeletionWarning[] = [];
-  if (counts.monthlyBudgets > 0) warnings.push('MONTHLY_BUDGETS_DELETED');
+  if (counts.monthlyBudgets > 0)
+    warnings.push(WarningCode.MONTHLY_BUDGETS_DELETED);
   if (targetId === null && counts.ruleActions > 0) {
-    warnings.push('RULE_ACTIONS_REMOVED');
+    warnings.push(WarningCode.RULE_ACTIONS_REMOVED);
   }
   if (targetId === null && counts.templateMappings > 0) {
-    warnings.push('TEMPLATE_MAPPINGS_REMOVED');
+    warnings.push(WarningCode.TEMPLATE_MAPPINGS_REMOVED);
   }
   return warnings;
 }
