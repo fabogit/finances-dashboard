@@ -1,3 +1,4 @@
+import { AccountType } from '@prisma/client';
 import type { SeedOptions } from '../args.js';
 import { categoryLookup, UserBuilder } from '../builder.js';
 import type { SeedData } from '../data.js';
@@ -26,7 +27,7 @@ export function buildMinimal(options: SeedOptions): SeedData {
   const category = categoryLookup(categories);
   const checking = b.account({
     name: 'Checking',
-    type: 'CHECKING',
+    type: AccountType.CHECKING,
     isOnBudget: true,
   });
   b.startingBalance(checking, history.start, 250_000);
