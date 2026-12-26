@@ -4,6 +4,10 @@ import { CreateRuleDto } from './dto/create-rule.dto.js';
 import { MoveRuleDto } from './dto/move-rule.dto.js';
 import { RuleResponse } from './dto/rule-response.dto.js';
 import { UpdateRuleDto } from './dto/update-rule.dto.js';
+import type {
+  ActionDefinition,
+  ConditionDefinition,
+} from './engine/rule-definition.js';
 import { CompiledRules, compileRules } from './engine/rule-engine.js';
 import { toRuleDefinition, toRuleResponse } from './rule.mapper.js';
 import {
@@ -137,34 +141,81 @@ interface NamedReference {
   path: string;
 }
 
+/** The ids that one condition names; `path` is that of the condition. */
+function namedByCondition(
+  condition: ConditionDefinition,
+  path: string,
+): NamedReference[] {
+  switch (condition.field) {
+    case RuleConditionField.PAYEE:
+      return condition.payeeIds.map((id, j) => ({
+        kind: ReferenceKind.PAYEES,
+        id,
+        path: `${path}.payeeIds.${j}`,
+      }));
+    case RuleConditionField.ACCOUNT:
+      return condition.accountIds.map((id, j) => ({
+        kind: ReferenceKind.ACCOUNTS,
+        id,
+        path: `${path}.accountIds.${j}`,
+      }));
+    case RuleConditionField.DESCRIPTION:
+    case RuleConditionField.IMPORTED_PAYEE:
+    case RuleConditionField.BANK_CATEGORY:
+    case RuleConditionField.AMOUNT:
+    case RuleConditionField.AMOUNT_IN:
+    case RuleConditionField.AMOUNT_OUT:
+    case RuleConditionField.DATE:
+      return [];
+  }
+}
+
+/** The id that one action names, if any; `path` is that of the action. */
+function namedByAction(
+  action: ActionDefinition,
+  path: string,
+): NamedReference[] {
+  switch (action.type) {
+    case RuleActionType.SET_PAYEE:
+      return [
+        {
+          kind: ReferenceKind.PAYEES,
+          id: action.payeeId,
+          path: `${path}.payeeId`,
+        },
+      ];
+    case RuleActionType.TRANSFER_TO:
+      return [
+        {
+          kind: ReferenceKind.ACCOUNTS,
+          id: action.accountId,
+          path: `${path}.accountId`,
+        },
+      ];
+    case RuleActionType.SET_CATEGORY:
+      return [
+        {
+          kind: ReferenceKind.CATEGORIES,
+          id: action.categoryId,
+          path: `${path}.categoryId`,
+        },
+      ];
+    case RuleActionType.SET_NOTES:
+      return [];
+  }
+}
+
 /** The ids that the lists of the request name, each with its path in the body. */
-function namedIn({ conditions = [], actions = [] }: UpdateRuleDto) {
-  const named: NamedReference[] = [];
-  const add = (kind: ReferenceKind, id: string, path: string) =>
-    named.push({ kind, id, path });
-  conditions.forEach((condition, i) => {
-    const path = `conditions.${i}`;
-    if (condition.field === RuleConditionField.PAYEE) {
-      condition.payeeIds.forEach((id, j) =>
-        add(ReferenceKind.PAYEES, id, `${path}.payeeIds.${j}`),
-      );
-    } else if (condition.field === RuleConditionField.ACCOUNT) {
-      condition.accountIds.forEach((id, j) =>
-        add(ReferenceKind.ACCOUNTS, id, `${path}.accountIds.${j}`),
-      );
-    }
-  });
-  actions.forEach((action, i) => {
-    const path = `actions.${i}`;
-    if (action.type === RuleActionType.SET_PAYEE) {
-      add(ReferenceKind.PAYEES, action.payeeId, `${path}.payeeId`);
-    } else if (action.type === RuleActionType.TRANSFER_TO) {
-      add(ReferenceKind.ACCOUNTS, action.accountId, `${path}.accountId`);
-    } else if (action.type === RuleActionType.SET_CATEGORY) {
-      add(ReferenceKind.CATEGORIES, action.categoryId, `${path}.categoryId`);
-    }
-  });
-  return named;
+function namedIn({
+  conditions = [],
+  actions = [],
+}: UpdateRuleDto): NamedReference[] {
+  return [
+    ...conditions.flatMap((condition, i) =>
+      namedByCondition(condition, `conditions.${i}`),
+    ),
+    ...actions.flatMap((action, i) => namedByAction(action, `actions.${i}`)),
+  ];
 }
 
 /** The ids that the request names, by kind, to lock them. */

@@ -10,19 +10,19 @@ import { TransactionKind } from '@prisma/client';
  * Whether a transaction may carry a category (D-69, D-71, D-96, data model
  * invariant 13): a `REGULAR` one of an on-budget account, or the on-budget
  * side of a `TRANSFER` whose other side is off-budget; never a
- * `STARTING_BALANCE` nor an `ADJUSTMENT`. `otherOnBudget` is the side of the
+ * `STARTING_BALANCE` nor an `ADJUSTMENT`. `isOtherOnBudget` is the side of the
  * other account of a transfer, `null` for any other kind.
  */
-export function categoryAllowed(
+export function isCategoryAllowed(
   kind: TransactionKind,
-  onBudget: boolean,
-  otherOnBudget: boolean | null,
+  isOnBudget: boolean,
+  isOtherOnBudget: boolean | null,
 ): boolean {
   switch (kind) {
     case 'REGULAR':
-      return onBudget;
+      return isOnBudget;
     case 'TRANSFER':
-      return onBudget && otherOnBudget === false;
+      return isOnBudget && isOtherOnBudget === false;
     default:
       return false;
   }
@@ -34,7 +34,7 @@ export function categoryAllowed(
  */
 export function categoryRefusal(
   kind: TransactionKind,
-  onBudget: boolean,
+  isOnBudget: boolean,
 ): string {
   if (kind === 'STARTING_BALANCE' || kind === 'ADJUSTMENT') {
     return `a ${kind} never has a category (D-69)`;
@@ -42,7 +42,7 @@ export function categoryRefusal(
   if (kind === 'TRANSFER') {
     return 'only the on-budget side of a transfer between an on-budget and an off-budget account has a category (D-71)';
   }
-  return onBudget
+  return isOnBudget
     ? 'not allowed here'
     : 'a transaction of an off-budget account has no category (D-96)';
 }
@@ -52,7 +52,7 @@ export function categoryRefusal(
  * has none on either side (D-72); an adjustment is no payment (data model
  * § Transaction); the starting balance has none (D-65).
  */
-export function payeeAllowed(kind: TransactionKind): boolean {
+export function isPayeeAllowed(kind: TransactionKind): boolean {
   return kind === 'REGULAR';
 }
 
@@ -65,11 +65,11 @@ export function payeeAllowed(kind: TransactionKind): boolean {
  * notes and the conversion of an adjustment move nothing.
  */
 export function balanceMovedByEdit(
-  changes: { amount: boolean; date: boolean },
-  transferSide: boolean,
-): { own: boolean; other: boolean } {
+  changes: { isAmountChanged: boolean; isDateChanged: boolean },
+  isTransferSide: boolean,
+): { isOwnMoved: boolean; isOtherMoved: boolean } {
   return {
-    own: changes.amount || changes.date,
-    other: transferSide && changes.amount,
+    isOwnMoved: changes.isAmountChanged || changes.isDateChanged,
+    isOtherMoved: isTransferSide && changes.isAmountChanged,
   };
 }

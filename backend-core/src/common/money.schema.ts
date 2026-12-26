@@ -33,7 +33,7 @@ export const balanceSchema = z
   .meta({ description: 'Cents, signed; a sum, not bound to the range of Int' });
 
 /** Whether a computed amount, such as a difference, fits in a money column. */
-export function fitsInCents(amount: number): boolean {
+export function isValidCents(amount: number): boolean {
   return Number.isInteger(amount) && amount >= MIN_CENTS && amount <= MAX_CENTS;
 }
 

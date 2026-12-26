@@ -59,7 +59,7 @@ export function buildEdge(options: SeedOptions): SeedData {
     options,
     random,
     { rename: { GROCERIES: 'Supermarket' }, omit: ['ELECTRONICS'] },
-    { archiveHolidays: true },
+    { shouldArchiveHolidays: true },
   );
   addEdgeCases(first, demo);
 

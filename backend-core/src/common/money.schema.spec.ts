@@ -1,7 +1,7 @@
 import {
   balanceSchema,
   centsSchema,
-  fitsInCents,
+  isValidCents,
   MAX_CENTS,
   MIN_CENTS,
   sumToCents,
@@ -38,11 +38,11 @@ describe('balanceSchema', () => {
   });
 });
 
-describe('fitsInCents', () => {
+describe('isValidCents', () => {
   it('tells whether a computed amount can be stored in a money column', () => {
-    expect(fitsInCents(MAX_CENTS)).toBe(true);
-    expect(fitsInCents(MAX_CENTS + 1)).toBe(false);
-    expect(fitsInCents(MIN_CENTS - 1)).toBe(false);
+    expect(isValidCents(MAX_CENTS)).toBe(true);
+    expect(isValidCents(MAX_CENTS + 1)).toBe(false);
+    expect(isValidCents(MIN_CENTS - 1)).toBe(false);
   });
 });
 

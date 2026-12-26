@@ -7,7 +7,7 @@ export interface Random {
   /** One of the items, each equally likely. */
   pick<T>(items: readonly T[]): T;
   /** `true` with the given probability, from 0 to 1. */
-  chance(probability: number): boolean;
+  isHit(probability: number): boolean;
 }
 
 /**
@@ -37,7 +37,7 @@ export function createRandom(seed: number): Random {
       if (items.length === 0) throw new RangeError('Cannot pick from nothing');
       return items[Math.floor(next() * items.length)];
     },
-    chance(probability) {
+    isHit(probability) {
       return next() < probability;
     },
   };

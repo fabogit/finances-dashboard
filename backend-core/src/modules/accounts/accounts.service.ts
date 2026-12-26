@@ -6,7 +6,7 @@ import {
 import { Transaction } from '@prisma/client';
 import { CalendarDate, todayInTimeZone } from '../../common/calendar-date.js';
 import { Clock } from '../../common/clock.js';
-import { fitsInCents } from '../../common/money.schema.js';
+import { isValidCents } from '../../common/money.schema.js';
 import {
   checkCategory,
   checkCounterpartDate,
@@ -231,7 +231,7 @@ export class AccountsService {
             ) {
               throw closingCategoryRequired();
             }
-            if (!fitsInCents(balance) || !fitsInCents(-balance)) {
+            if (!isValidCents(balance) || !isValidCents(-balance)) {
               throw closingBalanceOutOfRange(balance);
             }
             await checkCounterpartDate(
@@ -348,19 +348,19 @@ export class AccountsService {
             const deletion = await account.forcedDeletion();
             // A transfer gone meanwhile leaves a lock unused, which is
             // harmless; one written meanwhile has an account not locked.
-            const unlocked = deletion.counterpartAccountIds.some(
+            const hasUnlockedAccount = deletion.counterpartAccountIds.some(
               (other) => !others.includes(other),
             );
-            if (unlocked) throw new CounterpartAccountsChangedError();
+            if (hasUnlockedAccount) throw new CounterpartAccountsChangedError();
             await account.removeForced();
             return deletion;
           },
         );
       } catch (error) {
-        const changed =
+        const hasAccountSetChanged =
           error instanceof CounterpartAccountsChangedError ||
           (error instanceof AccountMissingError && !error.ids.includes(id));
-        if (!changed) throw translate(error);
+        if (!hasAccountSetChanged) throw translate(error);
         if (attempt > 0) throw accountBusy();
       }
     }
@@ -481,7 +481,7 @@ function difference(
   balance: number,
 ): BalancePreview {
   const amount = balance - derivedBalance;
-  if (!fitsInCents(amount)) throw adjustmentOutOfRange(amount);
+  if (!isValidCents(amount)) throw adjustmentOutOfRange(amount);
   return { accountId, date, derivedBalance, balance, difference: amount };
 }
 

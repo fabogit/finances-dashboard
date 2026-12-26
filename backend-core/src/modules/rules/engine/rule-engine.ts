@@ -181,6 +181,9 @@ function* evaluating(
             value: action.accountId,
             ruleId: rule.id,
           };
+          break;
+        default:
+          action satisfies never;
       }
     }
   }

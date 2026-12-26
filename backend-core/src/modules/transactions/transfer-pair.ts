@@ -46,7 +46,7 @@ export interface PairWriter {
   create(row: NewTransaction): Promise<Transaction>;
   update(id: string, change: TransactionChange): Promise<Transaction>;
   /** Whether the user has a category with the id (a group's id is none, CAT-1). */
-  categoryExists(id: string): Promise<boolean>;
+  isKnownCategory(id: string): Promise<boolean>;
   /** The name of a locked account, for a message that names it. */
   accountName(id: string): Promise<string>;
 }
@@ -91,7 +91,7 @@ export function pairWriterOn(
           transferId: change.transferId,
         },
       }),
-    categoryExists: async (id) =>
+    isKnownCategory: async (id) =>
       (await tx.category.findUnique({
         where: { id },
         select: { id: true },
@@ -165,10 +165,10 @@ export async function writeTransferPair(
 
 /** 422 UNKNOWN_CATEGORY unless the user has the category (D-143, CAT-1). */
 export async function checkCategory(
-  writer: Pick<PairWriter, 'categoryExists'>,
+  writer: Pick<PairWriter, 'isKnownCategory'>,
   categoryId: string,
 ): Promise<void> {
-  if (!(await writer.categoryExists(categoryId))) {
+  if (!(await writer.isKnownCategory(categoryId))) {
     throw unknownReference('categoryId', 'UNKNOWN_CATEGORY');
   }
 }

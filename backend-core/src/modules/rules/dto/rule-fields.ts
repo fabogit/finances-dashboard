@@ -216,10 +216,21 @@ export const conditionsSchema = z
 
 /** How many texts, payees or accounts a condition has; an amount or a date is none. */
 function valuesIn(condition: z.infer<typeof conditionInputSchema>): number {
-  if ('values' in condition) return condition.values.length;
-  if ('payeeIds' in condition) return condition.payeeIds.length;
-  if ('accountIds' in condition) return condition.accountIds.length;
-  return 0;
+  switch (condition.field) {
+    case RuleConditionField.DESCRIPTION:
+    case RuleConditionField.IMPORTED_PAYEE:
+    case RuleConditionField.BANK_CATEGORY:
+      return condition.values.length;
+    case RuleConditionField.PAYEE:
+      return condition.payeeIds.length;
+    case RuleConditionField.ACCOUNT:
+      return condition.accountIds.length;
+    case RuleConditionField.AMOUNT:
+    case RuleConditionField.AMOUNT_IN:
+    case RuleConditionField.AMOUNT_OUT:
+    case RuleConditionField.DATE:
+      return 0;
+  }
 }
 
 /** An action as a request writes it. */

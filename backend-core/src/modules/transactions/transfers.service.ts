@@ -5,7 +5,7 @@ import {
   AccountMissingError,
   dateBeforeStartingBalance,
 } from '../accounts/accounts.errors.js';
-import { fitsInCents } from '../../common/money.schema.js';
+import { isValidCents } from '../../common/money.schema.js';
 import { CreateTransferDto } from './dto/create-transfer.dto.js';
 import { LinkTransferDto } from './dto/link-transfer.dto.js';
 import { TransferFromTransactionDto } from './dto/transfer-from-transaction.dto.js';
@@ -113,19 +113,19 @@ export class TransfersService {
             throw notTransferable('transactionId', row.kind);
           }
           if (row.amount === 0) throw transferAmountZero('transactionId');
-          if (!fitsInCents(-row.amount)) {
+          if (!isValidCents(-row.amount)) {
             throw transferAmountOutOfRange('transactionId');
           }
           const source = accounts.find((a) => a.id === sourceAccountId)!;
           const target = accounts.find((a) => a.id === targetId)!;
           const date = fromDbDate(row.date);
           await checkCounterpartDate(ledger, target, date, 'accountId');
-          const crossing = source.isOnBudget !== target.isOnBudget;
+          const isBudgetCrossing = source.isOnBudget !== target.isOnBudget;
           // `undefined` keeps the category as it is, `null` clears it. The one
           // read above is not written back: the account lock does not hold the
           // category, whose deletion may move the transaction meanwhile (D-141).
           let sourceCategory: string | null | undefined =
-            crossing && source.isOnBudget ? undefined : null;
+            isBudgetCrossing && source.isOnBudget ? undefined : null;
           let targetCategory: string | null = null;
           if (dto.categoryId !== undefined) {
             assertCrossing(source, target);
@@ -222,7 +222,7 @@ export class TransfersService {
           const notes = one.notes ?? other.notes;
           const stateOf = (row: Transaction) =>
             accounts.find((account) => account.id === row.accountId)!;
-          const crossing =
+          const isBudgetCrossing =
             stateOf(one).isOnBudget !== stateOf(other).isOnBudget;
           const sides = [one, other].sort((a, b) => a.id.localeCompare(b.id));
           const linked: Transaction[] = [];
@@ -234,7 +234,9 @@ export class TransfersService {
                 payeeId: null,
                 // `undefined` keeps it, as in `fromTransaction`.
                 categoryId:
-                  crossing && stateOf(side).isOnBudget ? undefined : null,
+                  isBudgetCrossing && stateOf(side).isOnBudget
+                    ? undefined
+                    : null,
                 transferId: counterpart.id,
                 notes,
               }),

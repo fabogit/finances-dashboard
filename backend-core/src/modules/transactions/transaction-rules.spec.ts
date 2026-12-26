@@ -1,10 +1,10 @@
 import {
   balanceMovedByEdit,
-  categoryAllowed,
-  payeeAllowed,
+  isCategoryAllowed,
+  isPayeeAllowed,
 } from './transaction-rules.js';
 
-describe('categoryAllowed (D-69, D-71, D-96)', () => {
+describe('isCategoryAllowed (D-69, D-71, D-96)', () => {
   it.each([
     ['REGULAR', true, null, true],
     ['REGULAR', false, null, false],
@@ -19,31 +19,59 @@ describe('categoryAllowed (D-69, D-71, D-96)', () => {
   ] as const)(
     '%s on an account on-budget %s, the other on-budget %s: %s',
     (kind, onBudget, otherOnBudget, allowed) => {
-      expect(categoryAllowed(kind, onBudget, otherOnBudget)).toBe(allowed);
+      expect(isCategoryAllowed(kind, onBudget, otherOnBudget)).toBe(allowed);
     },
   );
 });
 
-describe('payeeAllowed (D-72)', () => {
+describe('isPayeeAllowed (D-72)', () => {
   it.each([
     ['REGULAR', true],
     ['TRANSFER', false],
     ['ADJUSTMENT', false],
     ['STARTING_BALANCE', false],
   ] as const)('%s: %s', (kind, allowed) => {
-    expect(payeeAllowed(kind)).toBe(allowed);
+    expect(isPayeeAllowed(kind)).toBe(allowed);
   });
 });
 
 describe('balanceMovedByEdit (D-115)', () => {
   it.each([
-    [{ amount: true, date: false }, false, { own: true, other: false }],
-    [{ amount: false, date: true }, false, { own: true, other: false }],
-    [{ amount: false, date: false }, false, { own: false, other: false }],
-    [{ amount: true, date: false }, true, { own: true, other: true }],
-    [{ amount: false, date: true }, true, { own: true, other: false }],
-    [{ amount: true, date: true }, true, { own: true, other: true }],
-    [{ amount: false, date: false }, true, { own: false, other: false }],
+    [
+      { isAmountChanged: true, isDateChanged: false },
+      false,
+      { isOwnMoved: true, isOtherMoved: false },
+    ],
+    [
+      { isAmountChanged: false, isDateChanged: true },
+      false,
+      { isOwnMoved: true, isOtherMoved: false },
+    ],
+    [
+      { isAmountChanged: false, isDateChanged: false },
+      false,
+      { isOwnMoved: false, isOtherMoved: false },
+    ],
+    [
+      { isAmountChanged: true, isDateChanged: false },
+      true,
+      { isOwnMoved: true, isOtherMoved: true },
+    ],
+    [
+      { isAmountChanged: false, isDateChanged: true },
+      true,
+      { isOwnMoved: true, isOtherMoved: false },
+    ],
+    [
+      { isAmountChanged: true, isDateChanged: true },
+      true,
+      { isOwnMoved: true, isOtherMoved: true },
+    ],
+    [
+      { isAmountChanged: false, isDateChanged: false },
+      true,
+      { isOwnMoved: false, isOtherMoved: false },
+    ],
   ] as const)(
     'changes %o on a transfer side %s: moves %o',
     (changes, transfer, moved) => {

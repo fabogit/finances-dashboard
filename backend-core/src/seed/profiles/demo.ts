@@ -92,7 +92,7 @@ export interface DemoOptions {
    * The goal on "Holiday fund" is archived and named "Holidays" (GOL-9),
    * instead of being the active "Holidays <year>" that GOL-12 projects.
    */
-  archiveHolidays?: boolean;
+  shouldArchiveHolidays?: boolean;
 }
 
 /**
@@ -302,7 +302,7 @@ export function populateDemo(
     const groceryShops = random.int(5, 8);
     for (let i = 0; i < groceryShops; i++) {
       purchase(
-        random.chance(0.6) ? card : checking,
+        random.isHit(0.6) ? card : checking,
         month,
         random.int(1, 28),
         random.pick(['Esselunga', 'Coop']),
@@ -368,7 +368,7 @@ export function populateDemo(
       );
     }
     purchase(card, month, 15, 'Netflix', 'SUBSCRIPTIONS', 1_299, 1_299, spent);
-    if (random.chance(0.5)) {
+    if (random.isHit(0.5)) {
       purchase(
         secondCard,
         month,
@@ -605,13 +605,13 @@ export function populateDemo(
   });
   const targetDate = lastOfMonth(addMonths(options.today, 6));
   b.goal({
-    name: demoOptions.archiveHolidays
+    name: demoOptions.shouldArchiveHolidays
       ? 'Holidays'
       : `Holidays ${String(targetDate.getUTCFullYear())}`,
     targetAmount: 300_000,
     targetDate,
     accountId: holidayFund,
-    status: demoOptions.archiveHolidays ? 'ARCHIVED' : 'ACTIVE',
+    status: demoOptions.shouldArchiveHolidays ? 'ARCHIVED' : 'ACTIVE',
   });
 
   return {

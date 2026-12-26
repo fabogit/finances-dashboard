@@ -40,9 +40,9 @@ export interface LockedLedger {
   /** The transaction, read again under the lock; null if the user has none. */
   find(id: string): Promise<Transaction | null>;
   /** Whether the user has a category with the id (a group's id is none, CAT-1). */
-  categoryExists(id: string): Promise<boolean>;
+  isKnownCategory(id: string): Promise<boolean>;
   /** Whether the user has a payee with the id. */
-  payeeExists(id: string): Promise<boolean>;
+  isKnownPayee(id: string): Promise<boolean>;
   /** The name of a locked account, for a message that names it. */
   accountName(id: string): Promise<string>;
   create(row: NewTransaction): Promise<Transaction>;
@@ -177,11 +177,11 @@ export function isReferenceGone(error: unknown): boolean {
 /** The operations of a LockedLedger, on the transaction that holds the lock. */
 function lockedLedger(tx: ScopedTransaction, userId: string): LockedLedger {
   return {
-    // create, update, categoryExists and accountName: one mapping with the
+    // create, update, isKnownCategory and accountName: one mapping with the
     // closing transfer of an account (#134).
     ...pairWriterOn(tx, userId),
     find: (id) => tx.transaction.findUnique({ where: { id } }),
-    payeeExists: async (id) =>
+    isKnownPayee: async (id) =>
       (await tx.payee.findUnique({ where: { id }, select: { id: true } })) !==
       null,
     remove: async (ids) => {
