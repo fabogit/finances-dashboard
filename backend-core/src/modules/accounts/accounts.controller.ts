@@ -12,6 +12,12 @@ import {
   SerializeOptions,
 } from '@nestjs/common';
 import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import {
+  AccountErrorCode,
+  CategoryErrorCode,
+  FilterErrorCode,
+  TransactionErrorCode,
+} from '../../common/api-error-codes.js';
 import { pathIdSchema } from '../../common/id.schema.js';
 import { ApiAccountErrors } from './api-account-errors.decorator.js';
 import { AccountsService } from './accounts.service.js';
@@ -62,7 +68,7 @@ export class AccountsController {
     description: 'The account, opened with its starting balance',
     standardSchema: accountResponseSchema,
   })
-  @ApiAccountErrors('ACCOUNT_NAME_TAKEN')
+  @ApiAccountErrors(AccountErrorCode.ACCOUNT_NAME_TAKEN)
   open(
     @Body({ schema: createAccountSchema }) dto: CreateAccountDto,
   ): Promise<AccountResponse> {
@@ -91,7 +97,7 @@ export class AccountsController {
     description: 'The account with its current balance',
     standardSchema: accountResponseSchema,
   })
-  @ApiAccountErrors('ACCOUNT_NOT_FOUND')
+  @ApiAccountErrors(AccountErrorCode.ACCOUNT_NOT_FOUND)
   get(
     @Param('id', { schema: pathIdSchema }) id: string,
   ): Promise<AccountResponse> {
@@ -107,7 +113,10 @@ export class AccountsController {
       'The account with its new name, type or institution; isOnBudget is refused (D-64)',
     standardSchema: accountResponseSchema,
   })
-  @ApiAccountErrors('ACCOUNT_NOT_FOUND', 'ACCOUNT_NAME_TAKEN')
+  @ApiAccountErrors(
+    AccountErrorCode.ACCOUNT_NOT_FOUND,
+    AccountErrorCode.ACCOUNT_NAME_TAKEN,
+  )
   update(
     @Param('id', { schema: pathIdSchema }) id: string,
     @Body({ schema: updateAccountSchema }) dto: UpdateAccountDto,
@@ -124,10 +133,10 @@ export class AccountsController {
     standardSchema: accountResponseSchema,
   })
   @ApiAccountErrors(
-    'ACCOUNT_NOT_FOUND',
-    'ACCOUNT_CLOSED',
-    'STARTING_BALANCE_AFTER_TRANSACTION',
-    'ACCOUNT_BUSY',
+    AccountErrorCode.ACCOUNT_NOT_FOUND,
+    AccountErrorCode.ACCOUNT_CLOSED,
+    AccountErrorCode.STARTING_BALANCE_AFTER_TRANSACTION,
+    AccountErrorCode.ACCOUNT_BUSY,
   )
   updateStartingBalance(
     @Param('id', { schema: pathIdSchema }) id: string,
@@ -150,19 +159,19 @@ export class AccountsController {
     standardSchema: accountClosureSchema,
   })
   @ApiAccountErrors(
-    'ACCOUNT_NOT_FOUND',
-    'ACCOUNT_CLOSED',
-    'ACCOUNT_HAS_FUTURE_TRANSACTIONS',
-    'CLOSING_BALANCE_OUT_OF_RANGE',
-    'TRANSFER_ACCOUNT_REQUIRED',
-    'CATEGORY_REQUIRED',
-    'TRANSFER_SAME_ACCOUNT',
-    'UNKNOWN_ACCOUNT',
-    'UNKNOWN_CATEGORY',
-    'COUNTERPART_BEFORE_STARTING_BALANCE',
-    'CATEGORY_NOT_ALLOWED',
-    'DB_FOREIGN_KEY',
-    'ACCOUNT_BUSY',
+    AccountErrorCode.ACCOUNT_NOT_FOUND,
+    AccountErrorCode.ACCOUNT_CLOSED,
+    AccountErrorCode.ACCOUNT_HAS_FUTURE_TRANSACTIONS,
+    AccountErrorCode.CLOSING_BALANCE_OUT_OF_RANGE,
+    AccountErrorCode.TRANSFER_ACCOUNT_REQUIRED,
+    AccountErrorCode.CATEGORY_REQUIRED,
+    TransactionErrorCode.TRANSFER_SAME_ACCOUNT,
+    AccountErrorCode.UNKNOWN_ACCOUNT,
+    CategoryErrorCode.UNKNOWN_CATEGORY,
+    TransactionErrorCode.COUNTERPART_BEFORE_STARTING_BALANCE,
+    TransactionErrorCode.CATEGORY_NOT_ALLOWED,
+    FilterErrorCode.DB_FOREIGN_KEY,
+    AccountErrorCode.ACCOUNT_BUSY,
   )
   close(
     @Param('id', { schema: pathIdSchema }) id: string,
@@ -181,7 +190,10 @@ export class AccountsController {
       'What a forced deletion would delete and convert, for the warning shown before it; nothing is written (D-80)',
     standardSchema: forcedDeletionSchema,
   })
-  @ApiAccountErrors('ACCOUNT_NOT_FOUND', 'ACCOUNT_HAS_GOAL')
+  @ApiAccountErrors(
+    AccountErrorCode.ACCOUNT_NOT_FOUND,
+    AccountErrorCode.ACCOUNT_HAS_GOAL,
+  )
   previewForcedDeletion(
     @Param('id', { schema: pathIdSchema }) id: string,
   ): Promise<ForcedDeletion> {
@@ -198,7 +210,11 @@ export class AccountsController {
       'The account was deleted with its transactions; the other sides of its transfers are REGULAR transactions now, and no balance moved (D-80)',
     standardSchema: forcedDeletionSchema,
   })
-  @ApiAccountErrors('ACCOUNT_NOT_FOUND', 'ACCOUNT_HAS_GOAL', 'ACCOUNT_BUSY')
+  @ApiAccountErrors(
+    AccountErrorCode.ACCOUNT_NOT_FOUND,
+    AccountErrorCode.ACCOUNT_HAS_GOAL,
+    AccountErrorCode.ACCOUNT_BUSY,
+  )
   removeForced(
     @Param('id', { schema: pathIdSchema }) id: string,
   ): Promise<ForcedDeletion> {
@@ -215,7 +231,10 @@ export class AccountsController {
       'The account, open again with its history untouched (D-81); an open account is answered as it is',
     standardSchema: accountResponseSchema,
   })
-  @ApiAccountErrors('ACCOUNT_NOT_FOUND', 'ACCOUNT_BUSY')
+  @ApiAccountErrors(
+    AccountErrorCode.ACCOUNT_NOT_FOUND,
+    AccountErrorCode.ACCOUNT_BUSY,
+  )
   reopen(
     @Param('id', { schema: pathIdSchema }) id: string,
   ): Promise<AccountResponse> {
@@ -233,10 +252,10 @@ export class AccountsController {
       'The account is deleted with its starting balance; it had no other transaction, and a starting balance of 0 (D-63)',
   })
   @ApiAccountErrors(
-    'ACCOUNT_NOT_FOUND',
-    'ACCOUNT_HAS_GOAL',
-    'ACCOUNT_HAS_TRANSACTIONS',
-    'ACCOUNT_BUSY',
+    AccountErrorCode.ACCOUNT_NOT_FOUND,
+    AccountErrorCode.ACCOUNT_HAS_GOAL,
+    AccountErrorCode.ACCOUNT_HAS_TRANSACTIONS,
+    AccountErrorCode.ACCOUNT_BUSY,
   )
   remove(@Param('id', { schema: pathIdSchema }) id: string): Promise<void> {
     return this.accounts.remove(id);
@@ -250,7 +269,7 @@ export class AccountsController {
     description: 'The balance at the date, today when none is given',
     standardSchema: balanceResponseSchema,
   })
-  @ApiAccountErrors('ACCOUNT_NOT_FOUND')
+  @ApiAccountErrors(AccountErrorCode.ACCOUNT_NOT_FOUND)
   balance(
     @Param('id', { schema: pathIdSchema }) id: string,
     @Query({ schema: balanceQuerySchema }) query: BalanceQueryDto,
@@ -269,7 +288,7 @@ export class AccountsController {
       'The balance at `from`, then at each later date up to `to` on which the account has transactions',
     standardSchema: balanceHistorySchema,
   })
-  @ApiAccountErrors('ACCOUNT_NOT_FOUND')
+  @ApiAccountErrors(AccountErrorCode.ACCOUNT_NOT_FOUND)
   history(
     @Param('id', { schema: pathIdSchema }) id: string,
     @Query({ schema: balanceHistoryQuerySchema }) query: BalanceHistoryQueryDto,
@@ -290,9 +309,9 @@ export class AccountsController {
     standardSchema: balancePreviewSchema,
   })
   @ApiAccountErrors(
-    'ACCOUNT_NOT_FOUND',
-    'DATE_BEFORE_STARTING_BALANCE',
-    'ADJUSTMENT_OUT_OF_RANGE',
+    AccountErrorCode.ACCOUNT_NOT_FOUND,
+    AccountErrorCode.DATE_BEFORE_STARTING_BALANCE,
+    AccountErrorCode.ADJUSTMENT_OUT_OF_RANGE,
   )
   previewBalance(
     @Param('id', { schema: pathIdSchema }) id: string,
@@ -312,11 +331,11 @@ export class AccountsController {
     standardSchema: balanceAdjustmentResultSchema,
   })
   @ApiAccountErrors(
-    'ACCOUNT_NOT_FOUND',
-    'ACCOUNT_CLOSED',
-    'DATE_BEFORE_STARTING_BALANCE',
-    'ADJUSTMENT_OUT_OF_RANGE',
-    'ACCOUNT_BUSY',
+    AccountErrorCode.ACCOUNT_NOT_FOUND,
+    AccountErrorCode.ACCOUNT_CLOSED,
+    AccountErrorCode.DATE_BEFORE_STARTING_BALANCE,
+    AccountErrorCode.ADJUSTMENT_OUT_OF_RANGE,
+    AccountErrorCode.ACCOUNT_BUSY,
   )
   setBalance(
     @Param('id', { schema: pathIdSchema }) id: string,

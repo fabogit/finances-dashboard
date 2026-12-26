@@ -60,6 +60,12 @@ export function uniqueFieldsOf(
 }
 
 /**
+ * The fields of the constraint that keeps a name unique per user, as
+ * `uniqueFieldsOf` names them (D-79).
+ */
+export const USER_NAME_KEY_FIELDS = 'userId, nameKey';
+
+/**
  * Whether a write failed on the unique constraint of `model` with `fields`
  * (P2002), named as `uniqueFieldsOf` names them.
  */
