@@ -87,9 +87,9 @@ export type CompiledRules = readonly CompiledRule[];
 type Test = (row: RuleCandidate, payeeId: string | null) => boolean;
 
 interface CompiledCondition {
-  holds: Test;
+  isMet: Test;
   /** Whether it runs a regular expression, before which there can be a pause. */
-  slow: boolean;
+  isSlow: boolean;
 }
 
 interface CompiledRule {
@@ -106,8 +106,8 @@ export function compileRules(rules: readonly RuleDefinition[]): CompiledRules {
     id: rule.id,
     conditionsOp: rule.conditionsOp,
     conditions: rule.conditions.map((condition) => ({
-      holds: compileCondition(condition),
-      slow: condition.operator === RuleOperator.MATCHES,
+      isMet: compileCondition(condition),
+      isSlow: condition.operator === RuleOperator.MATCHES,
     })),
     actions: rule.actions,
   }));
@@ -196,14 +196,14 @@ function* matching(
   // With no conditions "all of them hold" would be true, and the rule would
   // match everything: it matches nothing, as in Actual Budget.
   if (conditions.length === 0) return false;
-  // The first condition with this result settles the rule, and the others are
-  // not read: one that holds for ANY, one that does not for ALL.
-  const decisive = conditionsOp === RuleConditionsOp.ANY;
-  for (const { holds, slow } of conditions) {
-    if (slow) yield;
-    if (holds(candidate, payeeId) === decisive) return decisive;
+  // The rule is settled, and the other conditions are not read, by the first
+  // that is met when one is enough, or by the first that is not when all must.
+  const isOneEnough = conditionsOp === RuleConditionsOp.ANY;
+  for (const { isMet, isSlow } of conditions) {
+    if (isSlow) yield;
+    if (isMet(candidate, payeeId) === isOneEnough) return isOneEnough;
   }
-  return !decisive;
+  return !isOneEnough;
 }
 
 function compileCondition(condition: ConditionDefinition): Test {
@@ -215,12 +215,12 @@ function compileCondition(condition: ConditionDefinition): Test {
     case RuleConditionField.BANK_CATEGORY:
       return onText(condition, (row) => row.bankCategory);
     case RuleConditionField.PAYEE: {
-      const test = onReference(condition.operator, condition.payeeIds);
-      return (_row, payeeId) => test(payeeId);
+      const isMatch = onReference(condition.operator, condition.payeeIds);
+      return (_row, payeeId) => isMatch(payeeId);
     }
     case RuleConditionField.ACCOUNT: {
-      const test = onReference(condition.operator, condition.accountIds);
-      return (row) => test(row.accountId);
+      const isMatch = onReference(condition.operator, condition.accountIds);
+      return (row) => isMatch(row.accountId);
     }
     case RuleConditionField.AMOUNT:
       return onAmount(condition, (row) => row.amount);
@@ -250,10 +250,10 @@ function onText(
   condition: Extract<ConditionDefinition, { values: string[] }>,
   textOf: (row: RuleCandidate) => string | null,
 ): Test {
-  const test = textTest(condition);
+  const isMatch = textTest(condition);
   return (row) => {
     const text = textOf(row);
-    return text !== null && test(text.toLowerCase(), text);
+    return text !== null && isMatch(text.toLowerCase(), text);
   };
 }
 
@@ -323,10 +323,10 @@ function onReference(
   ids: string[],
 ): (id: string | null) => boolean {
   const wanted = new Set(ids);
-  const among = (id: string | null) => id !== null && wanted.has(id);
+  const isAmong = (id: string | null) => id !== null && wanted.has(id);
   return operator === RuleOperator.IS || operator === RuleOperator.ONE_OF
-    ? among
-    : (id) => !among(id);
+    ? isAmong
+    : (id) => !isAmong(id);
 }
 
 /** A test on an amount; null is an amount of the other side, never matched. */
@@ -334,7 +334,7 @@ function onAmount(
   condition: Extract<ConditionDefinition, { amount: number }>,
   amountOf: (row: RuleCandidate) => number | null,
 ): Test {
-  const holds = (amount: number): boolean => {
+  const isMatch = (amount: number): boolean => {
     switch (condition.operator) {
       case RuleOperator.IS:
         return amount === condition.amount;
@@ -348,6 +348,6 @@ function onAmount(
   };
   return (row) => {
     const amount = amountOf(row);
-    return amount !== null && holds(amount);
+    return amount !== null && isMatch(amount);
   };
 }

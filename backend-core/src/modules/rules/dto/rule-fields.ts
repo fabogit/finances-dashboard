@@ -41,7 +41,7 @@ export const conditionsOpSchema = z.enum(RuleConditionsOp).meta({
 });
 
 /** Whether an operator takes a list of values, rather than one. */
-const takesSeveral = (operator: RuleOperator): boolean =>
+const canTakeSeveral = (operator: RuleOperator): boolean =>
   operator === RuleOperator.ONE_OF || operator === RuleOperator.NOT_ONE_OF;
 
 /** Kept as written: the last space of "POS " is part of what it looks for. */
@@ -67,7 +67,7 @@ const textConditionSchema = z
       }),
   })
   .superRefine(({ operator, values }, context) => {
-    if (!takesSeveral(operator) && values.length > 1) {
+    if (!canTakeSeveral(operator) && values.length > 1) {
       context.addIssue({
         code: 'custom',
         path: ['values'],
@@ -125,7 +125,7 @@ const payeeConditionSchema = z
     payeeIds: referencesSchema(REFERENCES.PAYEE),
   })
   .superRefine(({ operator, payeeIds }, context) => {
-    if (!takesSeveral(operator) && payeeIds.length > 1) {
+    if (!canTakeSeveral(operator) && payeeIds.length > 1) {
       context.addIssue(oneIdRefused(REFERENCES.PAYEE, operator));
     }
   });
@@ -137,7 +137,7 @@ const accountConditionSchema = z
     accountIds: referencesSchema(REFERENCES.ACCOUNT),
   })
   .superRefine(({ operator, accountIds }, context) => {
-    if (!takesSeveral(operator) && accountIds.length > 1) {
+    if (!canTakeSeveral(operator) && accountIds.length > 1) {
       context.addIssue(oneIdRefused(REFERENCES.ACCOUNT, operator));
     }
   });

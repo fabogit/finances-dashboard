@@ -121,14 +121,14 @@ export class TransactionsService {
       // must. What a rule sets can be deleted in between: the rules are then
       // read again, once, because the user named nothing wrong.
       const rules = await this.rules.compiled(null);
-      let fromRules = false;
+      let hasReferenceFromRules = false;
       try {
         const row = await this.transactions.withLocked(
           [dto.accountId],
           async (ledger, [account]) => {
             await checkNewTransaction(ledger, account, dto);
             const given = givenByRules(dto, account, rules);
-            fromRules = Boolean(given.payeeId ?? given.categoryId);
+            hasReferenceFromRules = Boolean(given.payeeId ?? given.categoryId);
             return ledger.create({
               accountId: dto.accountId,
               kind: 'REGULAR',
@@ -142,7 +142,8 @@ export class TransactionsService {
         );
         return await this.respond(row);
       } catch (error) {
-        if (attempt === 0 && fromRules && isReferenceGone(error)) continue;
+        if (attempt === 0 && hasReferenceFromRules && isReferenceGone(error))
+          continue;
         if (error instanceof AccountMissingError) {
           throw unknownReference('accountId', 'UNKNOWN_ACCOUNT');
         }

@@ -74,13 +74,13 @@ export function compileRegularExpression(source: string): RegularExpression {
     test: (text) => {
       const start = performance.now();
       current ??= compile(source);
-      const found = current.test(text);
+      const isMatch = current.test(text);
       worked += performance.now() - start;
       if (worked > RENEW_AFTER_MS) {
         current = null;
         worked = 0;
       }
-      return found;
+      return isMatch;
     },
   };
 }

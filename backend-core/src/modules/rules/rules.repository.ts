@@ -167,8 +167,8 @@ function lockedRules(
       const last = await lastPosition();
       // Up: it takes the place of `before`, and what was in between goes down
       // by one. Down: it takes the place before `before`, and they go up.
-      const goesUp = before !== null && before.position < rule.position;
-      const target = goesUp
+      const isMovingUp = before !== null && before.position < rule.position;
+      const target = isMovingUp
         ? before.position
         : before === null
           ? last
@@ -184,7 +184,7 @@ function lockedRules(
       });
       await tx.rule.updateMany({
         where: { position: { lt: 0 }, id: { not: rule.id } },
-        data: { position: { increment: offset + (goesUp ? 1 : -1) } },
+        data: { position: { increment: offset + (isMovingUp ? 1 : -1) } },
       });
       await tx.rule.update({
         where: { id: rule.id },

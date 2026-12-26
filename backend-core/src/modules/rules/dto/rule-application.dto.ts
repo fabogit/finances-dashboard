@@ -22,13 +22,13 @@ export const APPLICATION_MAX_TRANSACTIONS = 500;
 /** The changes a page shows when the request names no `limit`, as in the search. */
 export const PREVIEW_DEFAULT_LIMIT = 50;
 
-const unique = (ids: string[]): boolean => new Set(ids).size === ids.length;
+const areUnique = (ids: string[]): boolean => new Set(ids).size === ids.length;
 
 const ruleIdsSchema = z
   .array(idSchema)
   .min(1)
   .max(APPLICATION_MAX_RULES)
-  .refine(unique, { error: 'the same rule is there twice' })
+  .refine(areUnique, { error: 'the same rule is there twice' })
   .nullable()
   .meta({
     description:
@@ -86,7 +86,7 @@ export const applicationRequestSchema = z
       )
       .min(1)
       .max(APPLICATION_MAX_TRANSACTIONS)
-      .refine((items) => unique(items.map((item) => item.transactionId)), {
+      .refine((items) => areUnique(items.map((item) => item.transactionId)), {
         error: 'the same transaction is there twice',
       }),
   })
