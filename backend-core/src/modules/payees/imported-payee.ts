@@ -34,7 +34,10 @@ const DATE = /^\d{2}\/\d{2}(?:\/\d{4})?$/;
 /** A number that stands alone: a terminal, a branch, an operation. */
 const NUMBER = /^\d+$/;
 
-/** The number of a card, "*5678", after the word "CARTA". */
+/** The word the bank writes before the number of a card, in lower case. */
+const CARD_WORD = 'carta';
+
+/** The number of a card, "*5678", after CARD_WORD. */
 const CARD_NUMBER = /^\*+\d+$/;
 
 /**
@@ -109,7 +112,8 @@ function withoutPrefixes(
 
 function withoutNumbers(words: string[]): string[] {
   const isCard = (i: number) =>
-    words[i]?.toLowerCase() === 'carta' && CARD_NUMBER.test(words[i + 1] ?? '');
+    words[i]?.toLowerCase() === CARD_WORD &&
+    CARD_NUMBER.test(words[i + 1] ?? '');
   return words.filter(
     (word, i) =>
       !DATE.test(word) && !NUMBER.test(word) && !isCard(i) && !isCard(i - 1),

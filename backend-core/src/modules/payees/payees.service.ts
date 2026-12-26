@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { WarningCode } from '../../common/warning-codes.js';
 import { toNameKey } from '../../common/name-key.js';
 import { CreatePayeeDto } from './dto/create-payee.dto.js';
 import { MergeRequestDto } from './dto/merge-request.dto.js';
@@ -125,7 +126,7 @@ export class PayeesService {
     const counts = await this.payees.countReferences(id);
     const warnings = warningsOf(counts, await this.payees.countLeftovers(id));
     if (counts.transactions + counts.rules > 0) {
-      warnings.push('MERGE_SUGGESTED');
+      warnings.push(WarningCode.MERGE_SUGGESTED);
     }
     return { payeeId: id, counts, warnings };
   }
@@ -178,12 +179,12 @@ function warningsOf(
   leftovers: PayeeLeftovers,
 ): PayeeDeletionWarning[] {
   const warnings: PayeeDeletionWarning[] = [];
-  if (counts.ruleActions > 0) warnings.push('RULE_ACTIONS_REMOVED');
+  if (counts.ruleActions > 0) warnings.push(WarningCode.RULE_ACTIONS_REMOVED);
   if (leftovers.rulesWithoutActions > 0) {
-    warnings.push('RULES_LEFT_WITHOUT_ACTIONS');
+    warnings.push(WarningCode.RULES_LEFT_WITHOUT_ACTIONS);
   }
   if (leftovers.conditionsWithoutPayee > 0) {
-    warnings.push('CONDITIONS_ON_DELETED_PAYEE');
+    warnings.push(WarningCode.CONDITIONS_ON_DELETED_PAYEE);
   }
   return warnings;
 }
