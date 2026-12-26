@@ -99,7 +99,7 @@ export function endsInOrder(
   if (dateFrom && dateTo && dateFrom > dateTo) {
     context.addIssue({
       code: 'custom',
-      path: ['dateTo'],
+      path: ['dateTo' satisfies keyof typeof filters],
       message: 'must not be before dateFrom',
     });
   }
@@ -110,7 +110,7 @@ export function endsInOrder(
   ) {
     context.addIssue({
       code: 'custom',
-      path: ['amountMax'],
+      path: ['amountMax' satisfies keyof typeof filters],
       message: 'must not be below amountMin',
     });
   }
