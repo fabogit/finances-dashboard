@@ -1,5 +1,6 @@
 import {
   ClassSerializerInterceptor,
+  ForbiddenException,
   INestApplication,
   NestApplicationOptions,
   StandardSchemaSerializerInterceptor,
@@ -7,7 +8,6 @@ import {
   Type,
   ValidationPipe,
   VersioningType,
-  ForbiddenException,
 } from '@nestjs/common';
 import { readFileSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';

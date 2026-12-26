@@ -12,6 +12,7 @@ import {
   categoryNotAllowed,
   counterpartBeforeStartingBalance,
   unknownReference,
+  type TransactionErrorField,
 } from './transactions.errors.js';
 import type {
   NewTransaction,
@@ -187,7 +188,7 @@ export async function checkCounterpartDate(
   account: AccountState,
   date: CalendarDate,
   /** The field the message names: the date given, or the account chosen. */
-  field: string = TransactionField.DATE,
+  field: TransactionErrorField = TransactionField.DATE,
 ): Promise<void> {
   const start = account.startingBalance.date;
   if (date < start) {

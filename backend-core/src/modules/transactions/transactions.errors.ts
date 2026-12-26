@@ -16,6 +16,17 @@ import {
   unprocessable,
 } from '../../common/api-exceptions.js';
 
+type BodyField = (typeof TransactionField)[keyof typeof TransactionField];
+
+/**
+ * The field that an error names: of a body, of one item of a list
+ * (`transactionIds.0`), or the one of the close of an account.
+ */
+export type TransactionErrorField =
+  | BodyField
+  | `${BodyField}.${number}`
+  | 'transferAccountId';
+
 /**
  * Errors of the transactions module, as HTTP exceptions whose `error` is a
  * stable code the client can test, passed through by the global exception
@@ -55,7 +66,7 @@ const REFERENCE_NAMES: Record<UnknownReferenceCode, string> = {
  * (D-140, D-143). The id of a category group is no category (CAT-1).
  */
 export function unknownReference(
-  field: string,
+  field: TransactionErrorField,
   code: UnknownReferenceCode,
 ): UnprocessableEntityException {
   return unprocessable(
@@ -118,7 +129,7 @@ export function kindNotConvertible(kind: string): ConflictException {
  * `field` is the one the body has: the amount, or the transaction it is of.
  */
 export function transferAmountZero(
-  field: string = TransactionField.AMOUNT,
+  field: TransactionErrorField = TransactionField.AMOUNT,
 ): UnprocessableEntityException {
   return unprocessable(
     `${field}: a transfer moves an amount other than 0`,
@@ -132,7 +143,7 @@ export function transferAmountZero(
  * `field` as in `transferAmountZero`.
  */
 export function transferAmountOutOfRange(
-  field: string = TransactionField.AMOUNT,
+  field: TransactionErrorField = TransactionField.AMOUNT,
 ): UnprocessableEntityException {
   return unprocessable(
     `${field}: the other side of the transfer would get the opposite, which does not fit in an amount (D-59)`,
@@ -142,7 +153,7 @@ export function transferAmountOutOfRange(
 
 /** The two sides of a transfer would be on the same account (TRF-8). */
 export function transferSameAccount(
-  field: string,
+  field: TransactionErrorField,
 ): UnprocessableEntityException {
   return unprocessable(
     `${field}: the two sides of a transfer are on different accounts`,
@@ -159,7 +170,7 @@ export function counterpartBeforeStartingBalance(
   date: string,
   account: string,
   start: string,
-  field: string = TransactionField.DATE,
+  field: TransactionErrorField = TransactionField.DATE,
 ): UnprocessableEntityException {
   return unprocessable(
     `${field}: ${date} is before the starting balance of "${account}", which opens on ${start}; move that starting balance back first (D-114)`,
@@ -172,7 +183,7 @@ export function counterpartBeforeStartingBalance(
  * balance, an adjustment or a side of another transfer does not (D-145).
  */
 export function notTransferable(
-  field: string,
+  field: TransactionErrorField,
   kind: string,
 ): UnprocessableEntityException {
   return unprocessable(
