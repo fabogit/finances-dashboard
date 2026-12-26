@@ -2,6 +2,7 @@ import { HttpException } from '@nestjs/common';
 import { Transaction } from '@prisma/client';
 import { AccountState } from '../accounts/account-lock.js';
 import { AccountMissingError } from '../accounts/accounts.errors.js';
+import { RulesService } from '../rules/rules.service.js';
 import {
   LockedLedger,
   TransactionsRepository,
@@ -51,6 +52,7 @@ function fakeRepository() {
   };
   const service = new TransactionsService(
     repository as unknown as TransactionsRepository,
+    {} as RulesService,
   );
   return { ledger, repository, service };
 }

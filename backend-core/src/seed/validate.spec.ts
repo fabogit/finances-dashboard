@@ -357,6 +357,15 @@ describe('validateSeedData', () => {
       /regular expression/,
     ],
     [
+      'an expression that JavaScript accepts and the rules do not (RUL-9)',
+      (x) => {
+        const c = x.ruleConditions[0];
+        c.operator = 'MATCHES';
+        c.textValues = ['(?=ESSELUNGA)'];
+      },
+      /regular expression/,
+    ],
+    [
       'a condition reference that sets both payee and account',
       (x) => {
         x.ruleConditionReferences[0].accountId = x.accounts[0].id;

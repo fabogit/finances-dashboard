@@ -28,6 +28,7 @@ export interface TransactionBody {
   transferAccountId: string | null;
   description: string | null;
   importedPayee: string | null;
+  bankCategory: string | null;
   createdAt: string;
   updatedAt: string;
 }

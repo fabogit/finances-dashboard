@@ -1,5 +1,6 @@
 import type { RuleConditionField, RuleOperator } from '@prisma/client';
 import { toNameKey } from '../common/name-key.js';
+import { regularExpressionProblem } from '../modules/rules/regular-expression.js';
 import type { SeedData } from './data.js';
 
 /** Thrown when a profile builds data that breaks a rule of the data model. */
@@ -533,13 +534,12 @@ export function validateSeedData(data: SeedData): string[] {
       }
       if (c.operator === 'MATCHES') {
         for (const pattern of text) {
-          try {
-            new RegExp(pattern, 'i');
-          } catch {
+          const problem = regularExpressionProblem(pattern);
+          if (problem) {
             report(
               'RuleCondition',
               c.id,
-              `"${pattern}" is not a valid regular expression (RUL-9)`,
+              `"${pattern}" is not a regular expression that the rules accept: ${problem} (RUL-9)`,
             );
           }
         }

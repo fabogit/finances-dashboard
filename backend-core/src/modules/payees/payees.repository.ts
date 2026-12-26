@@ -13,6 +13,7 @@ import {
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { MissingUserContextError } from '../../prisma/user-scope.js';
 import { RequestContext } from '../../request-context/request-context.js';
+import { lockRuleList } from '../rules/rule-lock.js';
 import {
   LockedPayee,
   lockPayees,
@@ -138,13 +139,13 @@ export class PayeesRepository {
 
   /**
    * Runs `work` in one database transaction that holds the locks of a merge
-   * into `targetId`, or of a deletion when it is null: the categories of the
-   * payee and of its transactions, the payees, then its transactions
-   * (payee-lock.ts). The categories are read again under the lock of the
-   * payee: when a write that was first brought a new one, everything starts
-   * over, once. Throws PayeeMissingError when the user has no such payee, and
-   * PayeeBusyError when a wait runs out, the database breaks a deadlock, or
-   * the categories changed twice.
+   * into `targetId`, or of a deletion when it is null: the user's list of
+   * rules, the categories of the payee and of its transactions, the payees,
+   * then its transactions (payee-lock.ts). The categories are read again under
+   * the lock of the payee: when a write that was first brought a new one,
+   * everything starts over, once. Throws PayeeMissingError when the user has
+   * no such payee, and PayeeBusyError when a wait runs out, the database
+   * breaks a deadlock, or the categories changed twice.
    */
   async withRemoval<T>(
     id: string,
@@ -154,6 +155,7 @@ export class PayeesRepository {
     const userId = this.userId('withRemoval');
     for (let attempt = 0; attempt < 2; attempt++) {
       const done = await this.writing(async (tx) => {
+        await lockRuleList(tx, userId);
         const categories = await categoriesOf(tx, id);
         await shareCategories(tx, userId, [...categories]);
         const locked = await lockPayees(tx, userId, id, targetId);

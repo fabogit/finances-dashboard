@@ -91,6 +91,7 @@ A dated movement of money or value on one account.
 | `transferId` | UUID → `Transaction` | no | The other side of a transfer; set on both sides, only when `kind` is `TRANSFER` (D-24, D-70). |
 | `description` | text | no | The bank's description as imported, kept for rules and deduplication (D-22, D-23). |
 | `importedPayee` | text | no | The payee text from the bank after deterministic cleanup, before rules rename it (D-22). |
+| `bankCategory` | text | no | The category as the bank writes it, such as "Spesa supermercato", kept so that a rule can test it on the existing transactions too (D-163). The user's own is `categoryId`. |
 | `bankId` | text | no | The bank's unique transaction ID, when the template maps one (D-16). |
 | `importHash` | text | no | Exact-match hash for re-imports (D-16): a SHA-256 of the row as read, with its occurrence number among identical rows (D-86); see the [import flow](../flows/import.md#the-exact-hash). |
 | `createdAt`, `updatedAt` | timestamptz | yes | |
@@ -167,7 +168,7 @@ An ordered rule with conditions (all, or at least one) and actions: set payee, s
 
 - Unique: `(userId, position)`.
 - Its conditions and actions are rows of their own, with foreign keys to what they reference, not JSON columns (D-95): [`RuleCondition`](#rulecondition), [`RuleAction`](#ruleaction).
-- At least one action when the rule is created; a rule can later lose its actions through a deletion and is then shown as having none (D-76, D-91).
+- At least one action when the rule is created, and whenever its actions are sent; a rule can later lose its actions through a deletion and is then shown as having none (D-76, D-91).
 
 ### RuleCondition
 
@@ -179,6 +180,7 @@ One condition of a rule: a field, an operator and a value (D-23, D-93).
 | `userId` | UUID | yes | |
 | `ruleId` | UUID → `Rule` | yes | Deleted with its rule. |
 | `field` | `RuleConditionField` | yes | What the condition tests. |
+| `position` | integer | yes | The place in which the user wrote it, from 0; default 0. It only orders the answer, then by `id`: it has no effect on the evaluation and no unique constraint (D-161). |
 | `operator` | `RuleOperator` | yes | Valid operators per field: see the [rules and payees flow](../flows/rules-payees.md#rules). |
 | `textValues` | text[] | no | For the text fields: one value, or several for "one of" and "not one of". A regular expression is checked when the rule is saved. An empty list when not used: Prisma lists cannot be `null`. |
 | `amount` | money | no | For the amount fields; the lower end for "is between". |

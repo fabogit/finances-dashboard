@@ -10,6 +10,12 @@ import {
   accountClosed,
   dateBeforeStartingBalance,
 } from '../accounts/accounts.errors.js';
+import {
+  CompiledRules,
+  evaluateRules,
+  RuleSettableField,
+} from '../rules/engine/rule-engine.js';
+import { RulesService } from '../rules/rules.service.js';
 import { CreateTransactionDto } from './dto/create-transaction.dto.js';
 import { UpdateTransactionDto } from './dto/update-transaction.dto.js';
 import {
@@ -41,6 +47,7 @@ import {
   unknownReference,
 } from './transactions.errors.js';
 import {
+  isReferenceGone,
   LockedLedger,
   TransactionsRepository,
 } from './transactions.repository.js';
@@ -54,7 +61,10 @@ import {
  */
 @Injectable()
 export class TransactionsService {
-  constructor(private readonly transactions: TransactionsRepository) {}
+  constructor(
+    private readonly transactions: TransactionsRepository,
+    private readonly rules: RulesService,
+  ) {}
 
   /** One transaction of the user. */
   async get(id: string): Promise<TransactionResponse> {
@@ -102,45 +112,44 @@ export class TransactionsService {
   /**
    * Creates a `REGULAR` transaction (D-25), never dated before the starting
    * balance of its account (D-65, BAL-6), with a category only on an
-   * on-budget account (D-96).
+   * on-budget account (D-96). The rules fill the fields left out of the
+   * request, and no other (D-94, RUL-10).
    */
   async create(dto: CreateTransactionDto): Promise<TransactionResponse> {
-    let row: Transaction;
-    try {
-      row = await this.transactions.withLocked(
-        [dto.accountId],
-        async (ledger, [account]) => {
-          await assertOpen(ledger, [account]);
-          const start = account.startingBalance.date;
-          if (dto.date < start)
-            throw dateBeforeStartingBalance(dto.date, start);
-          if (dto.categoryId !== undefined) {
-            if (!categoryAllowed('REGULAR', account.isOnBudget, null)) {
-              throw categoryNotAllowed(
-                categoryRefusal('REGULAR', account.isOnBudget),
-              );
-            }
-            await checkCategory(ledger, dto.categoryId);
-          }
-          if (dto.payeeId !== undefined) await checkPayee(ledger, dto.payeeId);
-          return ledger.create({
-            accountId: dto.accountId,
-            kind: 'REGULAR',
-            date: dto.date,
-            amount: dto.amount,
-            categoryId: dto.categoryId,
-            payeeId: dto.payeeId,
-            notes: dto.notes,
-          });
-        },
-      );
-    } catch (error) {
-      if (error instanceof AccountMissingError) {
-        throw unknownReference('accountId', 'UNKNOWN_ACCOUNT');
+    for (let attempt = 0; ; attempt++) {
+      // Read before the lock, which then holds the account no longer than it
+      // must. What a rule sets can be deleted in between: the rules are then
+      // read again, once, because the user named nothing wrong.
+      const rules = await this.rules.compiled(null);
+      let hasReferenceFromRules = false;
+      try {
+        const row = await this.transactions.withLocked(
+          [dto.accountId],
+          async (ledger, [account]) => {
+            await checkNewTransaction(ledger, account, dto);
+            const given = givenByRules(dto, account, rules);
+            hasReferenceFromRules = Boolean(given.payeeId ?? given.categoryId);
+            return ledger.create({
+              accountId: dto.accountId,
+              kind: 'REGULAR',
+              date: dto.date,
+              amount: dto.amount,
+              categoryId: dto.categoryId ?? given.categoryId,
+              payeeId: dto.payeeId ?? given.payeeId,
+              notes: dto.notes ?? given.notes,
+            });
+          },
+        );
+        return await this.respond(row);
+      } catch (error) {
+        if (attempt === 0 && hasReferenceFromRules && isReferenceGone(error))
+          continue;
+        if (error instanceof AccountMissingError) {
+          throw unknownReference('accountId', 'UNKNOWN_ACCOUNT');
+        }
+        throw translate(error);
       }
-      throw translate(error);
     }
-    return this.respond(row);
   }
 
   /**
@@ -325,6 +334,61 @@ export async function assertOpen(
 ): Promise<void> {
   const closed = accounts.find((account) => account.closedAt !== null);
   if (closed) throw accountClosed(await ledger.accountName(closed.id));
+}
+
+/** Refuses a transaction that its account cannot take, or that names no row. */
+async function checkNewTransaction(
+  ledger: LockedLedger,
+  account: AccountState,
+  dto: CreateTransactionDto,
+): Promise<void> {
+  await assertOpen(ledger, [account]);
+  const start = account.startingBalance.date;
+  if (dto.date < start) throw dateBeforeStartingBalance(dto.date, start);
+  if (dto.categoryId !== undefined) {
+    if (!categoryAllowed('REGULAR', account.isOnBudget, null)) {
+      throw categoryNotAllowed(categoryRefusal('REGULAR', account.isOnBudget));
+    }
+    await checkCategory(ledger, dto.categoryId);
+  }
+  if (dto.payeeId !== undefined) await checkPayee(ledger, dto.payeeId);
+}
+
+/**
+ * What the rules give to a transaction entered by hand, which has no text of
+ * the bank: only the fields that the request leaves out (D-94). A transfer
+ * action does nothing here.
+ */
+function givenByRules(
+  dto: CreateTransactionDto,
+  account: AccountState,
+  rules: CompiledRules,
+): Partial<Record<RuleSettableField, string>> {
+  const { payeeId = null, categoryId = null, notes = null } = dto;
+  const filled = Object.entries({ payeeId, categoryId, notes })
+    .filter(([, value]) => value !== null)
+    .map(([field]) => field as RuleSettableField);
+  const outcome = evaluateRules(
+    rules,
+    {
+      accountId: account.id,
+      isOnBudget: account.isOnBudget,
+      date: dto.date,
+      amount: dto.amount,
+      description: null,
+      importedPayee: null,
+      bankCategory: null,
+      payeeId,
+      categoryId,
+      notes,
+    },
+    new Set(filled),
+  );
+  return {
+    payeeId: outcome.payeeId?.value,
+    categoryId: outcome.categoryId?.value,
+    notes: outcome.notes?.value,
+  };
 }
 
 /** 422 UNKNOWN_PAYEE unless the user has the payee (D-143). */

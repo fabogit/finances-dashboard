@@ -75,6 +75,17 @@ const PAYEES: readonly (readonly [string, string | null])[] = [
   ['Zalando', null],
 ];
 
+/**
+ * How the bank names the category of a purchase, by the key of the user's:
+ * the values that the mappings of the "Fineco account" template translate.
+ */
+const BANK_CATEGORIES: Readonly<Record<string, string | undefined>> = {
+  GROCERIES: 'Spesa supermercato',
+  RESTAURANTS: 'Ristoranti',
+  BAR: 'Bar',
+  FUEL: 'Carburante',
+};
+
 /** What `edge` changes in the ordinary data of `demo`. */
 export interface DemoOptions {
   /**
@@ -214,7 +225,8 @@ export function populateDemo(
       categoryId: category(key),
       payeeId: payees[payeeName],
       description: `PAGAMENTO POS ${payeeName.toUpperCase()} MILANO`,
-      importedPayee: payeeName.toUpperCase(),
+      importedPayee: `${payeeName.toUpperCase()} MILANO`,
+      bankCategory: BANK_CATEGORIES[key],
     });
     monthly.set(accountId, (monthly.get(accountId) ?? 0) + amount);
   };
@@ -248,7 +260,7 @@ export function populateDemo(
         amount: -75_000,
         categoryId: category('RENT'),
         payeeId: payees['Immobiliare Rossi'],
-        description: 'BONIFICO AFFITTO',
+        description: 'BONIFICO A FAVORE DI IMMOBILIARE ROSSI',
         importedPayee: 'IMMOBILIARE ROSSI',
       });
     }
@@ -312,6 +324,7 @@ export function populateDemo(
         payeeId: payees['Esselunga'],
         description: 'PAGAMENTO POS ESSELUNGA MILANO',
         importedPayee: 'ESSELUNGA MILANO',
+        bankCategory: BANK_CATEGORIES.GROCERIES,
       });
       spent.set(card, (spent.get(card) ?? 0) + -18_000);
     }
@@ -555,6 +568,25 @@ export function populateDemo(
       },
     ],
     actions: [{ type: 'SET_NOTES', notes: 'Breakfast' }],
+  });
+  // RUL-9: a regular expression, and a rule on the bank's own category
+  b.rule({
+    conditionsOp: 'ALL',
+    conditions: [
+      {
+        field: 'DESCRIPTION',
+        operator: 'MATCHES',
+        textValues: ['^ADDEBITO (DIRETTO|SDD) .*(ENERGIA|GAS)'],
+      },
+    ],
+    actions: [{ type: 'SET_CATEGORY', categoryId: category('UTILITIES') }],
+  });
+  b.rule({
+    conditionsOp: 'ALL',
+    conditions: [
+      { field: 'BANK_CATEGORY', operator: 'IS', textValues: ['Carburante'] },
+    ],
+    actions: [{ type: 'SET_CATEGORY', categoryId: category('FUEL') }],
   });
 
   // --- budgets (CAT-4, BUD-3, BUD-8) and goals (GOL-10, GOL-12) --------------------

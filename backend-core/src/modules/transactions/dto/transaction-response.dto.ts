@@ -39,6 +39,11 @@ export const transactionResponseSchema = z
     importedPayee: z.string().nullable().meta({
       description: "The bank's payee text after cleanup, as imported (D-22)",
     }),
+    bankCategory: z.string().nullable().meta({
+      description:
+        "The bank's category, as the bank writes it; not a category of the user",
+      example: 'Spesa',
+    }),
     createdAt: z.iso.datetime(),
     updatedAt: z.iso.datetime(),
   })

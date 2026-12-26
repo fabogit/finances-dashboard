@@ -17,6 +17,16 @@ import {
   writePayee,
 } from './support/transactions.js';
 import { PAYEES } from './support/payees.js';
+import {
+  APPLICATION,
+  ApplicationPreviewBody,
+  onPayee,
+  RuleBody,
+  RULES,
+  setCategory,
+  setPayee,
+  transferTo,
+} from './support/rules.js';
 import { MISSING_ID } from './support/ids.js';
 
 const CATEGORIES = '/api/v1/categories';
@@ -293,6 +303,69 @@ describe('Ids in upper case (E2E)', () => {
         200,
       );
       expect(res.body).toMatchObject({ payeeId });
+    });
+  });
+
+  describe('rules', () => {
+    /** A rule that names a payee, an account and a category in upper case. */
+    const rule = () =>
+      post(RULES, {
+        conditionsOp: 'ALL',
+        conditions: [
+          onPayee([upper(payeeId)], 'ONE_OF'),
+          { field: 'ACCOUNT', operator: 'IS', accountIds: [upper(checking)] },
+        ],
+        actions: [setCategory(upper(categoryId)), transferTo(upper(deposit))],
+      }).expect(201);
+
+    it('POST, PATCH, move and DELETE /rules', async () => {
+      const { body } = (await rule()) as { body: RuleBody };
+      expect(body).toMatchObject({
+        conditions: [onPayee([payeeId], 'ONE_OF'), { accountIds: [checking] }],
+        actions: [setCategory(categoryId), transferTo(deposit)],
+      });
+      const url = `${RULES}/${upper(body.id)}`;
+      const actions = [setPayee(upper(payeeId))];
+      const changed = await patch(url, { actions }).expect(200);
+      expect(changed.body).toMatchObject({ actions: [setPayee(payeeId)] });
+
+      const { body: second } = (await rule()) as { body: RuleBody };
+      const moved = await post(`${RULES}/${upper(second.id)}/move`, {
+        beforeRuleId: upper(body.id),
+      }).expect(200);
+      expect((moved.body as RuleBody[]).map(({ id }) => id)).toEqual([
+        second.id,
+        body.id,
+      ]);
+      await request(ledger.server).delete(url).expect(204);
+    });
+
+    it('refuses the same payee twice, in the two cases', async () => {
+      const res = await post(RULES, {
+        conditionsOp: 'ALL',
+        conditions: [onPayee([payeeId, upper(payeeId)], 'ONE_OF')],
+        actions: [setCategory(categoryId)],
+      }).expect(400);
+      expect((res.body as ErrorBody).message).toContain('payeeIds: ');
+    });
+
+    it('POST /rules/application, with the rules and the transactions', async () => {
+      const transactionId = await regular({ payeeId });
+      const { body } = (await rule()) as { body: RuleBody };
+      const ruleIds = [upper(body.id)];
+      const { changes } = (
+        await post(`${APPLICATION}/preview`, {
+          ruleIds,
+          accountIds: [upper(checking)],
+        }).expect(200)
+      ).body as ApplicationPreviewBody;
+      expect(changes).toMatchObject([{ transactionId }]);
+      await post(APPLICATION, {
+        ruleIds,
+        items: [
+          { transactionId: upper(transactionId), version: changes[0].version },
+        ],
+      }).expect(200);
     });
   });
 

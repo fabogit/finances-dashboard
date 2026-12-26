@@ -2,7 +2,7 @@
 
 How a bank's text becomes a clean payee, and how the user's rules set the payee, the category, the notes or a transfer. Payees and rules are what makes the import better with use: each correction in the preview can become a payee default or a rule. Models and fields are defined in the [data model](../domain/data-model.md); where rules run during an import is in the [import flow](import.md).
 
-**Decisions:** D-12 (payees and rules in the MVP), D-13 (category sources: rules, payee default, bank mapping), D-22 (payee from a template column or from cleanup and rename rules; proposals, never silent), D-23 (ordered rules, the first that sets a field wins; applied in every preview and, on request with a preview, to existing transactions; never automatically to history), D-29 and D-76 (category deletion moves or removes rule actions and payee defaults), D-48 (every query scoped to the user), D-72 (transfers have no payee; rules mark transfers with their own action), D-79 (names ignore case and surrounding spaces), D-91 (merging and deleting payees; rules that reference a deleted payee or account), D-92 (cleanup patterns), D-93 (operators), D-94 (rules on transactions entered by hand), D-95 (conditions and actions as rows with foreign keys), D-96 (no category on an off-budget account), D-158 (the lists of the cleanup are the template's, and what it does to a payee column), D-159 (the order of the locks, and the payee lock).
+**Decisions:** D-12 (payees and rules in the MVP), D-13 (category sources: rules, payee default, bank mapping), D-22 (payee from a template column or from cleanup and rename rules; proposals, never silent), D-23 (ordered rules, the first that sets a field wins; applied in every preview and, on request with a preview, to existing transactions; never automatically to history), D-29 and D-76 (category deletion moves or removes rule actions and payee defaults), D-48 (every query scoped to the user), D-72 (transfers have no payee; rules mark transfers with their own action), D-79 (names ignore case and surrounding spaces), D-91 (merging and deleting payees; rules that reference a deleted payee or account), D-92 (cleanup patterns), D-93 (operators), D-94 (rules on transactions entered by hand), D-95 (conditions and actions as rows with foreign keys), D-96 (no category on an off-budget account), D-158 (the lists of the cleanup are the template's, and what it does to a payee column), D-159 (the order of the locks, and the payee lock), D-161 (the engine, the syntax of "matches" and the limits of a rule), D-162 (applying rules to existing transactions), D-163 (the bank's category is kept on the transaction).
 
 ## Behaviour
 
@@ -44,7 +44,7 @@ After the MVP, the system can suggest entries for the lists from the user's data
 A rule has conditions and actions (D-23):
 
 - **Conditions:** all must hold, or at least one (`Rule.conditionsOp`). Each condition is a field, an operator and a value. The fields: the description, the imported payee, the payee, the amount, the account, the bank's category, the date.
-- **Actions:** set the payee, set the category, set the notes, mark as a transfer to an account. A rule has at least one action when it is created.
+- **Actions:** set the payee, set the category, set the notes, mark as a transfer to an account. A rule has at least one action whenever its actions are sent, on creation or later; it can lose them through a deletion ([What rules reference](#what-rules-reference)).
 
 The operators are Actual Budget's, without "is approximately" and with "starts with", since bank descriptions usually start with the operation type (D-93, `RuleOperator`):
 
@@ -56,6 +56,16 @@ The operators are Actual Budget's, without "is approximately" and with "starts w
 | date | is, before, after |
 
 Text is compared ignoring case, as in Actual Budget: "contains esselunga" matches "PAGAMENTO POS ESSELUNGA". A regular expression that is not valid is rejected when the rule is saved (RUL-9).
+
+**A missing value.** A transaction without the text that a condition tests, such as one entered by hand, matches no operator on it, not even "is not" or "does not contain": a rule on the bank's texts is about transactions that have them. The payee is different: "is not" and "not one of" hold on a transaction with no payee, which is how a rule finds those still without one (D-161).
+
+**Regular expressions** ("matches") have the syntax of [RE2](https://github.com/google/re2/wiki/Syntax) (D-161): no lookahead, lookbehind nor backreference, and `\b` knows ASCII letters only. They match any part of the text, unless anchored with `^` and `$`. The time RE2 takes grows in proportion to the text, whatever the expression; with the engine of JavaScript a few characters, such as `(a+)+$`, could block the core for seconds. An expression written to be slow still takes over 10 ms on a long text, so the core lets the other requests run between two expressions, and compiles an expression again after a millisecond of work, which frees the memory it took. An expression has at most 200 characters, and 300 instructions once compiled, since repetitions multiply: a text of 200 characters has about 200, `(x{100}){9}` about 900.
+
+**Limits of a rule** (D-161): 20 conditions, 200 characters for a text, and 100 values in the whole rule, counting the texts, the payees and the accounts of all its conditions, whatever the operator; amounts and dates do not count. The largest rule fits in the 100 kB of a JSON body. A longer "one of" can be split into two rules; a longer "not one of" cannot, since each half would match the values of the other.
+
+The conditions are answered in the order the user gave them (`RuleCondition.position`), which has no effect on the evaluation. The payees or the accounts of a list are a set, answered in order of id.
+
+Letters are compared as they are written: "è" as one character and as "e" with a combining accent look the same and are different texts, in a rule as in a name (D-79). The reader of the bank files will give their texts one form ([#190](https://github.com/fabogit/finances-dashboard/issues/190)); names and rule values from the API are a point of the review of M3 ([#100](https://github.com/fabogit/finances-dashboard/issues/100)).
 
 ### Evaluation: the first rule wins, field by field
 
@@ -76,8 +86,19 @@ On a transaction of an off-budget account a "set category" action does nothing: 
 ### Where rules run
 
 - **In every import preview**, on every row (D-23, [import flow](import.md#payee-and-category-of-each-row)).
-- **On existing transactions, on request**: the user selects a rule (or all) and a set of transactions; the system shows what would change, field by field, and changes nothing until the user confirms (D-23). Rules never run by themselves on history.
-- **When the user creates a transaction by hand:** rules run and fill only the fields the user left empty. Editing a transaction does not run them (D-94, RUL-10).
+- **On existing transactions, on request**: the user selects some rules (or all) and a set of transactions; the system shows what would change, field by field, and changes nothing until the user confirms (D-23, [below](#on-existing-transactions)). Rules never run by themselves on history.
+- **When the user creates a transaction by hand:** rules run and fill only the fields the user left empty. Editing a transaction does not run them (D-94, RUL-10). A payee's default category is not used here: only the import proposes it (D-13).
+
+"Transfer to" acts only in the import, which suggests the transfer; on existing transactions and on one entered by hand it does nothing (D-162).
+
+### On existing transactions
+
+A preview, then a confirmation that names the transactions one by one (D-162):
+
+- **What is read:** the `REGULAR` transactions that match the filters of the [search](balances.md#api). A starting balance, an adjustment or a side of a transfer never changes.
+- **What is shown:** for each transaction that would change, its account, date, amount, bank description and imported payee, so that the user can tell which one it is, then each field with its value now, the new value and the rule that sets it. A rule replaces a value already set, by hand too: the user sees it before confirming. A transaction that would stay the same is not shown.
+- **Pages.** `limit` counts the changes shown, 50 by default and 500 at most; each request reads 500 transactions at most, and evaluates them for 3 seconds at most, or for one transaction if that one takes longer: only expressions written to be slow come to that. So a page can show fewer changes than the limit, or none, and not be the last: the last is the one whose `nextCursor` is `null`, and it can be empty. `evaluated` says how many transactions the request went through. A page can be confirmed before the next is asked for: nothing is shown twice nor skipped.
+- **Confirmation:** at most 500 transactions, so a page is always confirmed with one request, each with the `version` that the preview gave it, a fingerprint of the transaction and of its new values. If a transaction changed meanwhile, or the rules now give it something else, nothing is written and the answer is `409 PREVIEW_OUTDATED`. All the changes are written in one database transaction, on closed accounts too, since no balance changes (D-115). It has no limit of time: the changes of a page cost no more to evaluate again than the page did.
 
 ### Proposals in the preview
 
@@ -99,19 +120,22 @@ A rule's conditions and actions can reference a payee, a category or an account.
   - a **condition** on it stays, shown as "deleted payee" or "deleted account", so the rule is not lost and the user decides what to do with it. It is evaluated as a payee or account that no transaction has: "is" and "one of" never hold, "is not" and "not one of" always hold. Removing the condition instead would leave a rule that matches everything;
   - from a list "one of" or "not one of", only that value is removed; the condition is shown as deleted only when its list is empty.
 
+  **Changing such a rule.** What is not sent stays as it is: a change of the actions, or of "all" into "at least one", leaves the condition on the deleted payee, and a change of the conditions leaves a rule without actions without them. A condition that is sent needs a payee or an account that exists, and actions that are sent need at least one: so a rule sent back exactly as it was read is refused, on the field that the user has to choose. The user picks another payee, removes the condition, or, if it is the only one, deletes the rule. Removing a condition from a rule whose conditions must all hold makes it match more transactions; only the user does it, never the system.
+
   An account is deleted when it has no transactions, or by a forced deletion ([balances flow](balances.md#closing-and-deleting-an-account)). A closed account keeps its rules, but a transfer to it is not suggested while it is closed; reopened, its rules work again (RUL-13).
 
 Every reference is a foreign key (D-95): conditions (`RuleCondition`, with `RuleConditionReference` for payees and accounts) and actions (`RuleAction`) are rows of their own, so a deletion finds every rule that points to what is deleted, and the database rejects a reference to a row that does not exist.
 
 ### Concurrent writes
 
-A write that locks rows of more than one kind takes them in one order, in the whole core (D-159): **accounts, the user's list of rules (from the routes of the rules on), categories, payees, then the transactions or the rules it changes**, each kind in order of id. Categories come before payees because the deletion of a category locks it and then changes the payees that have it as default (D-141): a merge that locked its payees first, and then gave the target a default category, would deadlock with it. That deletion changes its transactions before the payees, in no order of id: it is safe because it holds the categories, and whoever locks payees or those transactions has locked their categories first.
+A write that locks rows of more than one kind takes them in one order, in the whole core (D-159): **accounts, the user's list of rules, categories, payees, then the transactions or the rules it changes**, each kind in order of id. Categories come before payees because the deletion of a category locks it and then changes the payees that have it as default (D-141): a merge that locked its payees first, and then gave the target a default category, would deadlock with it. That deletion changes its transactions before the payees, in no order of id: it is safe because it holds the categories, and whoever locks payees or those transactions has locked their categories first.
 
 The confirmation of a merge or of a deletion takes, in its database transaction, the **payee lock** (`PayeesRepository.withRemoval`, `src/modules/payees/payee-lock.ts`):
 
-1. the default category of the payee and the categories of its transactions, in `FOR KEY SHARE`: none of them is deleted meanwhile;
-2. the payee in `FOR UPDATE` and the target of a merge in `FOR NO KEY UPDATE`, in order of id, so that two crossed merges queue instead of deadlocking. A second merge into the same target, or a change of it, waits; a new transaction on it does not;
-3. the transactions of the payee, in order of id, the order in which the link of a transfer takes them.
+1. the user's list of rules (below), since it changes rules;
+2. the default category of the payee and the categories of its transactions, in `FOR KEY SHARE`: none of them is deleted meanwhile;
+3. the payee in `FOR UPDATE` and the target of a merge in `FOR NO KEY UPDATE`, in order of id, so that two crossed merges queue instead of deadlocking. A second merge into the same target, or a change of it, waits; a new transaction on it does not;
+4. the transactions of the payee, in order of id, the order in which the link of a transfer takes them.
 
 The categories are read again once the payee is locked. If a write that was first brought a new one, everything starts over, once.
 
@@ -122,7 +146,13 @@ Every write that points to a payee reads its row through the foreign key, which 
 
 No account is locked: a payee enters no balance, so the transactions of a closed account change too (as in BAL-16).
 
-A wait longer than three seconds, or a deadlock that the database breaks, writes nothing and answers `503 PAYEE_BUSY` with `Retry-After` (D-140); the same request can be sent again. The order does not rule out every deadlock, only the common ones. Changing a payee takes its row, then its new default category through the foreign key, and the deletion of a group that holds the old default and the new one takes them in the opposite order. The forced deletion of an account takes its transactions in the order the database finds them (D-147).
+**The list of rules** (`lockRuleList`, `src/modules/rules/rule-lock.ts`) is a lock on the row of the user, `FOR NO KEY UPDATE`, since an empty list has no row of its own. Every write of a rule takes it, so that two rules never get the same position and two moves both hold. A write also keeps, in `FOR KEY SHARE`, the accounts, the categories and the payees that the rule names, and checks under these locks that they exist: a rule sent during a merge finds the payee gone (`422 UNKNOWN_PAYEE`), and one written just before it is moved to the target.
+
+**The confirmation on existing transactions** runs the rules before it locks anything, so that no account waits for them. Then it takes the [account lock](balances.md#concurrent-writes) of the accounts of the transactions, the categories that the transactions have, the categories and the payees that it sets, then the transactions in order of id, and compares each with the one that was evaluated: after an edit, a merge or a deletion that came first it answers `409 PREVIEW_OUTDATED`. A transaction that is already gone when the confirmation reads it, before the locks, is an id that does not exist, `422 UNKNOWN_TRANSACTION` (D-143); one that goes between that read and the locks is a `409`.
+
+**A transaction entered by hand** takes the account lock after reading the rules. If what a rule sets is deleted in between, the rules are read again, once: the user named nothing wrong.
+
+A wait longer than three seconds, or a deadlock that the database breaks, writes nothing and answers `503` with the code of the area (`PAYEE_BUSY`, `RULES_BUSY`, or `ACCOUNT_BUSY` for the transactions) and `Retry-After` (D-140); the same request can be sent again. The order does not rule out every deadlock, only the common ones. Changing a payee takes its row, then its new default category through the foreign key, and the deletion of a group that holds the old default and the new one takes them in the opposite order. The forced deletion of an account takes its transactions in the order the database finds them (D-147).
 
 ## Invariants
 
@@ -133,19 +163,20 @@ A wait longer than three seconds, or a deadlock that the database breaks, writes
 - No rule or payee points to a deleted category (CAT-5, CAT-6).
 - No rule action points to a deleted payee or account; a condition on one is kept and never matches it (RUL-12, RUL-13).
 - Merging or deleting a payee changes nothing before the user confirms the preview (RUL-11, RUL-12).
-- Rules never change a field the user set by hand (RUL-10).
+- A rule never replaces a value without the user seeing the change and confirming it (RUL-6), and on a transaction entered by hand it never touches a field the user filled (RUL-10).
 
 ## Edge cases
 
 - **Two rules set the same field:** the first in the user's order wins; the preview shows which rule set it (RUL-5).
 - **A rule that matches nothing:** it is harmless; no automatic clean-up.
 - **A rule with an invalid regular expression:** rejected when it is saved, never at import.
-- **Moving a rule** changes `Rule.position` of the rules between the old and the new place; positions stay unique per user.
+- **Moving a rule** names the rule it goes before, or none for the end, and changes `Rule.position` of the rules between the old and the new place; positions stay unique per user. Deleting a rule leaves a gap, which has no effect.
 - **The imported payee is empty after cleanup** (a description made only of a prefix and numbers): the row has no imported payee, and only rules on the description can set its payee.
 - **A description that is only a generic wording of the template**, with or without numbers, dates and cards ("STORNO PAGAMENTO POS 1234 CARTA *5678"): the wording stays in the imported payee, without them, unlike one made only of a prefix.
 - **A payee merged into itself:** rejected; the target is another payee of the same user.
 - **A rule whose only condition is on a deleted payee:** it stays and never matches with "is"; the user fixes or deletes it (RUL-12).
-- **A rule run on a transaction entered by hand that marks a transfer:** the transfer is a suggestion the user confirms, as in the preview (D-24).
+- **A rule that marks a transfer, on a transaction entered by hand or on existing ones:** the action does nothing, and the other actions of the rule hold (D-162). The user makes the transfer directly ([transfers flow](transfers.md#creating-a-transfer)).
+- **A regular expression that a later version of the library refuses:** its condition stops matching; the other rules keep working.
 
 ## Divergences from Actual Budget
 
@@ -153,9 +184,10 @@ A wait longer than three seconds, or a deadlock that the database breaks, writes
 2. **Payee defaults instead of learned category rules.** Actual Budget creates category rules automatically when the user categorises a payee; here the preview proposes a payee default or a rule, and saves nothing silently (D-22).
 3. **No transfer payees.** Rules mark a transfer with an action, not with a payee (D-72).
 4. **Rules run only when a transaction is created by hand,** filling the empty fields. Actual Budget also runs them when a transaction is edited (D-94).
-5. **Operators:** "starts with" is added, "is approximately" is not offered (D-93).
+5. **Operators:** "starts with" is added, "is approximately" is not offered (D-93); "matches" has the syntax of RE2, not that of JavaScript (D-161). "Not one of" holds on a transaction with no payee, like "is not"; in Actual Budget it does not (D-161). A transaction without a text matches no operator on it (D-161).
 6. **Conditions and actions are rows with foreign keys.** Actual Budget stores them as JSON on the rule (D-95).
-7. **Merging and deleting payees update the rules.** Actual Budget redirects a merged payee to its target and leaves rules untouched on deletion; here the references move, actions to a deleted payee are removed, and conditions on it are shown as deleted (D-91).
+7. **The bank's category** is kept on the transaction and can be a condition; Actual Budget has no such field (D-163).
+8. **Merging and deleting payees update the rules.** Actual Budget redirects a merged payee to its target and leaves rules untouched on deletion; here the references move, actions to a deleted payee are removed, and conditions on it are shown as deleted (D-91).
 
 ## API
 
@@ -177,7 +209,21 @@ A merge and a deletion are two operations (D-91), not one with an optional targe
 
 The counts are `transactions`, `rules` (the distinct rules that test the payee, set it, or both), `ruleConditions` and `ruleActions`. The `warnings` of a deletion: `RULE_ACTIONS_REMOVED`, `RULES_LEFT_WITHOUT_ACTIONS`, `CONDITIONS_ON_DELETED_PAYEE` for a condition that tests no other payee, and, only in the preview, `MERGE_SUGGESTED` when something points to the payee.
 
-A payee of another user answers `404` in the path, and the `422` of an id that does not exist in a body (D-48, D-143). No message holds the name of a payee, because the messages of refused requests reach the log.
+The routes of the rules:
+
+| Route | What | Errors |
+| --- | --- | --- |
+| `GET /rules` | Every rule of the user, in order, with no pages | — |
+| `POST /rules` | `{ conditionsOp, conditions, actions }`: a rule, after the last one | `422 UNKNOWN_PAYEE`, `UNKNOWN_ACCOUNT`, `UNKNOWN_CATEGORY`, `503 RULES_BUSY` |
+| `PATCH /rules/:id` | The same fields, each optional: a list that is sent replaces the whole list | `404 RULE_NOT_FOUND`, and as `POST` |
+| `DELETE /rules/:id` | Deletes it; the transactions it changed stay as they are | `404 RULE_NOT_FOUND`, `503 RULES_BUSY` |
+| `POST /rules/:id/move` | `{ beforeRuleId }`, `null` for the end: answers every rule in the new order | `404 RULE_NOT_FOUND`, `422 UNKNOWN_RULE`, `503 RULES_BUSY` |
+| `POST /rules/application/preview` | `{ ruleIds, …filters, limit?, cursor? }`, with `ruleIds: null` for every rule: a page of what would change; writes nothing | `422 UNKNOWN_RULE` |
+| `POST /rules/application` | `{ ruleIds, items: [{ transactionId, version }] }`: changes those transactions, all or none | `409 PREVIEW_OUTDATED`, `422 UNKNOWN_RULE`, `UNKNOWN_TRANSACTION`, `503 ACCOUNT_BUSY` |
+
+A condition has its `field`, its `operator` and the value of the field: `values` for a text, `payeeIds`, `accountIds`, `amount` with `amountTo` for a range, or `date`. In an answer an empty `payeeIds` or `accountIds` is a condition on what was deleted; sent, it is a `400`. A closed account is accepted.
+
+What belongs to another user answers `404` in the path, and the `422` of an id that does not exist in a body (D-48, D-143). No message holds a regular expression, a text of the bank or the name of a payee, because the messages of refused requests reach the log.
 
 ## Examples
 
@@ -256,8 +302,8 @@ A payee of another user answers `404` in the path, and the `422` of an id that d
 ### RUL-10 · Rules on a transaction entered by hand
 
 - **Given** the rules "payee is Esselunga → category Food › Groceries" and "payee is Esselunga → notes Weekly shopping"
-- **When** the user creates by hand a transaction with payee "Esselunga", category "Home", and no notes
-- **Then** its category is "Home" and its notes are "Weekly shopping"
+- **When** the user creates by hand a transaction with payee "Esselunga", category "Home › Utilities", and no notes
+- **Then** its category is "Home › Utilities" and its notes are "Weekly shopping"
 - **When** the user then changes its payee to "Bar Centrale"
 - **Then** its category and notes do not change
 

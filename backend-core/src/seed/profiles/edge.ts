@@ -125,7 +125,7 @@ function addEdgeCases(b: UserBuilder, demo: Demo): void {
     accountId: checking,
     date: history.daysAgo(7),
     amount: -320,
-    description: 'PAGAMENTO POS BAR CENTRALE MILANO',
+    description: 'PAGAMENTO POS BAR CENTRALE',
     importedPayee: 'BAR CENTRALE',
   });
 

@@ -53,6 +53,7 @@ export interface TransactionRow extends OwnedRow {
   transferId: string | null;
   description: string | null;
   importedPayee: string | null;
+  bankCategory: string | null;
   bankId: string | null;
   importHash: string | null;
 }
@@ -97,6 +98,7 @@ export interface RuleRow extends OwnedRow {
 }
 export interface RuleConditionRow extends OwnedRow {
   ruleId: string;
+  position: number;
   field: RuleConditionField;
   operator: RuleOperator;
   textValues: string[];

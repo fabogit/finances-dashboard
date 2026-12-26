@@ -23,19 +23,21 @@ export type LockedPayee = Pick<Payee, 'id' | 'defaultCategoryId'>;
 /**
  * Locks categories `FOR KEY SHARE`, in order of id, so that none of them is
  * deleted before this transaction ends. A write that points to them goes on; a
- * rename or a move waits, because it changes a unique key.
+ * rename or a move waits, because it changes a unique key. Answers the ids
+ * found.
  */
 export async function shareCategories(
   tx: ScopedTransaction,
   userId: string,
   ids: string[],
-): Promise<void> {
-  if (ids.length === 0) return;
-  await tx.$queryRaw`
+): Promise<Set<string>> {
+  if (ids.length === 0) return new Set();
+  const rows = await tx.$queryRaw<{ id: string }[]>`
     SELECT "id" FROM "Category"
     WHERE "userId" = ${userId}::uuid AND "id" = ANY(${ids}::uuid[])
     ORDER BY "id"
     FOR KEY SHARE`;
+  return new Set(rows.map(({ id }) => id));
 }
 
 /**

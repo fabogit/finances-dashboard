@@ -40,7 +40,8 @@ export class TransactionsController {
   @SerializeOptions({ schema: transactionResponseSchema })
   @ApiResponse({
     status: HttpStatus.CREATED,
-    description: 'The transaction, created REGULAR (D-25)',
+    description:
+      'The transaction, created REGULAR (D-25). The rules of the user fill the fields left out, and no other (D-94)',
     standardSchema: transactionResponseSchema,
   })
   @ApiTransactionErrors(

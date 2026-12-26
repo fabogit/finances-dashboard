@@ -220,6 +220,8 @@ model Transaction {
   description   String?
   /// The payee text from the bank after deterministic cleanup (D-22).
   importedPayee String?
+  /// The bank's category, as the bank writes it; the rules read it (D-93).
+  bankCategory  String?
   /// The bank's unique transaction ID, when the template maps one (D-16).
   bankId        String?
   /// Exact-match hash for re-imports (D-16, D-86).
@@ -403,6 +405,10 @@ model RuleCondition {
   id         String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   userId     String             @db.Uuid
   ruleId     String             @db.Uuid
+  /// The place in the list the user wrote, from 0: only the order in which the
+  /// conditions are shown, with no effect on the evaluation. Not unique, and 0
+  /// by default, so that `prisma db push` applies it to existing conditions.
+  position   Int                @default(0)
   field      RuleConditionField
   operator   RuleOperator
   /// One value, or several for "one of" and "not one of". Prisma lists cannot be null.

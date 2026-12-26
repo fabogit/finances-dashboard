@@ -80,6 +80,7 @@ describe('Transactions (E2E)', () => {
         transferAccountId: null,
         description: null,
         importedPayee: null,
+        bankCategory: null,
       });
       const read = await request(ledger.server)
         .get(`${TRANSACTIONS}/${body.id}`)
