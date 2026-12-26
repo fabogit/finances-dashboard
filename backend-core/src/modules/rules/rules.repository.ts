@@ -224,13 +224,20 @@ async function writeConditions(
 function referencesIn(
   condition: ConditionDefinition,
 ): { payeeId?: string; accountId?: string }[] {
-  if (condition.field === RuleConditionField.PAYEE) {
-    return condition.payeeIds.map((payeeId) => ({ payeeId }));
+  switch (condition.field) {
+    case RuleConditionField.PAYEE:
+      return condition.payeeIds.map((payeeId) => ({ payeeId }));
+    case RuleConditionField.ACCOUNT:
+      return condition.accountIds.map((accountId) => ({ accountId }));
+    case RuleConditionField.DESCRIPTION:
+    case RuleConditionField.IMPORTED_PAYEE:
+    case RuleConditionField.BANK_CATEGORY:
+    case RuleConditionField.AMOUNT:
+    case RuleConditionField.AMOUNT_IN:
+    case RuleConditionField.AMOUNT_OUT:
+    case RuleConditionField.DATE:
+      return [];
   }
-  if (condition.field === RuleConditionField.ACCOUNT) {
-    return condition.accountIds.map((accountId) => ({ accountId }));
-  }
-  return [];
 }
 
 async function writeActions(

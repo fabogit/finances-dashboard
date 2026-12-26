@@ -34,6 +34,15 @@ export type RuleRow = Prisma.RuleGetPayload<{ include: typeof RULE_PARTS }>;
 type ConditionRow = RuleRow['conditions'][number];
 type ActionRow = RuleRow['actions'][number];
 
+type ConditionColumns = Pick<
+  ConditionRow,
+  'field' | 'operator' | 'textValues' | 'amount' | 'amountTo' | 'date'
+>;
+type ActionColumns = Pick<
+  ActionRow,
+  'type' | 'payeeId' | 'categoryId' | 'accountId' | 'notes'
+>;
+
 /** The rule of a row, as the engine evaluates it. */
 export function toRuleDefinition(row: RuleRow): RuleDefinition {
   return {
@@ -55,28 +64,60 @@ export function toRuleResponse(row: RuleRow): RuleResponse {
 }
 
 /** The columns of a condition; its payees and accounts are rows of their own. */
-export function toConditionColumns(condition: ConditionDefinition) {
-  return {
+export function toConditionColumns(
+  condition: ConditionDefinition,
+): ConditionColumns {
+  const columns = {
     field: condition.field,
     operator: condition.operator,
-    textValues: 'values' in condition ? condition.values : [],
-    amount: 'amount' in condition ? condition.amount : null,
-    amountTo: 'amountTo' in condition ? condition.amountTo : null,
-    date: 'date' in condition ? toDbDate(condition.date) : null,
+    textValues: [],
+    amount: null,
+    amountTo: null,
+    date: null,
   };
+  switch (condition.field) {
+    case RuleConditionField.DESCRIPTION:
+    case RuleConditionField.IMPORTED_PAYEE:
+    case RuleConditionField.BANK_CATEGORY:
+      return { ...columns, textValues: condition.values };
+    case RuleConditionField.PAYEE:
+    case RuleConditionField.ACCOUNT:
+      return columns;
+    case RuleConditionField.AMOUNT:
+    case RuleConditionField.AMOUNT_IN:
+    case RuleConditionField.AMOUNT_OUT:
+      return {
+        ...columns,
+        amount: condition.amount,
+        amountTo:
+          condition.operator === RuleOperator.IS_BETWEEN
+            ? condition.amountTo
+            : null,
+      };
+    case RuleConditionField.DATE:
+      return { ...columns, date: toDbDate(condition.date) };
+  }
 }
 
 /** The columns of an action: only the one of its type is set. */
-export function toActionColumns(action: ActionDefinition) {
-  return {
+export function toActionColumns(action: ActionDefinition): ActionColumns {
+  const columns = {
     type: action.type,
-    payeeId: action.type === RuleActionType.SET_PAYEE ? action.payeeId : null,
-    categoryId:
-      action.type === RuleActionType.SET_CATEGORY ? action.categoryId : null,
-    accountId:
-      action.type === RuleActionType.TRANSFER_TO ? action.accountId : null,
-    notes: action.type === RuleActionType.SET_NOTES ? action.notes : null,
+    payeeId: null,
+    categoryId: null,
+    accountId: null,
+    notes: null,
   };
+  switch (action.type) {
+    case RuleActionType.SET_PAYEE:
+      return { ...columns, payeeId: action.payeeId };
+    case RuleActionType.SET_CATEGORY:
+      return { ...columns, categoryId: action.categoryId };
+    case RuleActionType.TRANSFER_TO:
+      return { ...columns, accountId: action.accountId };
+    case RuleActionType.SET_NOTES:
+      return { ...columns, notes: action.notes };
+  }
 }
 
 /*
