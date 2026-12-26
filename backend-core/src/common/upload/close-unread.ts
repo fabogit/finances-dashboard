@@ -27,10 +27,10 @@ export function closeAfterReply(
   res.end = ((answer?: string | Uint8Array) => {
     if (answer !== undefined) res.write(answer);
 
-    let ended = false;
+    let hasEnded = false;
     const finish = () => {
-      if (ended) return;
-      ended = true;
+      if (hasEnded) return;
+      hasEnded = true;
       clearTimeout(timer);
       end();
     };

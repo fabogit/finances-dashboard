@@ -62,12 +62,12 @@ export function chunkTransactions(
   rows.forEach((row, i) => {
     current.push(row);
     const next = rows[i + 1];
-    const splitsPair =
+    const isSplittingPair =
       row.transferId !== null &&
       next !== undefined &&
       next.id === row.transferId &&
       next.transferId === row.id;
-    if (current.length >= size && !splitsPair) {
+    if (current.length >= size && !isSplittingPair) {
       chunks.push(current);
       current = [];
     }

@@ -474,11 +474,11 @@ export function validateSeedData(data: SeedData): string[] {
       if (t.payeeId)
         report('Transaction', t.id, 'a TRANSFER has no payee (D-72)');
       const otherAccount = accounts.get(other.accountId);
-      const crosses =
+      const isBudgetCrossing =
         account &&
         otherAccount &&
         account.isOnBudget !== otherAccount.isOnBudget;
-      if (t.categoryId && !(crosses && account.isOnBudget)) {
+      if (t.categoryId && !(isBudgetCrossing && account.isOnBudget)) {
         report(
           'Transaction',
           t.id,
@@ -515,9 +515,10 @@ export function validateSeedData(data: SeedData): string[] {
         `the operator ${c.operator} is not valid for ${c.field} (D-93)`,
       );
     }
-    const multi = c.operator === 'ONE_OF' || c.operator === 'NOT_ONE_OF';
+    const canTakeSeveral =
+      c.operator === 'ONE_OF' || c.operator === 'NOT_ONE_OF';
     if (TEXT_FIELDS.includes(c.field)) {
-      if (text.length === 0 || (!multi && text.length !== 1)) {
+      if (text.length === 0 || (!canTakeSeveral && text.length !== 1)) {
         report(
           'RuleCondition',
           c.id,
@@ -567,7 +568,7 @@ export function validateSeedData(data: SeedData): string[] {
           );
         }
       }
-      if (!multi && refs.length > 1) {
+      if (!canTakeSeveral && refs.length > 1) {
         report(
           'RuleCondition',
           c.id,
@@ -621,12 +622,12 @@ export function validateSeedData(data: SeedData): string[] {
       SET_NOTES: a.notes,
     };
     for (const [type, value] of Object.entries(set)) {
-      const present = value !== null && value !== undefined;
-      if ((type === a.type) !== present) {
+      const isSet = value !== null && value !== undefined;
+      if ((type === a.type) !== isSet) {
         report(
           'RuleAction',
           a.id,
-          `${a.type} must set exactly the column of its type (found ${type} ${present ? 'set' : 'empty'})`,
+          `${a.type} must set exactly the column of its type (found ${type} ${isSet ? 'set' : 'empty'})`,
         );
       }
     }
@@ -688,9 +689,9 @@ export function validateSeedData(data: SeedData): string[] {
     if (g.targetDate && !isUtcMidnight(g.targetDate)) {
       report('SavingsGoal', g.id, 'targetDate is not a UTC calendar date');
     }
-    const archived = g.status === 'ARCHIVED';
-    const expectedAccount = archived ? null : g.accountId;
-    const expectedName = archived ? null : g.nameKey;
+    const isArchived = g.status === 'ARCHIVED';
+    const expectedAccount = isArchived ? null : g.accountId;
+    const expectedName = isArchived ? null : g.nameKey;
     if (
       (g.activeAccountId ?? null) !== expectedAccount ||
       (g.activeNameKey ?? null) !== expectedName

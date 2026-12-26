@@ -54,7 +54,7 @@ function fakeRepository(overrides: Partial<LockedAccount> = {}) {
     pairWriter: {
       create: () => Promise.reject(new Error('not used')),
       update: () => Promise.reject(new Error('not used')),
-      categoryExists: () => Promise.resolve(true),
+      isKnownCategory: () => Promise.resolve(true),
       accountName: () => Promise.resolve('Fineco'),
     },
     close: () => Promise.resolve(),

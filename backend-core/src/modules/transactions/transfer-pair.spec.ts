@@ -45,7 +45,7 @@ function memoryWriter(categories: string[] = []) {
       rows.set(id, row);
       return Promise.resolve(row);
     },
-    categoryExists: (id) => Promise.resolve(categories.includes(id)),
+    isKnownCategory: (id) => Promise.resolve(categories.includes(id)),
     accountName: (id) => Promise.resolve(`Account ${id}`),
   };
   return { writer, rows };

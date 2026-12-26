@@ -585,7 +585,7 @@ export class UserBuilder {
     const nameKey = toNameKey(spec.name);
     const status = spec.status ?? 'ACTIVE';
     const id = this.idFor('SavingsGoal', `${nameKey}${keySuffix}`);
-    const archived = status === 'ARCHIVED';
+    const isArchived = status === 'ARCHIVED';
     this.data.savingsGoals.push({
       id,
       userId: this.userId,
@@ -595,8 +595,8 @@ export class UserBuilder {
       targetDate: spec.targetDate ?? null,
       accountId: spec.accountId,
       status,
-      activeAccountId: archived ? null : spec.accountId,
-      activeNameKey: archived ? null : nameKey,
+      activeAccountId: isArchived ? null : spec.accountId,
+      activeNameKey: isArchived ? null : nameKey,
       ...this.stamps(),
     });
     return id;

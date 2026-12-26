@@ -101,7 +101,7 @@ function withoutPrefixes(
     .sort((a, b) => b.length - a.length);
   let from = 0;
   for (;;) {
-    const prefix = longestFirst.find((p) => startsWith(words, p, from));
+    const prefix = longestFirst.find((p) => hasWordsAt(words, p, from));
     if (!prefix) return words.slice(from);
     from += prefix.length;
   }
@@ -117,6 +117,6 @@ function withoutNumbers(words: string[]): string[] {
 }
 
 /** Whether the words of `start`, in lower case, are in `words` at `from`. */
-function startsWith(words: string[], start: string[], from: number): boolean {
+function hasWordsAt(words: string[], start: string[], from: number): boolean {
   return start.every((word, i) => words[from + i]?.toLowerCase() === word);
 }

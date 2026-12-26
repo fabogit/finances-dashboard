@@ -1,7 +1,7 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { Transaction } from '@prisma/client';
 import { fromDbDate } from '../../common/calendar-date.js';
-import { fitsInCents } from '../../common/money.schema.js';
+import { isValidCents } from '../../common/money.schema.js';
 import { AccountState } from '../accounts/account-lock.js';
 import {
   AccountBusyError,
@@ -31,9 +31,9 @@ import { toTransactionResponse } from './transaction.mapper.js';
 import { checkCategory } from './transfer-pair.js';
 import {
   balanceMovedByEdit,
-  categoryAllowed,
+  isCategoryAllowed,
   categoryRefusal,
-  payeeAllowed,
+  isPayeeAllowed,
 } from './transaction-rules.js';
 import {
   categoryNotAllowed,
@@ -171,14 +171,16 @@ export class TransactionsService {
         // On a closed account only the classification changes (D-115).
         const moved = balanceMovedByEdit(
           {
-            amount: dto.amount !== undefined && dto.amount !== row.amount,
-            date: dto.date !== undefined && dto.date !== fromDbDate(row.date),
+            isAmountChanged:
+              dto.amount !== undefined && dto.amount !== row.amount,
+            isDateChanged:
+              dto.date !== undefined && dto.date !== fromDbDate(row.date),
           },
           counterpart !== null,
         );
         await assertOpen(ledger, [
-          ...(moved.own ? [account] : []),
-          ...(moved.other && other ? [other] : []),
+          ...(moved.isOwnMoved ? [account] : []),
+          ...(moved.isOtherMoved && other ? [other] : []),
         ]);
         let kind = row.kind;
         if (dto.kind === 'REGULAR' && row.kind !== 'REGULAR') {
@@ -191,11 +193,11 @@ export class TransactionsService {
         }
         if (kind === 'TRANSFER' && dto.amount !== undefined) {
           if (dto.amount === 0) throw transferAmountZero();
-          if (!fitsInCents(-dto.amount)) throw transferAmountOutOfRange();
+          if (!isValidCents(-dto.amount)) throw transferAmountOutOfRange();
         }
         if (dto.categoryId) {
-          const otherOnBudget = other?.isOnBudget ?? null;
-          if (!categoryAllowed(kind, account.isOnBudget, otherOnBudget)) {
+          const isOtherOnBudget = other?.isOnBudget ?? null;
+          if (!isCategoryAllowed(kind, account.isOnBudget, isOtherOnBudget)) {
             throw categoryNotAllowed(categoryRefusal(kind, account.isOnBudget));
           }
           await checkCategory(ledger, dto.categoryId);
@@ -346,7 +348,7 @@ async function checkNewTransaction(
   const start = account.startingBalance.date;
   if (dto.date < start) throw dateBeforeStartingBalance(dto.date, start);
   if (dto.categoryId !== undefined) {
-    if (!categoryAllowed('REGULAR', account.isOnBudget, null)) {
+    if (!isCategoryAllowed('REGULAR', account.isOnBudget, null)) {
       throw categoryNotAllowed(categoryRefusal('REGULAR', account.isOnBudget));
     }
     await checkCategory(ledger, dto.categoryId);
@@ -396,14 +398,14 @@ export async function checkPayee(
   ledger: LockedLedger,
   payeeId: string,
 ): Promise<void> {
-  if (!(await ledger.payeeExists(payeeId))) {
+  if (!(await ledger.isKnownPayee(payeeId))) {
     throw unknownReference('payeeId', 'UNKNOWN_PAYEE');
   }
 }
 
 /** Whether a payee may be on a transaction of this kind; 422 otherwise. */
 export function assertPayeeAllowed(kind: Transaction['kind']): void {
-  if (!payeeAllowed(kind)) {
+  if (!isPayeeAllowed(kind)) {
     throw payeeNotAllowed(
       kind === 'TRANSFER'
         ? 'a transfer has no payee (D-72)'
