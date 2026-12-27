@@ -105,17 +105,21 @@ export class AccountsController {
   }
 
   @Patch(':id')
-  @ApiOperation({ summary: 'Edit the name, type or institution of an account' })
+  @ApiOperation({
+    summary:
+      'Edit the name, type, institution or default import template of an account',
+  })
   @SerializeOptions({ schema: accountResponseSchema })
   @ApiResponse({
     status: HttpStatus.OK,
-    description:
-      'The account with its new name, type or institution; isOnBudget is refused (D-64)',
+    description: 'The account, with the changes; isOnBudget is refused (D-64)',
     standardSchema: accountResponseSchema,
   })
   @ApiAccountErrors(
     AccountErrorCode.ACCOUNT_NOT_FOUND,
     AccountErrorCode.ACCOUNT_NAME_TAKEN,
+    AccountErrorCode.UNKNOWN_DEFAULT_IMPORT_TEMPLATE,
+    AccountErrorCode.ACCOUNT_BUSY,
   )
   update(
     @Param('id', { schema: pathIdSchema }) id: string,

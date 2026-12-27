@@ -104,6 +104,17 @@ export function isRecordMissing(error: unknown): boolean {
 }
 
 /**
+ * Whether a write failed on a foreign key (P2003): the row it points to is
+ * gone, or a row still points to the one it deletes.
+ */
+export function isForeignKeyViolation(error: unknown): boolean {
+  return (
+    error instanceof Prisma.PrismaClientKnownRequestError &&
+    error.code === PrismaErrorCode.FOREIGN_KEY
+  );
+}
+
+/**
  * The field of `model` that a piece of an index name stands for. PostgreSQL
  * allows 63 characters in a name and Prisma cuts a longer one inside its last
  * field, so `ImportTemplateCategoryMapping_userId_templateId_bankCategor_key`

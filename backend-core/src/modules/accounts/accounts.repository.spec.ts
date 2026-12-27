@@ -7,6 +7,7 @@ import {
   AccountBusyError,
   AccountMissingError,
   AccountNameTakenError,
+  DefaultTemplateMissingError,
 } from './accounts.errors.js';
 import { AccountsRepository } from './accounts.repository.js';
 
@@ -18,15 +19,20 @@ const prismaError = (code: string, meta: Record<string, unknown> = {}) =>
     meta,
   });
 
-/** A repository whose `account.update` fails with `error`. */
-const failingUpdate = (error: Error) =>
-  new AccountsRepository(
+/** A repository whose `account.update` fails with `error`, in its transaction. */
+const failingUpdate = (error: Error) => {
+  const tx = {
+    $queryRaw: () => Promise.resolve([]),
+    account: { update: () => Promise.reject(error) },
+  };
+  return new AccountsRepository(
     {
-      account: { update: () => Promise.reject(error) },
+      $transaction: (work: (client: typeof tx) => Promise<unknown>) => work(tx),
     } as unknown as PrismaService,
     { get: () => 'user' } as unknown as ClsService<RequestContext>,
     {} as AccountLock,
   );
+};
 
 describe('AccountsRepository.update', () => {
   it('turns a unique violation on the name key into AccountNameTakenError', async () => {
@@ -47,8 +53,25 @@ describe('AccountsRepository.update', () => {
     ).rejects.toBeInstanceOf(AccountMissingError);
   });
 
+  it('turns a default template that does not exist (P2003) into DefaultTemplateMissingError', async () => {
+    await expect(
+      failingUpdate(prismaError('P2003')).update('id', {
+        defaultImportTemplateId: 'template',
+      }),
+    ).rejects.toBeInstanceOf(DefaultTemplateMissingError);
+  });
+
+  it('turns a wait that ran out (55P03) into AccountBusyError', async () => {
+    const error = prismaError('P2010', {
+      driverAdapterError: { cause: { originalCode: '55P03' } },
+    });
+    await expect(
+      failingUpdate(error).update('id', { name: 'A' }),
+    ).rejects.toBeInstanceOf(AccountBusyError);
+  });
+
   it('lets any other error through', async () => {
-    const error = prismaError('P2003');
+    const error = prismaError('P2000');
     await expect(failingUpdate(error).update('id', { name: 'A' })).rejects.toBe(
       error,
     );

@@ -31,7 +31,9 @@ import {
   accountNotFound,
   adjustmentOutOfRange,
   dateBeforeStartingBalance,
+  DefaultTemplateMissingError,
   startingBalanceAfterTransaction,
+  unknownDefaultImportTemplate,
 } from './accounts.errors.js';
 import {
   AccountsRepository,
@@ -139,8 +141,9 @@ export class AccountsService {
   }
 
   /**
-   * Changes the name, the type or the institution. Allowed on a closed
-   * account too: none of them moves its balance (D-115).
+   * Changes the name, the type, the institution or the default import
+   * template. Allowed on a closed account too: none of them moves its balance
+   * (D-115).
    */
   async update(id: string, dto: UpdateAccountDto): Promise<AccountResponse> {
     // An empty body changes nothing, not even updatedAt.
@@ -152,6 +155,7 @@ export class AccountsService {
         nameKey: dto.name === undefined ? undefined : toNameKey(dto.name),
         type: dto.type,
         institution: dto.institution,
+        defaultImportTemplateId: dto.defaultImportTemplateId,
       });
     } catch (error) {
       throw translate(error);
@@ -497,6 +501,9 @@ function difference(
 function translate(error: unknown): unknown {
   if (error instanceof AccountMissingError) return accountNotFound();
   if (error instanceof AccountBusyError) return accountBusy();
+  if (error instanceof DefaultTemplateMissingError) {
+    return unknownDefaultImportTemplate();
+  }
   if (error instanceof AccountNameTakenError) {
     return conflict(
       'name: an account with this name already exists',
