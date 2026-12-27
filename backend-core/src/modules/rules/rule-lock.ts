@@ -4,8 +4,8 @@ import type { ScopedTransaction } from '../payees/payee-lock.js';
 /*
  * The locks of the rules (rules-payees.md § Concurrent writes), in the order
  * of the whole core (D-159): accounts, the user's list of rules, categories,
- * payees, then the transactions or the rules, each kind in order of id. Raw
- * SQL, which the scoping extension does not see: each query filters on the
+ * payees, import templates (D-166), then the transactions or the rules, each
+ * kind in order of id. Raw SQL, which the scoping extension does not see: each query filters on the
  * user itself, so the row of another user is never locked nor waited for
  * (D-130).
  */

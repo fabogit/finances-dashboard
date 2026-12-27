@@ -85,8 +85,9 @@ function importedPayeeFrom(
   return { text: text === '' ? null : text, isGeneric: false };
 }
 
-/** What two texts have in common when only case and spaces tell them apart. */
-const textKey = (text: string): string => wordsOf(text.toLowerCase()).join(' ');
+/** What two texts have in common when only case and spaces tell them apart: two wordings with one key do the same (D-158). */
+export const textKey = (text: string): string =>
+  wordsOf(text.toLowerCase()).join(' ');
 
 /**
  * The longest prefix goes first: with "ADDEBITO DIRETTO" alone, "ADDEBITO

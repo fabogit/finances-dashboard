@@ -1,3 +1,4 @@
+import { createImportTemplateSchema } from '../../modules/import-templates/dto/create-import-template.dto.js';
 import { ImportField } from '../../modules/import-templates/import-columns.js';
 import type { SeedOptions } from '../args.js';
 import { BOOTSTRAP_CATEGORY_GROUPS } from '../../common/bootstrap-categories.js';
@@ -712,4 +713,29 @@ describe('edge', () => {
       ).toHaveLength(1);
     });
   });
+});
+
+describe('the import templates of the profiles', () => {
+  it.each(['demo', 'edge'] as const)(
+    'of `%s` are all accepted by the route that creates one (#189)',
+    (profile) => {
+      const data = build(profile);
+      expect(data.importTemplates.length).toBeGreaterThan(1);
+      for (const template of data.importTemplates) {
+        const { startRow, delimiter, bookedValue, ...rest } = template;
+        const body = {
+          ...rest,
+          // The route takes no null: what a template does without is left out.
+          startRow: startRow ?? undefined,
+          delimiter: delimiter ?? undefined,
+          bookedValue: bookedValue ?? undefined,
+          categoryMappings: data.importTemplateMappings.filter(
+            (mapping) => mapping.templateId === template.id,
+          ),
+        };
+        const { error } = createImportTemplateSchema.safeParse(body);
+        expect(error?.issues ?? [], template.name).toEqual([]);
+      }
+    },
+  );
 });

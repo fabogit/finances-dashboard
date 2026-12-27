@@ -16,6 +16,7 @@ import {
   TRANSFERS,
   writePayee,
 } from './support/transactions.js';
+import { createTemplateOf, TEMPLATES } from './support/import-templates.js';
 import { PAYEES } from './support/payees.js';
 import {
   APPLICATION,
@@ -303,6 +304,34 @@ describe('Ids in upper case (E2E)', () => {
         200,
       );
       expect(res.body).toMatchObject({ payeeId });
+    });
+  });
+
+  describe('import templates', () => {
+    it('POST, PATCH and DELETE /import-templates, and the default of an account', async () => {
+      const { id } = await createTemplateOf(ledger, {
+        categoryMappings: [
+          { bankCategory: 'Bar', categoryId: upper(categoryId) },
+        ],
+      });
+      const url = `${TEMPLATES}/${upper(id)}`;
+
+      const mapped = await patch(url, {
+        categoryMappings: [
+          { bankCategory: 'Pub', categoryId: upper(categoryId) },
+        ],
+      }).expect(200);
+      expect(mapped.body).toMatchObject({
+        id,
+        categoryMappings: [{ bankCategory: 'Pub', categoryId }],
+      });
+
+      const account = await patch(`${ACCOUNTS}/${upper(checking)}`, {
+        defaultImportTemplateId: upper(id),
+      }).expect(200);
+      expect(account.body).toMatchObject({ defaultImportTemplateId: id });
+
+      await request(ledger.server).delete(url).expect(204);
     });
   });
 
