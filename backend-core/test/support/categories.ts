@@ -132,9 +132,16 @@ export function writeTemplate(
           userId,
           name,
           nameKey: toNameKey(name),
-          startRow: 1,
           delimiter: ';',
-          columns: { date: 'Data', amount: 'Importo', category: 'Categoria' },
+          columns: {
+            hasHeader: true,
+            fields: {
+              date: 'Data',
+              description: 'Descrizione',
+              amount: 'Importo',
+              bankCategory: 'Categoria',
+            },
+          },
           dateFormat: 'DD/MM/YYYY',
           decimalSeparator: ',',
           signConvention: 'SIGNED',

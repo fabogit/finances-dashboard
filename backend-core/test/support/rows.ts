@@ -84,8 +84,10 @@ export const ROWS = {
   importTemplate: (_db, userId) => ({
     userId,
     ...named('Template'),
-    startRow: 1,
-    columns: { date: 'Data', amount: 'Importo' },
+    columns: {
+      hasHeader: true,
+      fields: { date: 'Data', description: 'Descrizione', amount: 'Importo' },
+    },
     dateFormat: 'DD/MM/YYYY',
     decimalSeparator: ',',
     signConvention: 'SIGNED',

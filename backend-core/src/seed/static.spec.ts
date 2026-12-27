@@ -30,6 +30,7 @@ const ALLOWED_OUTSIDE = new Map<string, string[]>([
   [join(SRC, 'common', 'name-key.ts'), []],
   [join(SRC, 'common', 'bootstrap-categories.ts'), []],
   [join(SRC, 'modules', 'rules', 'regular-expression.ts'), ['re2js']],
+  [join(SRC, 'modules', 'import-templates', 'import-columns.ts'), []],
 ]);
 
 function sourceFiles(dir: string): string[] {

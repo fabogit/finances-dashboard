@@ -74,7 +74,7 @@ enum SignConvention {
   SIGNED
   /// One column with the opposite sign, as some card statements give it.
   SIGNED_FLIPPED
-  /// Two columns, money in and money out, both positive.
+  /// Two columns, money in and money out; the sign of the out column is ignored.
   IN_OUT
 }
 
@@ -332,21 +332,25 @@ model ImportTemplate {
   name             String
   /// The name trimmed and in lower case (toNameKey, D-110).
   nameKey          String
-  /// The first row of data in the file.
-  startRow         Int
+  /// The first row of data in a file without a header row; null with one, whose data start on the next row.
+  startRow         Int?
   /// The csv delimiter; null for xlsx.
   delimiter        String?
-  /// The column of each field; its shape is decided by #93 (D-84, D-85).
+  /// The column of each field, ImportColumns (import-columns.ts).
   columns          Json
   dateFormat       String
   decimalSeparator String
   signConvention   SignConvention
-  /// The booking status value that means "not booked yet" (D-85).
-  notBookedValue   String?
+  /// The booking status value that means "booked": a row with any other is deselected (D-85).
+  bookedValue      String?
   /// Days around a row's date for the approximate match, 1 to 90 (D-88).
   matchWindowDays  Int            @default(7)
-  /// The file's header row, for the proposal by exact match (D-83).
-  headerSignature  String?
+  /// The cells of the file's header row, for the proposal by exact match (D-83); empty for none.
+  header           String[]       @default([])
+  /// What the bank writes before the name of the counterpart (D-158).
+  payeePrefixes    String[]       @default([])
+  /// Whole texts of the bank that name nobody (D-158).
+  genericTexts     String[]       @default([])
   createdAt        DateTime       @default(now()) @db.Timestamptz(3)
   updatedAt        DateTime       @default(now()) @updatedAt @db.Timestamptz(3)
 
@@ -363,7 +367,7 @@ model ImportTemplateCategoryMapping {
   id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   userId       String   @db.Uuid
   templateId   String   @db.Uuid
-  /// The bank's value, as read.
+  /// The bank's value, compared ignoring case; no two of a template differ only by it.
   bankCategory String
   categoryId   String   @db.Uuid
   createdAt    DateTime @default(now()) @db.Timestamptz(3)

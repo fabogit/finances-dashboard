@@ -92,6 +92,15 @@ const PAYEES: readonly (readonly [string, SystemKey | null])[] = [
   ['Zalando', null],
 ];
 
+/** What the invented bank writes before a name in the descriptions below (D-158). */
+const BANK_PREFIXES: readonly string[] = [
+  'PAGAMENTO POS',
+  'ACCREDITO STIPENDIO',
+  'ADDEBITO DIRETTO',
+  'BONIFICO A FAVORE DI',
+  'STORNO',
+];
+
 /**
  * How the bank names the category of a purchase, by the key of the user's:
  * the values that the mappings of the "Fineco account" template translate.
@@ -135,41 +144,51 @@ export function populateDemo(
     key === BIG_SHOPPING ? bigShopping : bootstrapCategory(key);
 
   // --- templates, accounts, payees -------------------------------------------
-  // [TECHNICAL DEBT] The shape of `columns` and the header signature are the
-  // import's to decide (#93, D-84, D-85); these are provisional.
   const accountTemplate = b.template({
     name: 'Fineco account',
-    startRow: 2,
     delimiter: ';',
     columns: {
-      date: 'Data',
-      description: 'Descrizione',
-      amount: 'Importo',
-      bankCategory: 'Categoria',
-      bookingStatus: 'Contabilizzazione',
+      hasHeader: true,
+      fields: {
+        date: 'Data',
+        description: 'Descrizione',
+        amount: 'Importo',
+        bankCategory: 'Categoria',
+        bookingStatus: 'Contabilizzazione',
+      },
     },
     dateFormat: 'DD/MM/YYYY',
     decimalSeparator: ',',
     signConvention: SignConvention.SIGNED,
-    notBookedValue: 'Non contabilizzato',
+    bookedValue: 'Contabilizzato',
     matchWindowDays: 7,
-    headerSignature: 'Data;Descrizione;Importo;Categoria;Contabilizzazione',
+    header: [
+      'Data',
+      'Descrizione',
+      'Importo',
+      'Categoria',
+      'Contabilizzazione',
+    ],
+    payeePrefixes: [...BANK_PREFIXES],
   });
   const cardTemplate = b.template({
     name: 'Fineco card',
-    startRow: 2,
     delimiter: ';',
     columns: {
-      date: 'Data operazione',
-      description: 'Descrizione',
-      amount: 'Importo',
-      bankCategory: 'Categoria',
+      hasHeader: true,
+      fields: {
+        date: 'Data operazione',
+        description: 'Descrizione',
+        amount: 'Importo',
+        bankCategory: 'Categoria',
+      },
     },
     dateFormat: 'DD/MM/YYYY',
     decimalSeparator: ',',
     signConvention: SignConvention.SIGNED_FLIPPED,
     matchWindowDays: 3,
-    headerSignature: 'Data operazione;Descrizione;Importo;Categoria',
+    header: ['Data operazione', 'Descrizione', 'Importo', 'Categoria'],
+    payeePrefixes: [...BANK_PREFIXES],
   });
   // CAT-15: the bank's "Ristoranti" and "Bar" both map to Restaurants.
   b.mapping(accountTemplate, 'Spesa supermercato', category('GROCERIES'));

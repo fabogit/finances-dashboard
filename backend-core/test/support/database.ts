@@ -86,9 +86,11 @@ export async function createTemplate(
       userId,
       name,
       nameKey: toNameKey(name),
-      startRow: 1,
       delimiter: ';',
-      columns: { date: 'Data', description: 'Descrizione', amount: 'Importo' },
+      columns: {
+        hasHeader: true,
+        fields: { date: 'Data', description: 'Descrizione', amount: 'Importo' },
+      },
       dateFormat: 'DD/MM/YYYY',
       decimalSeparator: ',',
       signConvention: 'SIGNED',

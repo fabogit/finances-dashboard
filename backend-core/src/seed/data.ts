@@ -9,6 +9,7 @@ import type {
   SignConvention,
   TransactionKind,
 } from '@prisma/client';
+import type { ImportColumns } from '../modules/import-templates/import-columns.js';
 
 /*
  * One interface per table, with every column written out: strict where the
@@ -77,15 +78,17 @@ export interface PayeeRow extends OwnedRow {
 export interface ImportTemplateRow extends OwnedRow {
   name: string;
   nameKey: string;
-  startRow: number;
+  startRow: number | null;
   delimiter: string | null;
-  columns: Record<string, string>;
+  columns: ImportColumns;
   dateFormat: string;
   decimalSeparator: string;
   signConvention: SignConvention;
-  notBookedValue: string | null;
+  bookedValue: string | null;
   matchWindowDays: number;
-  headerSignature: string | null;
+  header: string[];
+  payeePrefixes: string[];
+  genericTexts: string[];
 }
 export interface ImportTemplateMappingRow extends OwnedRow {
   templateId: string;

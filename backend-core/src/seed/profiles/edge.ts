@@ -94,6 +94,37 @@ function addEdgeCases(b: UserBuilder, demo: Demo): void {
   );
   const { checking, card, brokerage } = accounts;
 
+  // Every optional column of a template, on a file without a header row
+  b.template({
+    name: 'Savings export',
+    startRow: 1,
+    delimiter: ',',
+    columns: {
+      hasHeader: false,
+      fields: {
+        date: 1,
+        time: 1,
+        description: 2,
+        payee: 3,
+        notes: 4,
+        in: 5,
+        out: 6,
+        fee: 7,
+        currency: 8,
+        bankCategory: 9,
+        bankId: 10,
+        bookingStatus: 11,
+      },
+      filter: { column: 12, value: 'Current' },
+    },
+    dateFormat: 'YYYY-MM-DD HH:mm:ss',
+    decimalSeparator: '.',
+    signConvention: SignConvention.IN_OUT,
+    bookedValue: 'Completed',
+    payeePrefixes: ['CARD PAYMENT'],
+    genericTexts: ['SALARY'],
+  });
+
   // DM-3: 0.10, then +0.20 and -0.30 on the same day: exactly 0.00
   const penny = b.account({
     name: 'Penny',
@@ -367,17 +398,21 @@ function populateSecondUser(
   );
   const template = b.template({
     name: 'Fineco account',
-    startRow: 2,
     delimiter: ';',
     columns: {
-      date: 'Data',
-      description: 'Descrizione',
-      amount: 'Importo',
-      bankCategory: 'Categoria',
+      hasHeader: true,
+      fields: {
+        date: 'Data',
+        description: 'Descrizione',
+        amount: 'Importo',
+        bankCategory: 'Categoria',
+      },
     },
     dateFormat: 'DD/MM/YYYY',
     decimalSeparator: ',',
     signConvention: SignConvention.SIGNED,
+    header: ['Data', 'Descrizione', 'Importo', 'Categoria'],
+    payeePrefixes: ['PAGAMENTO POS'],
   });
   // DM-6: a mapping, with its template and its category
   b.mapping(template, 'Ristoranti', category('RESTAURANTS'));

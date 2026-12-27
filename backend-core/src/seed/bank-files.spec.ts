@@ -14,9 +14,8 @@ import { testId } from '../../test/support/ids.js';
  * this test says where they do: the rows that are already in the seeded
  * ledger, the ones that are new, and the two that exercise IMP-9 and IMP-21.
  *
- * [TECHNICAL DEBT] The minimal reader below is not the import's parser: #93
- * decides the shape of `columns` (D-84, D-85) and implements the hash of D-86.
- * The files and this test then follow it.
+ * [TECHNICAL DEBT] The minimal reader below is not the import's parser, which
+ * is #190's; the hash of D-86 is #192's. This test then uses them.
  */
 
 const USER = testId('user');
@@ -73,7 +72,7 @@ describe('fineco-account.csv, the statement of "Checking"', () => {
   const known = ledger(demo, 'Checking');
 
   it('has the header that the "Fineco account" template recognises (IMP-16)', () => {
-    expect(header).toBe(template('Fineco account').headerSignature);
+    expect(header.split(';')).toEqual(template('Fineco account').header);
   });
 
   it('repeats rows that the demo ledger already has, to be shown as already imported (IMP-8, IMP-19)', () => {
@@ -109,9 +108,10 @@ describe('fineco-account.csv, the statement of "Checking"', () => {
     expect((row.date.getTime() - manual.date.getTime()) / DAY).toBe(1);
   });
 
-  it('has one row not booked yet, with the value of the template (IMP-18)', () => {
-    const value = template('Fineco account').notBookedValue;
-    expect(rows.filter((r) => r.status === value)).toHaveLength(1);
+  it('has one row not booked yet: its status is not the booked value of the template (IMP-18)', () => {
+    const { bookedValue } = template('Fineco account');
+    expect(bookedValue).toBe('Contabilizzato');
+    expect(rows.filter((r) => r.status !== bookedValue)).toHaveLength(1);
   });
 
   it('maps its bank categories as the template does (CAT-15)', () => {
@@ -130,7 +130,7 @@ describe('fineco-card.csv, the statement of "Card" (signs flipped, IMP-5)', () =
   const card = template('Fineco card');
 
   it('has the header of the "Fineco card" template (IMP-16) and the flipped sign', () => {
-    expect(header).toBe(card.headerSignature);
+    expect(header.split(';')).toEqual(card.header);
     expect(card.signConvention).toBe('SIGNED_FLIPPED');
   });
 
@@ -165,7 +165,7 @@ describe('duplicates.csv (IMP-9)', () => {
   const { header, rows } = readCsv('duplicates.csv');
 
   it('has two identical rows, the ones `edge` has on "Checking"', () => {
-    expect(header).toBe(template('Fineco account').headerSignature);
+    expect(header.split(';')).toEqual(template('Fineco account').header);
     expect(rows).toHaveLength(2);
     expect(rows[0]).toEqual(rows[1]);
     const twins = ledger(edge, 'Checking').filter(
