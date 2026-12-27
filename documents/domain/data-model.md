@@ -228,7 +228,7 @@ One action of a rule (D-23).
 
 ### ImportTemplate
 
-A named, reusable mapping of a bank file: start row, columns, date format, sign convention, category values (D-15, D-43).
+A named, reusable mapping of a bank file: columns, date format, sign convention, wordings of the bank, category values (D-15, D-43). Which parts must agree, and what a template that cannot work is, is in the [import flow](../flows/import.md#import-templates); the application checks it, not the database.
 
 | Field | Type | Required | Notes |
 | --- | --- | --- | --- |
@@ -236,15 +236,17 @@ A named, reusable mapping of a bank file: start row, columns, date format, sign 
 | `userId` | UUID | yes | |
 | `name` | text | yes | Unique per user, ignoring case (D-79). |
 | `nameKey` | text | yes | The name trimmed and in lower case, written with it ([Conventions](#conventions), D-110). |
-| `startRow` | integer | yes | The first row of data in the file. |
-| `delimiter` | text | no | The csv delimiter; `null` for xlsx. |
-| `columns` | object | yes | The column of each field: date and description (required), amount or the in and out columns (required), time, payee, notes, bank category, bank ID, booking status (optional) (D-84, D-85). Its shape (a header name or a column index, and where the header row is for the proposal of D-83) is decided by #93. |
-| `dateFormat` | text | yes | Such as `DD/MM/YYYY`. |
+| `startRow` | integer | no | The first row of data, from 1, in a file without a header row; `null` with one, whose data start on the row after it (D-165). |
+| `delimiter` | text | no | The csv delimiter: `,`, `;`, a tab or `\|`; `null` for xlsx. |
+| `columns` | object | yes | `{ hasHeader, fields, filter }`: the column of each field, by the text of its header with a header row, by its position from 1 without one. Date and description (required), amount or the in and out columns (required), time, payee, notes, fee, currency, bank category, bank ID, booking status (optional), and a filter on the rows (D-84, D-85, D-165, [import flow](../flows/import.md#the-columns)). |
+| `dateFormat` | text | yes | The exact format, such as `DD/MM/YYYY`, or `YYYY-MM-DD HH:mm:ss` when the column has the time too (D-167). |
 | `decimalSeparator` | text | yes | `,` or `.`. |
 | `signConvention` | `SignConvention` | yes | How the amount's sign is read. |
-| `notBookedValue` | text | no | The value of the booking status column that means "not booked yet"; such rows are deselected in the preview (D-85). |
+| `bookedValue` | text | no | The value of the booking status column that means "booked", compared ignoring case; a row with any other is deselected in the preview (D-85, D-165). `null` without that column. |
 | `matchWindowDays` | integer | yes | Days before and after a row's date for the approximate match and the transfer suggestions; from 1 to 90, default 7 (D-88). |
-| `headerSignature` | text | no | The file's header row, for the system's proposal by exact match (D-83); see the [import flow](../flows/import.md#uploading-a-file). |
+| `header` | list of texts | yes | The cells of the file's header row, without the spaces around them and the empty ones at the end, for the system's proposal by exact match (D-83, D-165); empty for a template that is never proposed; see the [import flow](../flows/import.md#uploading-a-file). |
+| `payeePrefixes` | list of texts | yes | What the bank writes before the name of who was paid, removed from the imported payee; empty by default (D-158). |
+| `genericTexts` | list of texts | yes | Whole texts of the bank that name nobody; empty by default (D-158). |
 | `createdAt`, `updatedAt` | timestamptz | yes | |
 
 - Unique: `(userId, nameKey)` (D-79, D-110).
@@ -260,11 +262,11 @@ A bank's category value mapped to one of the user's categories, the third catego
 | `id` | UUID | yes | |
 | `userId` | UUID | yes | |
 | `templateId` | UUID → `ImportTemplate` | yes | Deleted with its template. |
-| `bankCategory` | text | yes | The bank's value, as read. |
+| `bankCategory` | text | yes | The bank's value, compared ignoring case. |
 | `categoryId` | UUID → `Category` | yes | Moved to the target of a category deletion, or deleted with the category when there is no target (D-95). |
 | `createdAt`, `updatedAt` | timestamptz | yes | |
 
-- Unique: `(userId, templateId, bankCategory)`.
+- Unique: `(userId, templateId, bankCategory)`. The database compares the value as it is written; the application refuses two values of a template that differ only by case (D-166).
 
 ### MonthlyBudget
 
@@ -379,7 +381,7 @@ How an import template reads the sign of an amount.
 
 - `SIGNED`: one column, positive in and negative out.
 - `SIGNED_FLIPPED`: one column with the opposite sign, as some card statements give it.
-- `IN_OUT`: two columns, money in and money out, both positive.
+- `IN_OUT`: two columns, money in and money out. The sign of the out column is ignored: some banks write it negative (D-165).
 
 ### GoalStatus
 

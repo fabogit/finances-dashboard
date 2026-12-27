@@ -63,6 +63,8 @@ The confirmation of a deletion first takes the **category lock**: in its databas
 - written before the lock, or still running when the lock is asked: the deletion waits for it, then sees it and moves it with the rest;
 - written after the lock: it waits for the deletion to finish, then fails, since the category no longer exists. Turning a transaction into a side of a transfer, or linking two, names no category: the side that keeps its own keeps the one the deletion moved it to.
 
+Creating or changing an import template with mappings keeps their categories before it locks the template, so that it queues with the deletion instead of deadlocking; when the deletion came first, it answers `422 UNKNOWN_CATEGORY` ([import § Concurrent writes](import.md#concurrent-writes), D-166).
+
 Without the lock, a transaction written in between would make the whole deletion fail, and a rule action or template mapping written in between would be removed by the cascade instead of moved to the target.
 
 The target only in `FOR KEY SHARE`: a transaction written on the target, or a change of its 50/30/20 classification, does not wait for the deletion. Renaming or moving the target does wait, because its name and group are part of a unique key, and so does deleting it.
