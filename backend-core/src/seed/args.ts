@@ -109,7 +109,11 @@ export function parseArgs(
     for (const issue of result.error.issues) {
       const where = issue.path.join('.');
       // The profile problem is already reported when there is not exactly one
-      if (where === 'profile' && parsed.positionals.length !== 1) continue;
+      if (
+        where === ('profile' satisfies keyof SeedOptions) &&
+        parsed.positionals.length !== 1
+      )
+        continue;
       problems.push(
         issue.message.startsWith('--')
           ? issue.message

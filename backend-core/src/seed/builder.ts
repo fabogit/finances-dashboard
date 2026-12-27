@@ -1,13 +1,12 @@
+import { GoalStatus, TransactionKind, Prisma } from '@prisma/client';
 import type {
   AccountType,
   ExpenseType,
-  GoalStatus,
   RuleActionType,
   RuleConditionField,
   RuleConditionsOp,
   RuleOperator,
   SignConvention,
-  TransactionKind,
 } from '@prisma/client';
 import { BOOTSTRAP_CATEGORY_GROUPS } from '../common/bootstrap-categories.js';
 import { toNameKey } from '../common/name-key.js';
@@ -172,7 +171,7 @@ export class UserBuilder {
     return this.data;
   }
 
-  private idFor(table: string, key: string): string {
+  private idFor(table: Prisma.ModelName, key: string): string {
     const full = `${table}/${key}`;
     if (this.usedKeys.has(full)) {
       throw new Error(`Seed key used twice: ${full}`);
@@ -197,7 +196,7 @@ export class UserBuilder {
 
   group(name: string, isIncome: boolean): string {
     const nameKey = toNameKey(name);
-    const id = this.idFor('CategoryGroup', nameKey);
+    const id = this.idFor(Prisma.ModelName.CategoryGroup, nameKey);
     this.data.categoryGroups.push({
       id,
       userId: this.userId,
@@ -216,7 +215,7 @@ export class UserBuilder {
     extra: { systemKey?: string; expenseType?: ExpenseType } = {},
   ): string {
     const nameKey = toNameKey(name);
-    const id = this.idFor('Category', `${groupKey}/${nameKey}`);
+    const id = this.idFor(Prisma.ModelName.Category, `${groupKey}/${nameKey}`);
     this.data.categories.push({
       id,
       userId: this.userId,
@@ -275,7 +274,7 @@ export class UserBuilder {
 
   payee(name: string, defaultCategoryId?: string): string {
     const nameKey = toNameKey(name);
-    const id = this.idFor('Payee', nameKey);
+    const id = this.idFor(Prisma.ModelName.Payee, nameKey);
     this.data.payees.push({
       id,
       userId: this.userId,
@@ -289,7 +288,7 @@ export class UserBuilder {
 
   template(spec: TemplateSpec): string {
     const nameKey = toNameKey(spec.name);
-    const id = this.idFor('ImportTemplate', nameKey);
+    const id = this.idFor(Prisma.ModelName.ImportTemplate, nameKey);
     this.data.importTemplates.push({
       id,
       userId: this.userId,
@@ -315,7 +314,7 @@ export class UserBuilder {
     categoryId: string,
   ): string {
     const id = this.idFor(
-      'ImportTemplateCategoryMapping',
+      Prisma.ModelName.ImportTemplateCategoryMapping,
       `${templateId}/${bankCategory}`,
     );
     this.data.importTemplateMappings.push({
@@ -331,7 +330,7 @@ export class UserBuilder {
 
   account(spec: AccountSpec): string {
     const nameKey = toNameKey(spec.name);
-    const id = this.idFor('Account', nameKey);
+    const id = this.idFor(Prisma.ModelName.Account, nameKey);
     this.data.accounts.push({
       id,
       userId: this.userId,
@@ -392,12 +391,12 @@ export class UserBuilder {
     key: string,
     transferId: string | null,
   ): string {
-    const id = this.idFor('Transaction', key);
+    const id = this.idFor(Prisma.ModelName.Transaction, key);
     this.data.transactions.push({
       id,
       userId: this.userId,
       accountId: spec.accountId,
-      kind: spec.kind ?? 'REGULAR',
+      kind: spec.kind ?? TransactionKind.REGULAR,
       date: spec.date,
       time: spec.time ?? null,
       amount: spec.amount,
@@ -418,7 +417,7 @@ export class UserBuilder {
   startingBalance(accountId: string, date: Date, amount: number): string {
     return this.transaction({
       accountId,
-      kind: 'STARTING_BALANCE',
+      kind: TransactionKind.STARTING_BALANCE,
       date,
       amount,
     });
@@ -432,7 +431,7 @@ export class UserBuilder {
   ): string {
     return this.transaction({
       accountId,
-      kind: 'ADJUSTMENT',
+      kind: TransactionKind.ADJUSTMENT,
       date,
       amount,
       notes,
@@ -451,9 +450,9 @@ export class UserBuilder {
     this.transactionCounters.set(spec.to, nTo);
     const keyFrom = `${spec.from}/${String(nFrom)}`;
     const keyTo = `${spec.to}/${String(nTo)}`;
-    const idFrom = deriveId(this.userId, 'Transaction', keyFrom);
-    const idTo = deriveId(this.userId, 'Transaction', keyTo);
-    const common = { kind: 'TRANSFER' as const, notes: spec.notes };
+    const idFrom = deriveId(this.userId, Prisma.ModelName.Transaction, keyFrom);
+    const idTo = deriveId(this.userId, Prisma.ModelName.Transaction, keyTo);
+    const common = { kind: TransactionKind.TRANSFER, notes: spec.notes };
     this.pushTransaction(
       {
         ...common,
@@ -486,7 +485,7 @@ export class UserBuilder {
   rule(spec: RuleSpec): string {
     this.rulePosition += 1;
     const position = this.rulePosition;
-    const ruleId = this.idFor('Rule', String(position));
+    const ruleId = this.idFor(Prisma.ModelName.Rule, String(position));
     this.data.rules.push({
       id: ruleId,
       userId: this.userId,
@@ -496,7 +495,10 @@ export class UserBuilder {
     });
     spec.conditions.forEach((condition, index) => {
       const conditionKey = `${String(position)}/${String(index + 1)}`;
-      const conditionId = this.idFor('RuleCondition', conditionKey);
+      const conditionId = this.idFor(
+        Prisma.ModelName.RuleCondition,
+        conditionKey,
+      );
       this.data.ruleConditions.push({
         id: conditionId,
         userId: this.userId,
@@ -513,7 +515,7 @@ export class UserBuilder {
       for (const payeeId of condition.payeeIds ?? []) {
         this.data.ruleConditionReferences.push({
           id: this.idFor(
-            'RuleConditionReference',
+            Prisma.ModelName.RuleConditionReference,
             `${conditionKey}/${payeeId}`,
           ),
           userId: this.userId,
@@ -526,7 +528,7 @@ export class UserBuilder {
       for (const accountId of condition.accountIds ?? []) {
         this.data.ruleConditionReferences.push({
           id: this.idFor(
-            'RuleConditionReference',
+            Prisma.ModelName.RuleConditionReference,
             `${conditionKey}/${accountId}`,
           ),
           userId: this.userId,
@@ -539,7 +541,10 @@ export class UserBuilder {
     });
     for (const action of spec.actions) {
       this.data.ruleActions.push({
-        id: this.idFor('RuleAction', `${String(position)}/${action.type}`),
+        id: this.idFor(
+          Prisma.ModelName.RuleAction,
+          `${String(position)}/${action.type}`,
+        ),
         userId: this.userId,
         ruleId,
         type: action.type,
@@ -560,7 +565,7 @@ export class UserBuilder {
     value: { amount: number } | { percentOfIncome: number },
   ): string {
     const id = this.idFor(
-      'MonthlyBudget',
+      Prisma.ModelName.MonthlyBudget,
       `${categoryId}/${month.toISOString().slice(0, 7)}`,
     );
     this.data.monthlyBudgets.push({
@@ -583,9 +588,12 @@ export class UserBuilder {
    */
   goal(spec: GoalSpec, keySuffix = ''): string {
     const nameKey = toNameKey(spec.name);
-    const status = spec.status ?? 'ACTIVE';
-    const id = this.idFor('SavingsGoal', `${nameKey}${keySuffix}`);
-    const isArchived = status === 'ARCHIVED';
+    const status = spec.status ?? GoalStatus.ACTIVE;
+    const id = this.idFor(
+      Prisma.ModelName.SavingsGoal,
+      `${nameKey}${keySuffix}`,
+    );
+    const isArchived = status === GoalStatus.ARCHIVED;
     this.data.savingsGoals.push({
       id,
       userId: this.userId,

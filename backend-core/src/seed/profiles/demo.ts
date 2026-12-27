@@ -1,3 +1,14 @@
+import type { SystemKey } from '../../common/bootstrap-categories.js';
+import {
+  GoalStatus,
+  RuleActionType,
+  RuleOperator,
+  RuleConditionField,
+  RuleConditionsOp,
+  AccountType,
+  SignConvention,
+  ExpenseType,
+} from '@prisma/client';
 import type { SeedOptions } from '../args.js';
 import {
   categoryLookup,
@@ -49,8 +60,14 @@ const OPENING = {
   oldSavings: 40_000,
 } as const;
 
+/**
+ * Stands for the category the profile adds to the bootstrap ones, which has no
+ * `systemKey` (CAT-8).
+ */
+const BIG_SHOPPING = 'BIG_SHOPPING';
+
 /** The payees of `demo` and the bootstrap category each one defaults to (D-13). */
-const PAYEES: readonly (readonly [string, string | null])[] = [
+const PAYEES: readonly (readonly [string, SystemKey | null])[] = [
   ['Acme Srl', 'SALARY'],
   ['Immobiliare Rossi', 'RENT'],
   ['Enel Energia', 'UTILITIES'],
@@ -79,7 +96,7 @@ const PAYEES: readonly (readonly [string, string | null])[] = [
  * How the bank names the category of a purchase, by the key of the user's:
  * the values that the mappings of the "Fineco account" template translate.
  */
-const BANK_CATEGORIES: Readonly<Record<string, string | undefined>> = {
+const BANK_CATEGORIES: Readonly<Partial<Record<SystemKey, string>>> = {
   GROCERIES: 'Spesa supermercato',
   RESTAURANTS: 'Ristoranti',
   BAR: 'Bar',
@@ -113,9 +130,9 @@ export function populateDemo(
   const bootstrap = b.bootstrapCategories(bootstrapOptions);
   const bootstrapCategory = categoryLookup(bootstrap.categories);
   // RUL-5: a category of the user's own, next to the bootstrap ones
-  const bigShopping = b.userCategory('Food', 'Big shopping', 'NEEDS');
-  const category = (key: string): string =>
-    key === 'BIG_SHOPPING' ? bigShopping : bootstrapCategory(key);
+  const bigShopping = b.userCategory('Food', 'Big shopping', ExpenseType.NEEDS);
+  const category = (key: SystemKey | typeof BIG_SHOPPING): string =>
+    key === BIG_SHOPPING ? bigShopping : bootstrapCategory(key);
 
   // --- templates, accounts, payees -------------------------------------------
   // [TECHNICAL DEBT] The shape of `columns` and the header signature are the
@@ -133,7 +150,7 @@ export function populateDemo(
     },
     dateFormat: 'DD/MM/YYYY',
     decimalSeparator: ',',
-    signConvention: 'SIGNED',
+    signConvention: SignConvention.SIGNED,
     notBookedValue: 'Non contabilizzato',
     matchWindowDays: 7,
     headerSignature: 'Data;Descrizione;Importo;Categoria;Contabilizzazione',
@@ -150,7 +167,7 @@ export function populateDemo(
     },
     dateFormat: 'DD/MM/YYYY',
     decimalSeparator: ',',
-    signConvention: 'SIGNED_FLIPPED',
+    signConvention: SignConvention.SIGNED_FLIPPED,
     matchWindowDays: 3,
     headerSignature: 'Data operazione;Descrizione;Importo;Categoria',
   });
@@ -177,27 +194,51 @@ export function populateDemo(
     b.startingBalance(id, start, OPENING[key]);
     return id;
   };
-  const checking = open('Checking', 'CHECKING', true, 'checking', {
+  const checking = open('Checking', AccountType.CHECKING, true, 'checking', {
     defaultImportTemplateId: accountTemplate,
   });
-  const deposit = open('Deposit', 'SAVINGS', true, 'deposit');
+  const deposit = open('Deposit', AccountType.SAVINGS, true, 'deposit');
   // IMP-5: one template serves two cards.
-  const card = open('Card', 'CREDIT_CARD', true, 'card', {
+  const card = open('Card', AccountType.CREDIT_CARD, true, 'card', {
     defaultImportTemplateId: cardTemplate,
   });
-  const secondCard = open('Second card', 'CREDIT_CARD', true, 'secondCard', {
-    defaultImportTemplateId: cardTemplate,
+  const secondCard = open(
+    'Second card',
+    AccountType.CREDIT_CARD,
+    true,
+    'secondCard',
+    {
+      defaultImportTemplateId: cardTemplate,
+    },
+  );
+  const cash = open('Cash', AccountType.CASH, true, 'cash', {
+    institution: undefined,
   });
-  const cash = open('Cash', 'CASH', true, 'cash', { institution: undefined });
-  const holidayFund = open('Holiday fund', 'SAVINGS', true, 'holidayFund');
-  const brokerage = open('Brokerage', 'INVESTMENT', false, 'brokerage');
-  const mortgage = open('Mortgage', 'LOAN', false, 'mortgage');
+  const holidayFund = open(
+    'Holiday fund',
+    AccountType.SAVINGS,
+    true,
+    'holidayFund',
+  );
+  const brokerage = open(
+    'Brokerage',
+    AccountType.INVESTMENT,
+    false,
+    'brokerage',
+  );
+  const mortgage = open('Mortgage', AccountType.LOAN, false, 'mortgage');
   const closedAt = new Date(
     Math.min(addDays(start, 60).getTime(), history.daysAgo(1).getTime()),
   );
-  const oldSavings = open('Old savings', 'SAVINGS', true, 'oldSavings', {
-    closedAt,
-  });
+  const oldSavings = open(
+    'Old savings',
+    AccountType.SAVINGS,
+    true,
+    'oldSavings',
+    {
+      closedAt,
+    },
+  );
 
   const payees: Record<string, string> = {};
   for (const [name, key] of PAYEES) {
@@ -210,7 +251,7 @@ export function populateDemo(
     month: Date,
     day: number,
     payeeName: string,
-    key: string,
+    key: SystemKey,
     min: number,
     max: number,
     monthly: Map<string, number>,
@@ -320,7 +361,7 @@ export function populateDemo(
         accountId: card,
         date: bigShop,
         amount: -18_000,
-        categoryId: category('BIG_SHOPPING'),
+        categoryId: category(BIG_SHOPPING),
         payeeId: payees['Esselunga'],
         description: 'PAGAMENTO POS ESSELUNGA MILANO',
         importedPayee: 'ESSELUNGA MILANO',
@@ -486,107 +527,171 @@ export function populateDemo(
   const barCentrale = payees['Bar Centrale'];
   const caffeRoma = payees['Caffè Roma'];
   b.rule({
-    conditionsOp: 'ALL',
+    conditionsOp: RuleConditionsOp.ALL,
     conditions: [
       {
-        field: 'IMPORTED_PAYEE',
-        operator: 'CONTAINS',
+        field: RuleConditionField.IMPORTED_PAYEE,
+        operator: RuleOperator.CONTAINS,
         textValues: ['ESSELUNGA'],
       },
     ],
-    actions: [{ type: 'SET_PAYEE', payeeId: esselunga }],
+    actions: [{ type: RuleActionType.SET_PAYEE, payeeId: esselunga }],
   });
   b.rule({
-    conditionsOp: 'ALL',
+    conditionsOp: RuleConditionsOp.ALL,
     conditions: [
-      { field: 'PAYEE', operator: 'IS', payeeIds: [esselunga] },
-      { field: 'AMOUNT', operator: 'LESS_THAN', amount: -15_000 },
+      {
+        field: RuleConditionField.PAYEE,
+        operator: RuleOperator.IS,
+        payeeIds: [esselunga],
+      },
+      {
+        field: RuleConditionField.AMOUNT,
+        operator: RuleOperator.LESS_THAN,
+        amount: -15_000,
+      },
     ],
-    actions: [{ type: 'SET_CATEGORY', categoryId: category('BIG_SHOPPING') }],
+    actions: [
+      { type: RuleActionType.SET_CATEGORY, categoryId: category(BIG_SHOPPING) },
+    ],
   });
   b.rule({
-    conditionsOp: 'ALL',
-    conditions: [{ field: 'PAYEE', operator: 'IS', payeeIds: [esselunga] }],
-    actions: [{ type: 'SET_CATEGORY', categoryId: category('GROCERIES') }],
-  });
-  b.rule({
-    conditionsOp: 'ALL',
+    conditionsOp: RuleConditionsOp.ALL,
     conditions: [
-      { field: 'DESCRIPTION', operator: 'CONTAINS', textValues: ['GIROCONTO'] },
+      {
+        field: RuleConditionField.PAYEE,
+        operator: RuleOperator.IS,
+        payeeIds: [esselunga],
+      },
     ],
-    actions: [{ type: 'TRANSFER_TO', accountId: deposit }],
+    actions: [
+      { type: RuleActionType.SET_CATEGORY, categoryId: category('GROCERIES') },
+    ],
   });
   b.rule({
-    conditionsOp: 'ALL',
-    conditions: [{ field: 'ACCOUNT', operator: 'IS', accountIds: [deposit] }],
-    actions: [{ type: 'SET_CATEGORY', categoryId: category('INTEREST') }],
-  });
-  b.rule({
-    conditionsOp: 'ANY',
+    conditionsOp: RuleConditionsOp.ALL,
     conditions: [
-      { field: 'DESCRIPTION', operator: 'CONTAINS', textValues: ['NETFLIX'] },
-      { field: 'DESCRIPTION', operator: 'CONTAINS', textValues: ['SPOTIFY'] },
+      {
+        field: RuleConditionField.DESCRIPTION,
+        operator: RuleOperator.CONTAINS,
+        textValues: ['GIROCONTO'],
+      },
     ],
-    actions: [{ type: 'SET_CATEGORY', categoryId: category('SUBSCRIPTIONS') }],
+    actions: [{ type: RuleActionType.TRANSFER_TO, accountId: deposit }],
+  });
+  b.rule({
+    conditionsOp: RuleConditionsOp.ALL,
+    conditions: [
+      {
+        field: RuleConditionField.ACCOUNT,
+        operator: RuleOperator.IS,
+        accountIds: [deposit],
+      },
+    ],
+    actions: [
+      { type: RuleActionType.SET_CATEGORY, categoryId: category('INTEREST') },
+    ],
+  });
+  b.rule({
+    conditionsOp: RuleConditionsOp.ANY,
+    conditions: [
+      {
+        field: RuleConditionField.DESCRIPTION,
+        operator: RuleOperator.CONTAINS,
+        textValues: ['NETFLIX'],
+      },
+      {
+        field: RuleConditionField.DESCRIPTION,
+        operator: RuleOperator.CONTAINS,
+        textValues: ['SPOTIFY'],
+      },
+    ],
+    actions: [
+      {
+        type: RuleActionType.SET_CATEGORY,
+        categoryId: category('SUBSCRIPTIONS'),
+      },
+    ],
   });
   for (const word of ['TRATTORIA', 'PIZZERIA', 'SUSHI']) {
     b.rule({
-      conditionsOp: 'ALL',
+      conditionsOp: RuleConditionsOp.ALL,
       conditions: [
         {
-          field: 'IMPORTED_PAYEE',
-          operator: 'STARTS_WITH',
+          field: RuleConditionField.IMPORTED_PAYEE,
+          operator: RuleOperator.STARTS_WITH,
           textValues: [word],
         },
       ],
-      actions: [{ type: 'SET_CATEGORY', categoryId: category('RESTAURANTS') }],
+      actions: [
+        {
+          type: RuleActionType.SET_CATEGORY,
+          categoryId: category('RESTAURANTS'),
+        },
+      ],
     });
   }
   b.rule({
-    conditionsOp: 'ALL',
+    conditionsOp: RuleConditionsOp.ALL,
     conditions: [
       {
-        field: 'IMPORTED_PAYEE',
-        operator: 'CONTAINS',
+        field: RuleConditionField.IMPORTED_PAYEE,
+        operator: RuleOperator.CONTAINS,
         textValues: ['BAR CENT'],
       },
     ],
-    actions: [{ type: 'SET_PAYEE', payeeId: barCentrale }],
+    actions: [{ type: RuleActionType.SET_PAYEE, payeeId: barCentrale }],
   });
   b.rule({
-    conditionsOp: 'ALL',
-    conditions: [{ field: 'PAYEE', operator: 'IS', payeeIds: [barCentrale] }],
-    actions: [{ type: 'SET_CATEGORY', categoryId: category('BAR') }],
-  });
-  b.rule({
-    conditionsOp: 'ALL',
+    conditionsOp: RuleConditionsOp.ALL,
     conditions: [
       {
-        field: 'PAYEE',
-        operator: 'ONE_OF',
+        field: RuleConditionField.PAYEE,
+        operator: RuleOperator.IS,
+        payeeIds: [barCentrale],
+      },
+    ],
+    actions: [
+      { type: RuleActionType.SET_CATEGORY, categoryId: category('BAR') },
+    ],
+  });
+  b.rule({
+    conditionsOp: RuleConditionsOp.ALL,
+    conditions: [
+      {
+        field: RuleConditionField.PAYEE,
+        operator: RuleOperator.ONE_OF,
         payeeIds: [barCentrale, caffeRoma],
       },
     ],
-    actions: [{ type: 'SET_NOTES', notes: 'Breakfast' }],
+    actions: [{ type: RuleActionType.SET_NOTES, notes: 'Breakfast' }],
   });
   // RUL-9: a regular expression, and a rule on the bank's own category
   b.rule({
-    conditionsOp: 'ALL',
+    conditionsOp: RuleConditionsOp.ALL,
     conditions: [
       {
-        field: 'DESCRIPTION',
-        operator: 'MATCHES',
+        field: RuleConditionField.DESCRIPTION,
+        operator: RuleOperator.MATCHES,
         textValues: ['^ADDEBITO (DIRETTO|SDD) .*(ENERGIA|GAS)'],
       },
     ],
-    actions: [{ type: 'SET_CATEGORY', categoryId: category('UTILITIES') }],
+    actions: [
+      { type: RuleActionType.SET_CATEGORY, categoryId: category('UTILITIES') },
+    ],
   });
   b.rule({
-    conditionsOp: 'ALL',
+    conditionsOp: RuleConditionsOp.ALL,
     conditions: [
-      { field: 'BANK_CATEGORY', operator: 'IS', textValues: ['Carburante'] },
+      {
+        field: RuleConditionField.BANK_CATEGORY,
+        operator: RuleOperator.IS,
+        textValues: ['Carburante'],
+      },
     ],
-    actions: [{ type: 'SET_CATEGORY', categoryId: category('FUEL') }],
+    actions: [
+      { type: RuleActionType.SET_CATEGORY, categoryId: category('FUEL') },
+    ],
   });
 
   // --- budgets (CAT-4, BUD-3, BUD-8) and goals (GOL-10, GOL-12) --------------------
@@ -611,7 +716,9 @@ export function populateDemo(
     targetAmount: 300_000,
     targetDate,
     accountId: holidayFund,
-    status: demoOptions.shouldArchiveHolidays ? 'ARCHIVED' : 'ACTIVE',
+    status: demoOptions.shouldArchiveHolidays
+      ? GoalStatus.ARCHIVED
+      : GoalStatus.ACTIVE,
   });
 
   return {

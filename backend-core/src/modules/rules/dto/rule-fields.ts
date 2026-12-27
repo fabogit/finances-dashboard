@@ -66,11 +66,12 @@ const textConditionSchema = z
         example: ['ESSELUNGA'],
       }),
   })
-  .superRefine(({ operator, values }, context) => {
+  .superRefine((condition, context) => {
+    const { operator, values } = condition;
     if (!canTakeSeveral(operator) && values.length > 1) {
       context.addIssue({
         code: 'custom',
-        path: ['values'],
+        path: ['values' satisfies keyof typeof condition],
         message: `${operator} takes one value`,
       });
     }
@@ -81,7 +82,7 @@ const textConditionSchema = z
       if (problem) {
         context.addIssue({
           code: 'custom',
-          path: ['values', 0],
+          path: ['values' satisfies keyof typeof condition, 0],
           message: `not a regular expression that rules accept: ${problem}`,
         });
       }
@@ -122,7 +123,7 @@ const payeeConditionSchema = z
   .object({
     field: z.literal(RuleConditionField.PAYEE),
     operator: z.enum(REFERENCE_OPERATORS),
-    payeeIds: referencesSchema(REFERENCES.PAYEE),
+    [REFERENCES.PAYEE.field]: referencesSchema(REFERENCES.PAYEE),
   })
   .superRefine(({ operator, payeeIds }, context) => {
     if (!canTakeSeveral(operator) && payeeIds.length > 1) {
@@ -134,7 +135,7 @@ const accountConditionSchema = z
   .object({
     field: z.literal(RuleConditionField.ACCOUNT),
     operator: z.enum(REFERENCE_OPERATORS),
-    accountIds: referencesSchema(REFERENCES.ACCOUNT),
+    [REFERENCES.ACCOUNT.field]: referencesSchema(REFERENCES.ACCOUNT),
   })
   .superRefine(({ operator, accountIds }, context) => {
     if (!canTakeSeveral(operator) && accountIds.length > 1) {
@@ -150,25 +151,25 @@ const amountConditionSchema = <
 >(
   field: T,
   amount: z.ZodType<number, number>,
-) =>
-  z.discriminatedUnion('operator', [
+) => {
+  const range = {
+    field,
+    operator: z.literal(RuleOperator.IS_BETWEEN),
+    amount,
+    amountTo: amount,
+  };
+  return z.discriminatedUnion('operator', [
     z.object({
       field,
       operator: z.enum(ONE_AMOUNT_OPERATORS),
       amount,
     }),
-    z
-      .object({
-        field,
-        operator: z.literal(RuleOperator.IS_BETWEEN),
-        amount,
-        amountTo: amount,
-      })
-      .refine((range) => range.amount <= range.amountTo, {
-        path: ['amountTo'],
-        error: 'must not be below amount',
-      }),
+    z.object(range).refine((ends) => ends.amount <= ends.amountTo, {
+      path: ['amountTo' satisfies keyof typeof range],
+      error: 'must not be below amount',
+    }),
   ]);
+};
 
 const dateConditionSchema = z.object({
   field: z.literal(RuleConditionField.DATE),

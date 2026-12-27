@@ -9,6 +9,10 @@ import {
   SerializeOptions,
 } from '@nestjs/common';
 import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import {
+  CategoryErrorCode,
+  FilterErrorCode,
+} from '../../common/api-error-codes.js';
 import { pathIdSchema } from '../../common/id.schema.js';
 import { ApiCategoryErrors } from './api-category-errors.decorator.js';
 import { CategoriesService } from './categories.service.js';
@@ -44,10 +48,10 @@ export class CategoriesController {
     standardSchema: categoryResponseSchema,
   })
   @ApiCategoryErrors(
-    'CATEGORY_NAME_TAKEN',
-    'DB_FOREIGN_KEY',
-    'UNKNOWN_GROUP',
-    'EXPENSE_TYPE_ON_INCOME',
+    CategoryErrorCode.CATEGORY_NAME_TAKEN,
+    FilterErrorCode.DB_FOREIGN_KEY,
+    CategoryErrorCode.UNKNOWN_GROUP,
+    CategoryErrorCode.EXPENSE_TYPE_ON_INCOME,
   )
   create(
     @Body({ schema: createCategorySchema }) dto: CreateCategoryDto,
@@ -64,13 +68,13 @@ export class CategoriesController {
     standardSchema: categoryResponseSchema,
   })
   @ApiCategoryErrors(
-    'CATEGORY_NOT_FOUND',
-    'CATEGORY_NAME_TAKEN',
-    'UNKNOWN_GROUP',
-    'INCOME_SPENDING_MISMATCH',
-    'EXPENSE_TYPE_ON_INCOME',
-    'DB_FOREIGN_KEY',
-    'CATEGORY_BUSY',
+    CategoryErrorCode.CATEGORY_NOT_FOUND,
+    CategoryErrorCode.CATEGORY_NAME_TAKEN,
+    CategoryErrorCode.UNKNOWN_GROUP,
+    CategoryErrorCode.INCOME_SPENDING_MISMATCH,
+    CategoryErrorCode.EXPENSE_TYPE_ON_INCOME,
+    FilterErrorCode.DB_FOREIGN_KEY,
+    CategoryErrorCode.CATEGORY_BUSY,
   )
   update(
     @Param('id', { schema: pathIdSchema }) id: string,
@@ -90,10 +94,10 @@ export class CategoriesController {
     standardSchema: categoryDeletionPreviewSchema,
   })
   @ApiCategoryErrors(
-    'CATEGORY_NOT_FOUND',
-    'UNKNOWN_DELETION_TARGET',
-    'DELETION_TARGET_IS_SELF',
-    'INCOME_SPENDING_MISMATCH',
+    CategoryErrorCode.CATEGORY_NOT_FOUND,
+    CategoryErrorCode.UNKNOWN_DELETION_TARGET,
+    CategoryErrorCode.DELETION_TARGET_IS_SELF,
+    CategoryErrorCode.INCOME_SPENDING_MISMATCH,
   )
   previewDeletion(
     @Param('id', { schema: pathIdSchema }) id: string,
@@ -116,11 +120,11 @@ export class CategoriesController {
     standardSchema: categoryDeletionResultSchema,
   })
   @ApiCategoryErrors(
-    'CATEGORY_NOT_FOUND',
-    'UNKNOWN_DELETION_TARGET',
-    'DELETION_TARGET_IS_SELF',
-    'INCOME_SPENDING_MISMATCH',
-    'CATEGORY_BUSY',
+    CategoryErrorCode.CATEGORY_NOT_FOUND,
+    CategoryErrorCode.UNKNOWN_DELETION_TARGET,
+    CategoryErrorCode.DELETION_TARGET_IS_SELF,
+    CategoryErrorCode.INCOME_SPENDING_MISMATCH,
+    CategoryErrorCode.CATEGORY_BUSY,
   )
   confirmDeletion(
     @Param('id', { schema: pathIdSchema }) id: string,

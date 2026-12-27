@@ -1,9 +1,7 @@
-import {
-  BadRequestException,
-  ConflictException,
-  Injectable,
-} from '@nestjs/common';
-import { Transaction } from '@prisma/client';
+import { Injectable } from '@nestjs/common';
+import { Transaction, TransactionKind } from '@prisma/client';
+import { AccountErrorCode } from '../../common/api-error-codes.js';
+import { badRequest, conflict } from '../../common/api-exceptions.js';
 import { CalendarDate, todayInTimeZone } from '../../common/calendar-date.js';
 import { Clock } from '../../common/clock.js';
 import { isValidCents } from '../../common/money.schema.js';
@@ -55,6 +53,10 @@ import { SetBalanceDto } from './dto/set-balance.dto.js';
 import { CreateAccountDto } from './dto/create-account.dto.js';
 import { UpdateAccountDto } from './dto/update-account.dto.js';
 import { UpdateStartingBalanceDto } from './dto/update-starting-balance.dto.js';
+
+/** The field that names the account a closing moves the balance to. */
+const TRANSFER_ACCOUNT_FIELD =
+  'transferAccountId' satisfies keyof CloseAccountDto;
 
 /**
  * The currency of every account: EUR is the only one in the MVP (D-07, D-59).
@@ -200,7 +202,7 @@ export class AccountsService {
   async close(id: string, dto: CloseAccountDto): Promise<AccountClosure> {
     const targetId = dto.transferAccountId;
     if (targetId === id) {
-      throw transferSameAccount('transferAccountId');
+      throw transferSameAccount(TRANSFER_ACCOUNT_FIELD);
     }
     const today = await this.today();
     let pair: Awaited<ReturnType<typeof writeTransferPair>> | null;
@@ -238,7 +240,7 @@ export class AccountsService {
               writer,
               target.state,
               today,
-              'transferAccountId',
+              TRANSFER_ACCOUNT_FIELD,
             );
             // The side on the account being closed takes the opposite of its
             // balance: a negative balance makes it the positive side.
@@ -260,7 +262,10 @@ export class AccountsService {
     } catch (error) {
       if (error instanceof AccountMissingError) {
         if (error.ids.includes(id)) throw accountNotFound();
-        throw unknownReference('transferAccountId', 'UNKNOWN_ACCOUNT');
+        throw unknownReference(
+          TRANSFER_ACCOUNT_FIELD,
+          AccountErrorCode.UNKNOWN_ACCOUNT,
+        );
       }
       throw translate(error);
     }
@@ -415,7 +420,10 @@ export class AccountsService {
             : await account.addAdjustment(preview.difference, date);
         return {
           ...preview,
-          adjustment: adjustment && { ...adjustment, kind: 'ADJUSTMENT' },
+          adjustment: adjustment && {
+            ...adjustment,
+            kind: TransactionKind.ADJUSTMENT,
+          },
         };
       });
     } catch (error) {
@@ -439,7 +447,7 @@ export class AccountsService {
       query.from ?? (startingBalance.date <= to ? startingBalance.date : to);
     if (from > to) {
       // Only a default `to` (today) before an explicit `from`.
-      throw new BadRequestException(
+      throw badRequest(
         `to: must not be before from; without to, it is today, ${to}`,
       );
     }
@@ -490,9 +498,9 @@ function translate(error: unknown): unknown {
   if (error instanceof AccountMissingError) return accountNotFound();
   if (error instanceof AccountBusyError) return accountBusy();
   if (error instanceof AccountNameTakenError) {
-    return new ConflictException(
+    return conflict(
       'name: an account with this name already exists',
-      'ACCOUNT_NAME_TAKEN',
+      AccountErrorCode.ACCOUNT_NAME_TAKEN,
     );
   }
   return error;

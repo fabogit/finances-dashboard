@@ -1,3 +1,4 @@
+import { TransactionKind } from '@prisma/client';
 import { z } from 'zod';
 import { idSchema } from '../../../common/id.schema.js';
 import { calendarDateSchema } from '../../../common/calendar-date.js';
@@ -28,7 +29,7 @@ export const updateTransactionSchema = z
         'Free text; null clears it. On a side of a transfer it changes on both sides (D-73)',
       example: 'Emergency fund',
     }),
-    kind: z.literal('REGULAR').optional().meta({
+    kind: z.literal(TransactionKind.REGULAR).optional().meta({
       description:
         'Converts an ADJUSTMENT into a REGULAR transaction (D-69); a REGULAR one stays as it is.',
     }),

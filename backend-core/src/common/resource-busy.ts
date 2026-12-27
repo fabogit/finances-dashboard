@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import type { ServerResponse } from 'node:http';
 import { catchError, Observable, throwError } from 'rxjs';
+import type { ApiErrorCode } from './api-error-codes.js';
 import { BUSY_RETRY_AFTER_SECONDS } from './row-lock.js';
 
 /**
@@ -19,7 +20,7 @@ import { BUSY_RETRY_AFTER_SECONDS } from './row-lock.js';
 export class ResourceBusyException extends ServiceUnavailableException {
   constructor(
     message: string,
-    code: string,
+    code: ApiErrorCode,
     readonly retryAfterSeconds: number = BUSY_RETRY_AFTER_SECONDS,
   ) {
     super(message, code);

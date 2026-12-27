@@ -1,9 +1,10 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { Payee } from '@prisma/client';
+import { Payee, Prisma, RuleActionType } from '@prisma/client';
 import { ClsService } from 'nestjs-cls';
 import {
   isRecordMissing,
   isUniqueConflict,
+  USER_NAME_KEY_FIELDS,
 } from '../../common/prisma-errors.js';
 import {
   isRowLockBusy,
@@ -87,7 +88,8 @@ export class PayeesRepository {
   /** The user of the request context (D-128). */
   private userId(operation: string): string {
     const userId = this.cls.get('userId');
-    if (!userId) throw new MissingUserContextError('Payee', operation);
+    if (!userId)
+      throw new MissingUserContextError(Prisma.ModelName.Payee, operation);
     return userId;
   }
 
@@ -187,7 +189,9 @@ export class PayeesRepository {
         return work(tx);
       }, ROW_LOCK_TRANSACTION_OPTIONS);
     } catch (error) {
-      if (isUniqueConflict(error, 'Payee', 'userId, nameKey')) {
+      if (
+        isUniqueConflict(error, Prisma.ModelName.Payee, USER_NAME_KEY_FIELDS)
+      ) {
         throw new PayeeNameTakenError();
       }
       if (isRecordMissing(error)) throw new PayeeMissingError();
@@ -295,7 +299,10 @@ async function countLeftovers(
   return {
     rulesWithoutActions: await client.rule.count({
       where: {
-        actions: { some: { payeeId }, none: { type: { not: 'SET_PAYEE' } } },
+        actions: {
+          some: { payeeId },
+          none: { type: { not: RuleActionType.SET_PAYEE } },
+        },
       },
     }),
     conditionsWithoutPayee: await client.ruleCondition.count({

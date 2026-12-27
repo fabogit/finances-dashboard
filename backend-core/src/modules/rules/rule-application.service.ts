@@ -1,6 +1,8 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { Transaction, TransactionKind } from '@prisma/client';
 import { createHash } from 'node:crypto';
+import { TransactionErrorCode } from '../../common/api-error-codes.js';
+import { badRequest } from '../../common/api-exceptions.js';
 import { fromDbDate } from '../../common/calendar-date.js';
 import { AccountBusyError, accountBusy } from '../accounts/accounts.errors.js';
 import { decodeCursor, encodeCursor } from '../transactions/search-cursor.js';
@@ -26,7 +28,6 @@ import {
 import {
   previewOutdated,
   PreviewOutdatedError,
-  RuleErrorCode,
   unknownRuleReference,
 } from './rules.errors.js';
 import { RulesService } from './rules.service.js';
@@ -67,7 +68,7 @@ export class RuleApplicationService {
     const { ruleIds, limit = PREVIEW_DEFAULT_LIMIT, cursor, ...filters } = dto;
     const after = cursor === undefined ? null : decodeCursor(cursor);
     if (cursor !== undefined && !after) {
-      throw new BadRequestException(
+      throw badRequest(
         'cursor: not a cursor of this preview; send the nextCursor of the previous page',
       );
     }
@@ -129,7 +130,7 @@ export class RuleApplicationService {
     if (missing >= 0) {
       throw unknownRuleReference(
         `items.${missing}.transactionId`,
-        RuleErrorCode.UNKNOWN_TRANSACTION,
+        TransactionErrorCode.UNKNOWN_TRANSACTION,
       );
     }
     const breathe = yielding();

@@ -1,3 +1,4 @@
+import { SeedProfile } from '../constants.js';
 import type { SeedOptions } from '../args.js';
 import type { SeedData } from '../data.js';
 import { buildDemo } from './demo.js';
@@ -12,13 +13,13 @@ import { buildMinimal } from './minimal.js';
  */
 export function buildProfile(options: SeedOptions): SeedData {
   switch (options.profile) {
-    case 'empty':
+    case SeedProfile.EMPTY:
       return buildEmpty(options);
-    case 'minimal':
+    case SeedProfile.MINIMAL:
       return buildMinimal(options);
-    case 'demo':
+    case SeedProfile.DEMO:
       return buildDemo(options);
-    case 'edge':
+    case SeedProfile.EDGE:
       return buildEdge(options);
   }
 }

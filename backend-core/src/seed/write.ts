@@ -79,14 +79,17 @@ export function chunkTransactions(
 /** How many rows of each table were written. */
 export type WriteSummary = Record<keyof SeedData, number>;
 
+/** A table that does not exist: the code of Prisma and the SQLSTATE behind it. */
+const MISSING_TABLE = { PRISMA: 'P2021', SQLSTATE: '42P01' } as const;
+
 /** Whether the error is the database saying that a table does not exist. */
 function isMissingTable(error: unknown): boolean {
   if (!(error instanceof Prisma.PrismaClientKnownRequestError)) return false;
-  if (error.code === 'P2021') return true;
+  if (error.code === MISSING_TABLE.PRISMA) return true;
   const cause = (
     error.meta?.driverAdapterError as { cause?: { originalCode?: string } }
   )?.cause;
-  return cause?.originalCode === '42P01';
+  return cause?.originalCode === MISSING_TABLE.SQLSTATE;
 }
 
 /**

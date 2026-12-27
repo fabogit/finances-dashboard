@@ -9,8 +9,13 @@ import {
 import { HttpAdapterHost } from '@nestjs/core';
 import { Prisma } from '@prisma/client';
 import { STATUS_CODES } from 'node:http';
+import { FilterErrorCode } from '../api-error-codes.js';
 import type { ApiError } from '../api-error.schema.js';
-import { sqlStateOf, uniqueFieldsOf } from '../prisma-errors.js';
+import {
+  PrismaErrorCode,
+  sqlStateOf,
+  uniqueFieldsOf,
+} from '../prisma-errors.js';
 
 /**
  * SQLSTATE of a foreign key violation in PostgreSQL (foreign_key_violation): a
@@ -54,7 +59,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
 
     let httpStatus: number = HttpStatus.INTERNAL_SERVER_ERROR;
     let message = 'Internal server error';
-    let errorCode = 'INTERNAL_ERROR';
+    let errorCode: string = FilterErrorCode.INTERNAL_ERROR;
     // What the log says about an unexpected error. The body of a 500 keeps
     // the generic message: the original can name tables, constraints, SQL or
     // the internals of a module.
@@ -91,23 +96,26 @@ export class AllExceptionsFilter implements ExceptionFilter {
       const code = exception.code;
 
       // P2002: Unique constraint failed
-      if (code === 'P2002') {
+      if (code === PrismaErrorCode.UNIQUE_CONSTRAINT) {
         httpStatus = HttpStatus.CONFLICT;
 
         const fields = uniqueFieldsOf(exception);
         message = fields
           ? `Duplicate entry for field: ${fields}`
           : 'Duplicate entry';
-        errorCode = 'DB_CONFLICT';
+        errorCode = FilterErrorCode.DB_CONFLICT;
       }
 
       // P2010 from raw SQL with SQLSTATE 23505: the same unique violation,
       // answered the same, but with no fields, since a raw query names no
       // model and the index name is not for the client
-      else if (code === 'P2010' && sqlStateOf(exception) === UNIQUE_VIOLATION) {
+      else if (
+        code === PrismaErrorCode.RAW_QUERY &&
+        sqlStateOf(exception) === UNIQUE_VIOLATION
+      ) {
         httpStatus = HttpStatus.CONFLICT;
         message = 'Duplicate entry';
-        errorCode = 'DB_CONFLICT';
+        errorCode = FilterErrorCode.DB_CONFLICT;
       }
 
       // P2003, or P2010 from raw SQL: a foreign key rejected the write. A
@@ -119,8 +127,8 @@ export class AllExceptionsFilter implements ExceptionFilter {
       // The Prisma Client reports a refused delete as P2003 whatever its
       // SQLSTATE; raw SQL gives 23001 for a RESTRICT key (D-137).
       else if (
-        code === 'P2003' ||
-        (code === 'P2010' &&
+        code === PrismaErrorCode.FOREIGN_KEY ||
+        (code === PrismaErrorCode.RAW_QUERY &&
           [FOREIGN_KEY_VIOLATION, RESTRICT_VIOLATION].includes(
             sqlStateOf(exception) ?? '',
           ))
@@ -128,14 +136,14 @@ export class AllExceptionsFilter implements ExceptionFilter {
         httpStatus = HttpStatus.CONFLICT;
         message =
           'The request references a record that does not exist, or the record is still referenced';
-        errorCode = 'DB_FOREIGN_KEY';
+        errorCode = FilterErrorCode.DB_FOREIGN_KEY;
       }
 
       // P2025: Record not found
-      else if (code === 'P2025') {
+      else if (code === PrismaErrorCode.RECORD_NOT_FOUND) {
         httpStatus = HttpStatus.NOT_FOUND;
         message = 'Record not found';
-        errorCode = 'DB_NOT_FOUND';
+        errorCode = FilterErrorCode.DB_NOT_FOUND;
       } else {
         // The code is a detail of the internals too: only in the log (D-137)
         detail = `Database Error ${code}: ${exception.message}`;

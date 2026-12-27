@@ -155,11 +155,11 @@ The schema is applied with `prisma db push`, not migrations, until the MVP (D-19
 - **ESM:** `"type": "module"`, `.js` extensions on relative imports, `import.meta.dirname`, top-level `await bootstrap()`.
 - **Build:** `tsconfig.build.json` compiles `src/` only (`rootDir: ./src`) into `dist/`, which `nest build` and `nest start` empty first (`deleteOutDir`), in Docker too; `pnpm build && pnpm start:prod` runs `node dist/main`. `prisma/` and `prisma.config.ts` are not built.
 - **Tests:** Vitest, `vitest.config.ts` (unit, `*.spec.ts`) and `vitest.config.e2e.ts` (`*.e2e-spec.ts`), with globals; decorator metadata works without SWC.
-- **Lint:** `oxlint --type-aware` (`oxlint-tsgolint`), rules in `.oxlintrc.json`.
+- **Lint:** `oxlint --type-aware` (`oxlint-tsgolint`), rules in `.oxlintrc.json`. Two rules are the repository's own, in `lint/naming-plugin.js` (D-164): `naming/boolean-name` and `naming/constant-literal`. They read the syntax only, not the types: a boolean is recognised by its annotation or its value, a value written by hand by its shape. `[TECHNICAL DEBT]` The [JS plugins](https://oxc.rs/docs/guide/usage/linter/js-plugins.html) of oxlint are in alpha: an update of oxlint may require changing them.
 - **Format:** oxfmt, options in `.oxfmtrc.json`.
 - **TypeScript** stays on 6.0: the Nest CLI depends on `typescript ~6.0` ([roadmap § Open risks](../product/roadmap.md#open-risks)).
 
-`client-preview` keeps the Angular CLI toolchain (`ng test` on Angular's Vitest builder) and uses oxfmt and oxlint with the same rules as the core.
+`client-preview` keeps the Angular CLI toolchain (`ng test` on Angular's Vitest builder) and uses oxfmt and oxlint with the same rules as the core, without the ones of D-164.
 
 ### Divergences from `nest new`
 

@@ -1,8 +1,14 @@
-import {
+import type {
   ConflictException,
   NotFoundException,
   UnprocessableEntityException,
 } from '@nestjs/common';
+import { PayeeErrorCode } from '../../common/api-error-codes.js';
+import {
+  conflict,
+  notFound,
+  unprocessable,
+} from '../../common/api-exceptions.js';
 import { ResourceBusyException } from '../../common/resource-busy.js';
 
 /*
@@ -44,15 +50,15 @@ export class PayeeBusyError extends Error {
 export function payeeBusy(): ResourceBusyException {
   return new ResourceBusyException(
     'The payee is busy with another write: retry',
-    'PAYEE_BUSY',
+    PayeeErrorCode.PAYEE_BUSY,
   );
 }
 
 /** A payee name is unique per user, ignoring case and surrounding spaces (D-79). */
 export function payeeNameTaken(): ConflictException {
-  return new ConflictException(
+  return conflict(
     'name: a payee with this name already exists',
-    'PAYEE_NAME_TAKEN',
+    PayeeErrorCode.PAYEE_NAME_TAKEN,
   );
 }
 
@@ -61,7 +67,7 @@ export function payeeNameTaken(): ConflictException {
  * answer for both (D-48, D-130).
  */
 export function payeeNotFound(): NotFoundException {
-  return new NotFoundException('Payee not found', 'PAYEE_NOT_FOUND');
+  return notFound('Payee not found', PayeeErrorCode.PAYEE_NOT_FOUND);
 }
 
 /**
@@ -70,9 +76,9 @@ export function payeeNotFound(): NotFoundException {
  * (D-143).
  */
 export function unknownDefaultCategory(): UnprocessableEntityException {
-  return new UnprocessableEntityException(
+  return unprocessable(
     'defaultCategoryId: no category of the user has this id',
-    'UNKNOWN_DEFAULT_CATEGORY',
+    PayeeErrorCode.UNKNOWN_DEFAULT_CATEGORY,
   );
 }
 
@@ -81,16 +87,16 @@ export function unknownDefaultCategory(): UnprocessableEntityException {
  * belongs to another user. The same answer in each case (D-143).
  */
 export function unknownMergeTarget(): UnprocessableEntityException {
-  return new UnprocessableEntityException(
+  return unprocessable(
     'targetPayeeId: no payee of the user has this id',
-    'UNKNOWN_MERGE_TARGET',
+    PayeeErrorCode.UNKNOWN_MERGE_TARGET,
   );
 }
 
 /** The target of a merge is the payee being merged (D-91). */
 export function mergeTargetIsSelf(): UnprocessableEntityException {
-  return new UnprocessableEntityException(
+  return unprocessable(
     'targetPayeeId: the target is the payee being merged',
-    'MERGE_TARGET_IS_SELF',
+    PayeeErrorCode.MERGE_TARGET_IS_SELF,
   );
 }

@@ -1,5 +1,11 @@
 import { Injectable } from '@nestjs/common';
 import { RuleActionType, RuleConditionField } from '@prisma/client';
+import {
+  AccountErrorCode,
+  CategoryErrorCode,
+  PayeeErrorCode,
+  RuleErrorCode,
+} from '../../common/api-error-codes.js';
 import { CreateRuleDto } from './dto/create-rule.dto.js';
 import { MoveRuleDto } from './dto/move-rule.dto.js';
 import { RuleResponse } from './dto/rule-response.dto.js';
@@ -11,7 +17,6 @@ import type {
 import { CompiledRules, compileRules } from './engine/rule-engine.js';
 import { toRuleDefinition, toRuleResponse } from './rule.mapper.js';
 import {
-  RuleErrorCode,
   ruleNotFound,
   RulesBusyError,
   rulesBusy,
@@ -25,6 +30,9 @@ import {
   RuleReferences,
   RulesRepository,
 } from './rules.repository.js';
+
+/** The field of a move that names another rule, as a refusal shows it. */
+const BEFORE_RULE_FIELD = 'beforeRuleId' satisfies keyof MoveRuleDto;
 
 /**
  * The rules of the user (rules-payees.md § Rules): an ordered list, of which
@@ -86,7 +94,7 @@ export class RulesService {
       const before = beforeRuleId && (await rules.find(beforeRuleId));
       if (beforeRuleId && !before) {
         throw unknownRuleReference(
-          'beforeRuleId' satisfies keyof MoveRuleDto,
+          BEFORE_RULE_FIELD,
           RuleErrorCode.UNKNOWN_RULE,
         );
       }
@@ -129,9 +137,9 @@ export class RulesService {
 
 /** The code of the refusal of an id that no row of the user has, by its kind. */
 const UNKNOWN_CODES = {
-  [ReferenceKind.ACCOUNTS]: RuleErrorCode.UNKNOWN_ACCOUNT,
-  [ReferenceKind.CATEGORIES]: RuleErrorCode.UNKNOWN_CATEGORY,
-  [ReferenceKind.PAYEES]: RuleErrorCode.UNKNOWN_PAYEE,
+  [ReferenceKind.ACCOUNTS]: AccountErrorCode.UNKNOWN_ACCOUNT,
+  [ReferenceKind.CATEGORIES]: CategoryErrorCode.UNKNOWN_CATEGORY,
+  [ReferenceKind.PAYEES]: PayeeErrorCode.UNKNOWN_PAYEE,
 } as const satisfies Record<ReferenceKind, UnknownRuleReference>;
 
 /** An id that a rule names: its kind, and its path in the body. */

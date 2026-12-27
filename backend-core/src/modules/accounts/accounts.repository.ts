@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { Account, AccountType, Prisma } from '@prisma/client';
+import { Account, AccountType, Prisma, TransactionKind } from '@prisma/client';
 import { ClsService } from 'nestjs-cls';
 import {
   CalendarDate,
@@ -10,6 +10,7 @@ import { sumToCents } from '../../common/money.schema.js';
 import {
   isRecordMissing,
   isUniqueConflict,
+  USER_NAME_KEY_FIELDS,
 } from '../../common/prisma-errors.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { MissingUserContextError } from '../../prisma/user-scope.js';
@@ -148,7 +149,8 @@ export class AccountsRepository {
   /** The user of the request context (D-128). */
   private userId(operation: string): string {
     const userId = this.cls.get('userId');
-    if (!userId) throw new MissingUserContextError('Account', operation);
+    if (!userId)
+      throw new MissingUserContextError(Prisma.ModelName.Account, operation);
     return userId;
   }
 
@@ -189,7 +191,7 @@ export class AccountsRepository {
           data: {
             userId,
             accountId: account.id,
-            kind: 'STARTING_BALANCE',
+            kind: TransactionKind.STARTING_BALANCE,
             date: toDbDate(input.startingBalance.date),
             amount: input.startingBalance.amount,
           },
@@ -203,7 +205,9 @@ export class AccountsRepository {
         };
       });
     } catch (error) {
-      if (isUniqueConflict(error, 'Account', 'userId, nameKey')) {
+      if (
+        isUniqueConflict(error, Prisma.ModelName.Account, USER_NAME_KEY_FIELDS)
+      ) {
         throw new AccountNameTakenError();
       }
       throw error;
@@ -227,7 +231,9 @@ export class AccountsRepository {
     try {
       await this.prisma.account.update({ where: { id }, data });
     } catch (error) {
-      if (isUniqueConflict(error, 'Account', 'userId, nameKey')) {
+      if (
+        isUniqueConflict(error, Prisma.ModelName.Account, USER_NAME_KEY_FIELDS)
+      ) {
         throw new AccountNameTakenError();
       }
       // Deleted between the service's check and this write (#134).
@@ -241,7 +247,7 @@ export class AccountsRepository {
     const account = await this.prisma.account.findUnique({ where: { id } });
     if (!account) return null;
     const start = await this.prisma.transaction.findFirst({
-      where: { accountId: id, kind: 'STARTING_BALANCE' },
+      where: { accountId: id, kind: TransactionKind.STARTING_BALANCE },
       select: { amount: true, date: true },
     });
     // Every account has one: without it, the account was deleted meanwhile.
@@ -314,7 +320,7 @@ export class AccountsRepository {
       [
         this.prisma.account.findUnique({ where: { id } }),
         this.prisma.transaction.findFirst({
-          where: { accountId: id, kind: 'STARTING_BALANCE' },
+          where: { accountId: id, kind: TransactionKind.STARTING_BALANCE },
           select: { amount: true, date: true },
         }),
         sumUpTo(this.prisma, id, date),
@@ -342,7 +348,7 @@ export class AccountsRepository {
       [
         this.prisma.account.findMany({ orderBy: { nameKey: 'asc' } }),
         this.prisma.transaction.findMany({
-          where: { kind: 'STARTING_BALANCE' },
+          where: { kind: TransactionKind.STARTING_BALANCE },
           select: { accountId: true, amount: true, date: true },
         }),
         this.prisma.transaction.groupBy({
@@ -439,7 +445,7 @@ function lockedAccount(
       const earliest = await tx.transaction.findFirst({
         where: {
           accountId: id,
-          kind: { not: 'STARTING_BALANCE' },
+          kind: { not: TransactionKind.STARTING_BALANCE },
           date: { lt: toDbDate(date) },
         },
         orderBy: { date: 'asc' },
@@ -452,7 +458,7 @@ function lockedAccount(
         data: {
           userId,
           accountId: id,
-          kind: 'ADJUSTMENT',
+          kind: TransactionKind.ADJUSTMENT,
           amount,
           date: toDbDate(date),
         },
@@ -476,7 +482,10 @@ function lockedAccount(
     },
     hasTransactions: async () =>
       (await tx.transaction.count({
-        where: { accountId: id, kind: { not: 'STARTING_BALANCE' } },
+        where: {
+          accountId: id,
+          kind: { not: TransactionKind.STARTING_BALANCE },
+        },
         take: 1,
       })) > 0,
     goalNames: () => goalNamesOf(tx, id),
@@ -486,7 +495,7 @@ function lockedAccount(
       // of a transfer: both links go before the rows (D-80).
       await tx.transaction.updateMany({
         where: counterpartsOf(id),
-        data: { kind: 'REGULAR', transferId: null },
+        data: { kind: TransactionKind.REGULAR, transferId: null },
       });
       await tx.transaction.updateMany({
         where: { accountId: id, transferId: { not: null } },

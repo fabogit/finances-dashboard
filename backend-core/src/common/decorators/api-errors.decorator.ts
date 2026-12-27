@@ -1,12 +1,13 @@
 import { applyDecorators, HttpStatus } from '@nestjs/common';
 import { ApiResponse } from '@nestjs/swagger';
+import type { ApiErrorCode } from '../api-error-codes.js';
 import { apiErrorSchema } from '../api-error.schema.js';
 
-/** The error codes of a module, with their status and what they mean. */
-type ApiErrorTable = Record<
-  string,
-  { status: HttpStatus; description: string }
->;
+/** What Swagger says of one code. */
+interface ApiErrorEntry {
+  status: HttpStatus;
+  description: string;
+}
 
 /** The header of a 503 for a busy resource (D-140). */
 const RETRY_AFTER_HEADER = {
@@ -24,8 +25,10 @@ const RETRY_AFTER_HEADER = {
  * valid. Every body is `apiErrorSchema`, as the global exception filter writes
  * it; `error` carries the code (D-140).
  */
-export function apiErrorsOf<T extends ApiErrorTable>(table: T) {
-  return (...codes: (keyof T & string)[]) => {
+export function apiErrorsOf<Code extends ApiErrorCode>(
+  table: Record<Code, ApiErrorEntry>,
+) {
+  return (...codes: Code[]) => {
     const byStatus = new Map<HttpStatus, string[]>();
     for (const code of codes) {
       const { status, description } = table[code];

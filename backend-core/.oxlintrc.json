@@ -100,10 +100,47 @@
             ],
             "allowTypeImports": true,
             "message": "Inject PrismaService, the user-scoped client: an unscoped PrismaClient lives only in src/prisma/ and the seed (D-129)."
+          },
+          {
+            "name": "@nestjs/common",
+            "importNames": [
+              "BadGatewayException",
+              "BadRequestException",
+              "ConflictException",
+              "ForbiddenException",
+              "GatewayTimeoutException",
+              "GoneException",
+              "HttpVersionNotSupportedException",
+              "ImATeapotException",
+              "InternalServerErrorException",
+              "MethodNotAllowedException",
+              "MisdirectedException",
+              "NotAcceptableException",
+              "NotFoundException",
+              "NotImplementedException",
+              "PayloadTooLargeException",
+              "PreconditionFailedException",
+              "RequestTimeoutException",
+              "ServiceUnavailableException",
+              "UnauthorizedException",
+              "UnprocessableEntityException",
+              "UnsupportedMediaTypeException"
+            ],
+            "allowTypeImports": true,
+            "message": "Build it with a function of common/api-exceptions.ts, which takes only a code of the API (D-164)."
           }
         ]
       }
-    ]
+    ],
+    "naming/boolean-name": [
+      "error",
+      {
+        "allow": [
+          "test"
+        ]
+      }
+    ],
+    "naming/constant-literal": "error"
   },
   "env": {
     "node": true
@@ -111,14 +148,96 @@
   "overrides": [
     {
       "files": [
+        "src/common/api-exceptions.ts",
+        "src/app-setup.ts",
+        "src/common/upload/upload.interceptor.ts",
+        "src/common/resource-busy.ts"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "@prisma/client",
+                "importNames": [
+                  "PrismaClient"
+                ],
+                "allowTypeImports": true,
+                "message": "Inject PrismaService, the user-scoped client: an unscoped PrismaClient lives only in src/prisma/ and the seed (D-129)."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": [
         "src/prisma/**",
-        "src/seed/**",
+        "src/seed/**"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "@nestjs/common",
+                "importNames": [
+                  "BadGatewayException",
+                  "BadRequestException",
+                  "ConflictException",
+                  "ForbiddenException",
+                  "GatewayTimeoutException",
+                  "GoneException",
+                  "HttpVersionNotSupportedException",
+                  "ImATeapotException",
+                  "InternalServerErrorException",
+                  "MethodNotAllowedException",
+                  "MisdirectedException",
+                  "NotAcceptableException",
+                  "NotFoundException",
+                  "NotImplementedException",
+                  "PayloadTooLargeException",
+                  "PreconditionFailedException",
+                  "RequestTimeoutException",
+                  "ServiceUnavailableException",
+                  "UnauthorizedException",
+                  "UnprocessableEntityException",
+                  "UnsupportedMediaTypeException"
+                ],
+                "allowTypeImports": true,
+                "message": "Build it with a function of common/api-exceptions.ts, which takes only a code of the API (D-164)."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "src/common/api-error-codes.ts",
+        "src/common/warning-codes.ts",
+        "src/common/bootstrap-categories.ts",
+        "src/seed/profiles/**"
+      ],
+      "rules": {
+        "naming/constant-literal": "off"
+      }
+    },
+    {
+      "files": [
         "test/**",
         "**/*.spec.ts"
       ],
       "rules": {
-        "no-restricted-imports": "off"
+        "no-restricted-imports": "off",
+        "naming/boolean-name": "off",
+        "naming/constant-literal": "off"
       }
     }
+  ],
+  "jsPlugins": [
+    "./lint/naming-plugin.js"
   ]
 }

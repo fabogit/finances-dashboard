@@ -1,3 +1,4 @@
+import { Prisma, TransactionKind } from '@prisma/client';
 import { Inject, Injectable } from '@nestjs/common';
 import { ClsService } from 'nestjs-cls';
 import { CalendarDate, fromDbDate } from '../../common/calendar-date.js';
@@ -60,7 +61,8 @@ export class AccountLock {
     work: (tx: ScopedTransaction, accounts: AccountState[]) => Promise<T>,
   ): Promise<T> {
     const userId = this.cls.get('userId');
-    if (!userId) throw new MissingUserContextError('Account', 'lock');
+    if (!userId)
+      throw new MissingUserContextError(Prisma.ModelName.Account, 'lock');
     // PostgreSQL answers a uuid in lower case, whatever case it was given in.
     const wanted = ids.map((id) => id.toLowerCase());
     const unique = [...new Set(wanted)];
@@ -83,7 +85,10 @@ export class AccountLock {
           throw new AccountMissingError(unique.filter((id) => !found.has(id)));
         }
         const starts = await tx.transaction.findMany({
-          where: { accountId: { in: unique }, kind: 'STARTING_BALANCE' },
+          where: {
+            accountId: { in: unique },
+            kind: TransactionKind.STARTING_BALANCE,
+          },
           select: { id: true, accountId: true, amount: true, date: true },
         });
         const startOf = new Map(

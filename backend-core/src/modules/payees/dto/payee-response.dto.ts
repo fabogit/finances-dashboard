@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { WarningCode } from '../../../common/warning-codes.js';
 
 /** A payee: the clean name of who was paid, or who paid (D-12). */
 export const payeeResponseSchema = z
@@ -67,10 +68,10 @@ export type PayeeMergeResult = z.infer<typeof payeeMergeResultSchema>;
  * payee, is only in the preview: after the deletion there is nothing to merge.
  */
 export const PAYEE_DELETION_WARNINGS = [
-  'RULE_ACTIONS_REMOVED',
-  'RULES_LEFT_WITHOUT_ACTIONS',
-  'CONDITIONS_ON_DELETED_PAYEE',
-  'MERGE_SUGGESTED',
+  WarningCode.RULE_ACTIONS_REMOVED,
+  WarningCode.RULES_LEFT_WITHOUT_ACTIONS,
+  WarningCode.CONDITIONS_ON_DELETED_PAYEE,
+  WarningCode.MERGE_SUGGESTED,
 ] as const;
 
 export type PayeeDeletionWarning = (typeof PAYEE_DELETION_WARNINGS)[number];

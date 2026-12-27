@@ -10,6 +10,10 @@ import {
   SerializeOptions,
 } from '@nestjs/common';
 import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import {
+  FilterErrorCode,
+  PayeeErrorCode,
+} from '../../common/api-error-codes.js';
 import { pathIdSchema } from '../../common/id.schema.js';
 import { ApiPayeeErrors } from './api-payee-errors.decorator.js';
 import { createPayeeSchema } from './dto/create-payee.dto.js';
@@ -62,10 +66,10 @@ export class PayeesController {
     standardSchema: payeeResponseSchema,
   })
   @ApiPayeeErrors(
-    'PAYEE_NAME_TAKEN',
-    'DB_FOREIGN_KEY',
-    'UNKNOWN_DEFAULT_CATEGORY',
-    'PAYEE_BUSY',
+    PayeeErrorCode.PAYEE_NAME_TAKEN,
+    FilterErrorCode.DB_FOREIGN_KEY,
+    PayeeErrorCode.UNKNOWN_DEFAULT_CATEGORY,
+    PayeeErrorCode.PAYEE_BUSY,
   )
   create(
     @Body({ schema: createPayeeSchema }) dto: CreatePayeeDto,
@@ -82,11 +86,11 @@ export class PayeesController {
     standardSchema: payeeResponseSchema,
   })
   @ApiPayeeErrors(
-    'PAYEE_NOT_FOUND',
-    'PAYEE_NAME_TAKEN',
-    'DB_FOREIGN_KEY',
-    'UNKNOWN_DEFAULT_CATEGORY',
-    'PAYEE_BUSY',
+    PayeeErrorCode.PAYEE_NOT_FOUND,
+    PayeeErrorCode.PAYEE_NAME_TAKEN,
+    FilterErrorCode.DB_FOREIGN_KEY,
+    PayeeErrorCode.UNKNOWN_DEFAULT_CATEGORY,
+    PayeeErrorCode.PAYEE_BUSY,
   )
   update(
     @Param('id', { schema: pathIdSchema }) id: string,
@@ -106,9 +110,9 @@ export class PayeesController {
     standardSchema: payeeMergePreviewSchema,
   })
   @ApiPayeeErrors(
-    'PAYEE_NOT_FOUND',
-    'UNKNOWN_MERGE_TARGET',
-    'MERGE_TARGET_IS_SELF',
+    PayeeErrorCode.PAYEE_NOT_FOUND,
+    PayeeErrorCode.UNKNOWN_MERGE_TARGET,
+    PayeeErrorCode.MERGE_TARGET_IS_SELF,
   )
   previewMerge(
     @Param('id', { schema: pathIdSchema }) id: string,
@@ -128,10 +132,10 @@ export class PayeesController {
     standardSchema: payeeMergeResultSchema,
   })
   @ApiPayeeErrors(
-    'PAYEE_NOT_FOUND',
-    'UNKNOWN_MERGE_TARGET',
-    'MERGE_TARGET_IS_SELF',
-    'PAYEE_BUSY',
+    PayeeErrorCode.PAYEE_NOT_FOUND,
+    PayeeErrorCode.UNKNOWN_MERGE_TARGET,
+    PayeeErrorCode.MERGE_TARGET_IS_SELF,
+    PayeeErrorCode.PAYEE_BUSY,
   )
   confirmMerge(
     @Param('id', { schema: pathIdSchema }) id: string,
@@ -150,7 +154,7 @@ export class PayeesController {
       'What points to the payee, and what the deletion would leave in the rules; nothing is written (D-91)',
     standardSchema: payeeDeletionPreviewSchema,
   })
-  @ApiPayeeErrors('PAYEE_NOT_FOUND')
+  @ApiPayeeErrors(PayeeErrorCode.PAYEE_NOT_FOUND)
   previewDeletion(
     @Param('id', { schema: pathIdSchema }) id: string,
   ): Promise<PayeeDeletionPreview> {
@@ -167,7 +171,7 @@ export class PayeesController {
       'Its transactions have no payee and keep the imported one; the rule actions that set it are removed, and the conditions lose it. All in one database transaction; the counts are what the deletion did (D-91)',
     standardSchema: payeeDeletionResultSchema,
   })
-  @ApiPayeeErrors('PAYEE_NOT_FOUND', 'PAYEE_BUSY')
+  @ApiPayeeErrors(PayeeErrorCode.PAYEE_NOT_FOUND, PayeeErrorCode.PAYEE_BUSY)
   confirmDeletion(
     @Param('id', { schema: pathIdSchema }) id: string,
   ): Promise<PayeeDeletionResult> {

@@ -19,9 +19,9 @@ export function isCategoryAllowed(
   isOtherOnBudget: boolean | null,
 ): boolean {
   switch (kind) {
-    case 'REGULAR':
+    case TransactionKind.REGULAR:
       return isOnBudget;
-    case 'TRANSFER':
+    case TransactionKind.TRANSFER:
       return isOnBudget && isOtherOnBudget === false;
     default:
       return false;
@@ -36,10 +36,13 @@ export function categoryRefusal(
   kind: TransactionKind,
   isOnBudget: boolean,
 ): string {
-  if (kind === 'STARTING_BALANCE' || kind === 'ADJUSTMENT') {
+  if (
+    kind === TransactionKind.STARTING_BALANCE ||
+    kind === TransactionKind.ADJUSTMENT
+  ) {
     return `a ${kind} never has a category (D-69)`;
   }
-  if (kind === 'TRANSFER') {
+  if (kind === TransactionKind.TRANSFER) {
     return 'only the on-budget side of a transfer between an on-budget and an off-budget account has a category (D-71)';
   }
   return isOnBudget
@@ -53,7 +56,7 @@ export function categoryRefusal(
  * § Transaction); the starting balance has none (D-65).
  */
 export function isPayeeAllowed(kind: TransactionKind): boolean {
-  return kind === 'REGULAR';
+  return kind === TransactionKind.REGULAR;
 }
 
 /**

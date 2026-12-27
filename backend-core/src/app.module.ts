@@ -3,7 +3,7 @@ import { ServeStaticModule } from '@nestjs/serve-static';
 import { join } from 'path';
 import { ConfigModule } from '@nestjs/config';
 import { ClockModule } from './common/clock.js';
-import { envSchema } from './common/env.schema.js';
+import { envSchema, NodeEnv } from './common/env.schema.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { RequestContextModule } from './request-context/request-context.module.js';
 import { AccountsModule } from './modules/accounts/accounts.module.js';
@@ -22,7 +22,7 @@ import { TransactionsModule } from './modules/transactions/transactions.module.j
     ConfigModule.forRoot({
       isGlobal: true,
       envFilePath:
-        process.env.NODE_ENV === 'production' ? undefined : '.env.local',
+        process.env.NODE_ENV === NodeEnv.PRODUCTION ? undefined : '.env.local',
       validationSchema: envSchema,
     }),
     ServeStaticModule.forRoot({

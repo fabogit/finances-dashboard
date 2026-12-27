@@ -1,5 +1,5 @@
 import { Prisma } from '@prisma/client';
-import { sqlStateOf } from './prisma-errors.js';
+import { PrismaErrorCode, sqlStateOf } from './prisma-errors.js';
 
 /*
  * The row lock of a write that reads before it writes: the account lock
@@ -70,7 +70,12 @@ const DEADLOCK_DETECTED = '40P01';
  */
 export function isRowLockBusy(error: unknown): boolean {
   if (!(error instanceof Prisma.PrismaClientKnownRequestError)) return false;
-  if (error.code === 'P2028' || error.code === 'P2034') return true;
+  if (
+    error.code === PrismaErrorCode.TRANSACTION_API ||
+    error.code === PrismaErrorCode.TRANSACTION_CONFLICT
+  ) {
+    return true;
+  }
   const sqlState = sqlStateOf(error);
   return sqlState === LOCK_NOT_AVAILABLE || sqlState === DEADLOCK_DETECTED;
 }
