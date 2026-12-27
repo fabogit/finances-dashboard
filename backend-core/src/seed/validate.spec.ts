@@ -79,9 +79,11 @@ function sample(): SeedData {
   });
   const template = a.template({
     name: 'Fineco account',
-    startRow: 2,
     delimiter: ';',
-    columns: { date: 'Data' },
+    columns: {
+      hasHeader: true,
+      fields: { date: 'Data', description: 'Descrizione', amount: 'Importo' },
+    },
     dateFormat: 'DD/MM/YYYY',
     decimalSeparator: ',',
     signConvention: 'SIGNED',

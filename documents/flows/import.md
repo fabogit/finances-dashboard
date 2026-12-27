@@ -2,7 +2,7 @@
 
 How a bank file becomes transactions: the user uploads an xlsx or csv file for one account, a template maps its columns, every row is validated, given a payee and a category, checked for duplicates and for transfers, and shown in a preview. Nothing is saved until the user confirms, and the server checks everything again on confirm. Models and fields are defined in the [data model](../domain/data-model.md); payees and rules in the [rules and payees flow](rules-payees.md).
 
-**Decisions:** D-05 (dynamic mapper for xlsx and csv), D-06 (stateless preview, re-validated on confirm, [ADR-0004](../adr/0004-stateless-import-staging.md)), D-13 (category sources in order: rules, payee default, bank category mapping), D-14 (parsing, mapping, rules, deduplication and preview in the core, [ADR-0005](../adr/0005-python-science-service-rest.md)), D-15 and D-43 (named templates, a default template per account, account chosen at upload), D-16 (layered deduplication, nothing dropped silently, [ADR-0007](../adr/0007-layered-deduplication.md)), D-22 (payee from a column or from cleanup and rules; proposals, never silent), D-23 (rules applied in every preview), D-24 (transfer suggestions confirmed by the user), D-30 (calendar date and optional time), D-48 (every query scoped to the user), D-59 (amounts in cents), D-65 (no transaction before the starting balance), D-79 (names ignore case), D-83 (template proposal by exact header), D-84 (notes column), D-85 (rows not booked yet), D-86 (composition of the exact hash), D-87 (choices on duplicates), D-88 (window of the approximate match), D-89 (fields of a merge), D-90 (confirm with differences), D-95 (category mappings as rows with a foreign key), D-96 (no category on an off-budget account).
+**Decisions:** D-05 (dynamic mapper for xlsx and csv), D-06 (stateless preview, re-validated on confirm, [ADR-0004](../adr/0004-stateless-import-staging.md)), D-13 (category sources in order: rules, payee default, bank category mapping), D-14 (parsing, mapping, rules, deduplication and preview in the core, [ADR-0005](../adr/0005-python-science-service-rest.md)), D-15 and D-43 (named templates, a default template per account, account chosen at upload), D-16 (layered deduplication, nothing dropped silently, [ADR-0007](../adr/0007-layered-deduplication.md)), D-22 (payee from a column or from cleanup and rules; proposals, never silent), D-23 (rules applied in every preview), D-24 (transfer suggestions confirmed by the user), D-30 (calendar date and optional time), D-48 (every query scoped to the user), D-59 (amounts in cents), D-65 (no transaction before the starting balance), D-79 (names ignore case), D-83 (template proposal by exact header), D-84 (notes column), D-85 (rows not booked yet), D-86 (composition of the exact hash), D-87 (choices on duplicates), D-88 (window of the approximate match), D-89 (fields of a merge), D-90 (confirm with differences), D-95 (category mappings as rows with a foreign key), D-96 (no category on an off-budget account), D-127 (deleting a template clears it from its accounts), D-158 (the wordings of the bank are in the template), D-165 (the shape of the columns, the saved header, the value that means booked), D-166 (a template is written whole, with its mappings; its place in the order of the locks), D-167 (the formats of the dates).
 
 ## Behaviour
 
@@ -19,21 +19,62 @@ The template that reads it is, in order (D-15, D-43):
 3. otherwise, a template proposed by the system;
 4. otherwise, the user maps the columns by hand in the preview, and can save the mapping as a new template.
 
-The system's proposal (step 3) compares the file's header row with the header saved on each of the user's templates (`ImportTemplate.headerSignature`) and proposes the template whose header matches exactly. The preview says the template was proposed; the user can keep it or pick another. There is no approximate comparison of headers in the MVP (D-83, IMP-16).
+The system's proposal (step 3) compares the file's header row with the header saved on each of the user's templates (`ImportTemplate.header`) and proposes the template whose header matches exactly. The two are compared cell by cell, not as one text, so the delimiter does not count and the same header matches in a csv and in an xlsx; the spaces around a cell and the empty cells at the end of the row do not count either, the case does (D-165). A template with no saved header, such as one for a file without a header row, is never proposed. The preview says the template was proposed; the user can keep it or pick another. There is no approximate comparison of headers in the MVP (D-83, IMP-16).
 
 ### Import templates
 
 A template is a named mapping of one bank's file, reusable across accounts (D-15, D-43). It records:
 
-- where the rows start (`ImportTemplate.startRow`), and the csv delimiter;
-- which column holds each field (`ImportTemplate.columns`): the date (required), the time, the amount (required, as one signed column or as two columns for money in and money out), the description (required), the payee, the notes, the bank's category, the bank's transaction ID, the booking status;
-- how dates and amounts are written (`ImportTemplate.dateFormat`, `ImportTemplate.decimalSeparator`), and the sign convention (`ImportTemplate.signConvention`): a signed amount, a signed amount to flip, or separate in and out columns;
+- which column holds each field, and whether the file has a header row (`ImportTemplate.columns`, [below](#the-columns));
+- the cells of that header row, for the proposal ([Uploading a file](#uploading-a-file)), and the csv delimiter;
+- how dates and amounts are written (`ImportTemplate.dateFormat`, [below](#the-dates); `ImportTemplate.decimalSeparator`), and the sign convention (`ImportTemplate.signConvention`): a signed amount, a signed amount to flip, or separate in and out columns, where the sign of the out column is ignored, since some banks write it negative;
+- the value of the booking status column that means booked (`ImportTemplate.bookedValue`, [Reading and validating the rows](#reading-and-validating-the-rows));
+- the wordings that the bank writes around the name of who was paid, in two lists, empty at first (`ImportTemplate.payeePrefixes`, `ImportTemplate.genericTexts`, D-158, [rules and payees flow](rules-payees.md#imported-payee));
 - the mapping from the bank's category values to the user's categories (`ImportTemplateCategoryMapping`), such as "Spesa supermercato" → "Food › Groceries". Each mapping is a row with a foreign key to the category, so deleting a category moves or removes it ([categories flow](categories.md#deleting-a-category), D-95);
 - the window of the approximate match (`ImportTemplate.matchWindowDays`, [Duplicates](#duplicates)).
 
-Template names follow the rule for names the user sees: unique per user, ignoring case and surrounding spaces (D-79). Deleting a template sets the default template of the accounts that used it to `null`.
+Template names follow the rule for names the user sees: unique per user, ignoring case and surrounding spaces (D-79). Deleting a template sets the default template of the accounts that used it to `null` and deletes its mappings, in one database transaction (D-127, IMP-26); nothing else of the accounts changes.
+
+#### The columns
+
+`ImportTemplate.columns` has one of two shapes (D-165):
+
+```json
+{ "hasHeader": true, "fields": { "date": "Date", "description": "Description", "amount": "Amount" }, "filter": { "column": "Product", "value": "Current" } }
+{ "hasHeader": false, "fields": { "date": 1, "description": 3, "amount": 4 } }
+```
+
+- **With a header row**, each field names its column by the text of the header, so a column that the bank adds does not shift the others. The header row has no number: a bank can write more or fewer lines above it from one export to the next, so the parser looks for it (#190), and the data start on the next row.
+- **Without one**, each field gives the position of its column, from 1, and `ImportTemplate.startRow` is the first row of data, from 1 to 50.
+
+| Field | Required | |
+| --- | --- | --- |
+| `date`, `description` | yes | |
+| `amount` | with `SIGNED` and `SIGNED_FLIPPED` | |
+| `in`, `out` | with `IN_OUT` | |
+| `time` | no | Can name the column of `date`, when the bank writes both in one. |
+| `fee` | no | A fee that the bank writes in its own column: the balance moves by the amount minus the fee. |
+| `currency` | no | So that a row in another currency is not read as euro (D-07). |
+| `payee`, `notes`, `bankCategory`, `bankId`, `bookingStatus` | no | |
+
+`filter`, optional, keeps only the rows with a value in a column, ignoring case: one file can hold two accounts, told apart by a column, and each account then has its own template.
 
 The notes column is optional, as in Actual Budget: it fills `Transaction.notes`, and a rule can still set the notes of a row whose column is empty (D-23, D-78, D-84, IMP-17).
+
+**A template that cannot work is refused when it is saved** (IMP-25), with a `400` that names the field:
+
+- a required field with no column, or a field that the sign convention does not use;
+- one column used for two fields, apart from the date and the time;
+- a `startRow` with a header row, or none without it; a header saved for a file that has none;
+- a `bookedValue` without a booking status column, or the column without the value;
+- the time in the column of the date and a `dateFormat` without it, or the time in its own column and a `dateFormat` that has it too;
+- a column that the saved header does not have, or has twice.
+
+A change is checked on the template it would leave: one that is valid on its own but does not fit what is saved, such as a new sign convention without its columns, is a `422 IMPORT_TEMPLATE_INCONSISTENT` that names the field.
+
+#### The dates
+
+`ImportTemplate.dateFormat` is the exact format of the column (D-167): `DD`, `MM` and `YYYY` in any order, each always with all its digits, separated by `/`, `-`, `.`, a space or nothing; then, when the column has the time too, a space or a `T` and `HH:mm` or `HH:mm:ss`. `DD/MM/YYYY`, `YYYYMMDD` and `YYYY-MM-DD HH:mm:ss` are formats; `D/M/YY` and `DD MMM YYYY` are not, and a template with one is refused when it is saved. A year of two digits does not say its century. How a time in a column of its own is written is not in the template: which forms are read is settled with the parser (#190).
 
 ### Reading and validating the rows
 
@@ -41,7 +82,7 @@ Each row is read with the template and turned into a candidate transaction: cale
 
 A row dated before the account's starting balance is flagged and cannot be confirmed as it is ([balances flow](balances.md#opening-an-account), D-65): the user discards it, or first moves the starting balance back.
 
-Some banks list payments they have not booked yet, such as the rows of Fineco's "Contabilizzazione" column. Their date and description can change when the bank books them, so importing them now would give a duplicate later, and a reconciliation against the bank's balance would see a difference that is not there (D-67). A template can map the booking status column and the value that means "not booked" (`ImportTemplate.notBookedValue`). Such rows are shown in the preview, deselected, with the label "not booked yet"; the user can still select them (D-85, IMP-18).
+Some banks list payments they have not booked yet, in a column that gives the booking status of each row. Their date and description can change when the bank books them, so importing them now would give a duplicate later, and a reconciliation against the bank's balance would see a difference that is not there (D-67). A template can map that column and name the value that means booked (`ImportTemplate.bookedValue`), compared ignoring case. A row with any other value is shown in the preview, deselected, with the label "not booked yet"; the user can still select it (D-85, IMP-18). The template names the booked value and not the other one, so a value never seen before is shown to the user instead of being imported as booked (D-165).
 
 ### Payee and category of each row
 
@@ -140,6 +181,15 @@ When the re-validation differs from what the user saw (another import added a du
 
 The import does not call the computation service in the MVP: parsing, mapping, rules, deduplication and the preview run in the core (D-14, [ADR-0005](../adr/0005-python-science-service-rest.md)). An import works the same whether the service is up or down. When the category suggestion of the service arrives (post-MVP), it will be the last category source, and an import with the service down will only lack that suggestion.
 
+### Concurrent writes
+
+The writes of the templates follow the order of the locks of the whole core (D-159), in which the templates come after the payees: **accounts, the user's list of rules, categories, payees, import templates, then the rows a write changes** (D-166).
+
+- **Creating or changing a template with mappings** first keeps the categories that the mappings name, in `FOR KEY SHARE`, then locks the template in `FOR UPDATE`. A mapping written before the deletion of its category moves with the rest ([categories flow](categories.md#concurrent-writes), D-141); one written after it finds no category and answers `422 UNKNOWN_CATEGORY`. Two changes of one template run one after the other, and the second is checked on what the first left.
+- **Deleting a template** locks the accounts that have it as default, clears it from them, then deletes it. An account that chooses it meanwhile makes the deletion start over, once, and clear that account too; if it happens again, the answer is `503`. An account that chooses it after the deletion answers `422 UNKNOWN_DEFAULT_IMPORT_TEMPLATE`.
+
+A wait longer than three seconds, or a deadlock that the database breaks, writes nothing and answers `503 IMPORT_TEMPLATE_BUSY` with `Retry-After` (D-140); the same request can be sent again.
+
 ## Invariants
 
 - Nothing is written before the user confirms, and a confirm writes everything or nothing (IMP-1, IMP-13).
@@ -151,6 +201,8 @@ The import does not call the computation service in the MVP: parsing, mapping, r
 - The import works with the computation service down (IMP-11).
 - An already imported row cannot be imported again (IMP-19).
 - A transaction that came from an import is never a candidate for the approximate match (IMP-22).
+- A saved template can work: no change leaves one whose parts do not agree (IMP-25).
+- An account never points to a template that does not exist (IMP-26).
 
 ## Edge cases
 
@@ -176,6 +228,31 @@ The import does not call the computation service in the MVP: parsing, mapping, r
 5. **The window of the approximate match is set per template,** from 1 to 90 days; Actual Budget uses 7 days. Imported transactions are never candidates; Actual Budget leaves them out only when the row has a bank ID too (D-88).
 6. **A merge takes the bank's date.** Actual Budget keeps the date of the existing transaction (D-89).
 7. **Rows not booked yet are deselected** when the template maps the booking status (D-85).
+8. **The header row is found by its names.** Actual Budget skips a fixed number of lines at the start and at the end of a csv (D-165).
+9. **A column gives one field,** apart from the date and the time; in Actual Budget one column can fill several. Here a template also maps the time, a fee, the currency, the bank's ID and the booking status, and can filter the rows. Actual Budget can also read money in and out from a column that says it with a value, and multiply the amounts; a template cannot.
+10. **The format of the dates is exact** (D-167). Actual Budget offers three orders of day, month and year, each with a year of four or of two digits, ignores the separators, and reads the English names of the months.
+11. **The bank's categories are translated by a table** of the template (D-95). Actual Budget takes the category of a row only when it has the name of one of the user's.
+12. **The delimiters of a csv** are the comma, the semicolon, the tab and the vertical bar; Actual Budget also has the tilde.
+
+## API
+
+The routes of the templates, under `/api/v1`; Swagger (`/docs`) has every schema. Errors use the format of the exception filter, with the code in `error`; a request that is not valid is a `400` whose message starts with the path of the field.
+
+| Route | What | Errors |
+| --- | --- | --- |
+| `GET /import-templates` | Every template of the user with its mappings, by name, with no pages: a few for each user | — |
+| `POST /import-templates` | `{ name, columns, dateFormat, decimalSeparator, signConvention, header?, startRow?, delimiter?, bookedValue?, matchWindowDays?, payeePrefixes?, genericTexts?, categoryMappings? }`: a template | `409 IMPORT_TEMPLATE_NAME_TAKEN`, `422 UNKNOWN_CATEGORY`, `503 IMPORT_TEMPLATE_BUSY` |
+| `PATCH /import-templates/:id` | The same fields, each optional: `columns` and each list that is sent replace the whole value, `null` clears `startRow`, `delimiter` or `bookedValue` | `404 IMPORT_TEMPLATE_NOT_FOUND`, `422 IMPORT_TEMPLATE_INCONSISTENT`, and as `POST` |
+| `DELETE /import-templates/:id` | Deletes it with its mappings, and clears it from the accounts that have it as default; `204` | `404 IMPORT_TEMPLATE_NOT_FOUND`, `503 IMPORT_TEMPLATE_BUSY` |
+
+The default template of an account is a field of [`PATCH /accounts/:id`](balances.md#api).
+
+- **The mappings are part of the template** (D-166): `categoryMappings` is a list of `{ bankCategory, categoryId }`, saved with the rest, all or nothing. The bank's category is compared ignoring case, as the rules do, so two mappings that differ only by it are refused.
+- **The header is sent by the client,** as the cells it read; the server removes the spaces around them and the empty cells at the end. Empty means that the template is never proposed.
+- **Texts of the bank** (names of columns, `bookedValue`, the value of the filter, wordings, bank categories) are saved without the spaces around them and in the composed form of Unicode (NFC), so that an accent written in two ways is the same; the parser reads the texts of a file in the same way (#190).
+- **Limits:** a name or a text of the bank is at most 100 characters and never empty; a file has at most 100 columns; each list of wordings has at most 50 entries and the mappings are at most 200, none twice ignoring case. A body over 100 kB answers `413`.
+
+What belongs to another user answers `404` in the path, and the `422` of an id that does not exist in a body (D-48, D-143). No message holds a text of the user or of the bank, because the messages of refused requests reach the log.
 
 ## Examples
 
@@ -297,10 +374,10 @@ The import does not call the computation service in the MVP: parsing, mapping, r
 
 ### IMP-16 · The system proposes a template by its header
 
-- **Given** template "Fineco account", whose saved header is the row "Data, Operazione, Dettagli, Conto o carta, Contabilizzazione, Categoria, Valuta, Importo"
+- **Given** template "Everyday bank", whose saved header is the row "Date, Description, Amount, Category, Status"
 - **And** account "New account" with no default template
 - **When** the user uploads a file for "New account" with that header, choosing no template
-- **Then** the preview proposes "Fineco account" and says it was proposed
+- **Then** the preview proposes "Everyday bank" and says it was proposed
 - **When** the file's header has one more column
 - **Then** no template is proposed, and the user maps the columns by hand
 
@@ -312,10 +389,10 @@ The import does not call the computation service in the MVP: parsing, mapping, r
 
 ### IMP-18 · A row not booked yet
 
-- **Given** template "Fineco account", which maps the column "Contabilizzazione" with the value "Non contabilizzato" meaning not booked
-- **When** a file with 30 booked rows and 1 row "Non contabilizzato" is previewed
-- **Then** the 30 rows are selected and the other is deselected, labelled "not booked yet"
-- **When** the user confirms without selecting it
+- **Given** template "Everyday bank", which maps the column "Status" with the value "Booked" meaning booked
+- **When** a file with 29 rows "Booked", 1 row "BOOKED", 1 row "Pending" and 1 row "On hold", a value never seen before, is previewed
+- **Then** the 30 booked rows are selected and the other two are deselected, labelled "not booked yet"
+- **When** the user confirms without selecting them
 - **Then** 30 transactions are saved
 
 ### IMP-19 · An already imported row is shown, not importable
@@ -363,3 +440,19 @@ The import does not call the computation service in the MVP: parsing, mapping, r
 - **And** the user confirms
 - **Then** nothing is saved
 - **And** the answer is 409 Conflict with a new preview, where that row is already imported
+
+### IMP-25 · A template that cannot work is refused
+
+- **Given** a file with the columns "Date", "Description", "In" and "Out"
+- **When** the user creates a template with sign convention `IN_OUT` and no column for money out
+- **Then** it is refused, naming `columns.fields.out`, and nothing is saved
+- **Given** template "Everyday bank", with sign convention `SIGNED` and the amount in "Amount"
+- **When** the user changes only its sign convention, to `IN_OUT`
+- **Then** the change is refused, naming the in and out columns that are missing, and the template is as it was
+
+### IMP-26 · Deleting a template
+
+- **Given** accounts "Checking" and "Deposit" with default template "Everyday bank", and account "Card" with default template "Everyday card"
+- **When** the user deletes "Everyday bank"
+- **Then** "Checking" and "Deposit" have no default template and are otherwise unchanged
+- **And** "Card" still has "Everyday card"

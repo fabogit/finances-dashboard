@@ -18,3 +18,17 @@ export const noNulCharacter = z.refine<string>(
   (value: string) => !value.includes('\u0000'),
   { error: NUL_CHARACTER_ERROR },
 );
+
+/** The message of a text field that holds half of a character. */
+export const LONE_SURROGATE_ERROR = 'must not contain half of a character';
+
+/**
+ * Refuses a lone surrogate, half of a character that UTF-16 writes in two
+ * (`\ud800`): JSON can carry it and UTF-8 cannot. PostgreSQL refuses it in a
+ * `jsonb` column and in a list of texts, where the write would end in a `500`;
+ * a field of one of the two ends with this check too.
+ */
+export const noLoneSurrogate = z.refine<string>(
+  (value: string) => !/\p{Surrogate}/u.test(value),
+  { error: LONE_SURROGATE_ERROR },
+);

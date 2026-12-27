@@ -21,6 +21,7 @@ export const AccountErrorCode = {
   STARTING_BALANCE_AFTER_TRANSACTION: 'STARTING_BALANCE_AFTER_TRANSACTION',
   TRANSFER_ACCOUNT_REQUIRED: 'TRANSFER_ACCOUNT_REQUIRED',
   UNKNOWN_ACCOUNT: 'UNKNOWN_ACCOUNT',
+  UNKNOWN_DEFAULT_IMPORT_TEMPLATE: 'UNKNOWN_DEFAULT_IMPORT_TEMPLATE',
 } as const;
 
 export type AccountErrorCode =
@@ -89,6 +90,17 @@ export const RuleErrorCode = {
 
 export type RuleErrorCode = (typeof RuleErrorCode)[keyof typeof RuleErrorCode];
 
+/** Refusals about an import template. */
+export const ImportTemplateErrorCode = {
+  IMPORT_TEMPLATE_NOT_FOUND: 'IMPORT_TEMPLATE_NOT_FOUND',
+  IMPORT_TEMPLATE_NAME_TAKEN: 'IMPORT_TEMPLATE_NAME_TAKEN',
+  IMPORT_TEMPLATE_INCONSISTENT: 'IMPORT_TEMPLATE_INCONSISTENT',
+  IMPORT_TEMPLATE_BUSY: 'IMPORT_TEMPLATE_BUSY',
+} as const;
+
+export type ImportTemplateErrorCode =
+  (typeof ImportTemplateErrorCode)[keyof typeof ImportTemplateErrorCode];
+
 /** Refusals of an uploaded file. */
 export const UploadErrorCode = {
   UPLOAD_LENGTH_REQUIRED: 'UPLOAD_LENGTH_REQUIRED',
@@ -135,6 +147,7 @@ export const API_ERROR_CODE_AREAS = [
   PayeeErrorCode,
   TransactionErrorCode,
   RuleErrorCode,
+  ImportTemplateErrorCode,
   UploadErrorCode,
   RequestErrorCode,
   ScienceErrorCode,
@@ -148,6 +161,7 @@ export type ApiErrorCode =
   | PayeeErrorCode
   | TransactionErrorCode
   | RuleErrorCode
+  | ImportTemplateErrorCode
   | UploadErrorCode
   | RequestErrorCode
   | ScienceErrorCode

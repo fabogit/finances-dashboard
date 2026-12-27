@@ -113,7 +113,7 @@ An account that a savings goal uses, archived or not, cannot be deleted, with or
 - **A starting balance dated after today** opens the account all the same; its current balance is 0 until that date.
 - **Moving the starting balance** to the date of an existing transaction is accepted: only a transaction *before* it is forbidden (D-65).
 - **Setting the balance at a date before the starting balance** is refused, in the preview as in the confirmation (D-65). Setting it at a future date is accepted.
-- **On a closed account** the balances can be read and a balance previewed, and the name, the type and the institution can change, since none of them moves the balance; editing the starting balance and confirming a balance are refused (D-115).
+- **On a closed account** the balances can be read and a balance previewed, and the name, the type, the institution and the default import template can change, since none of them moves the balance; editing the starting balance and confirming a balance are refused (D-115).
 - **Two confirmations of the same balance at the same time** write one adjustment: the second waits for the account lock and finds no difference (BAL-7).
 - **An account busy with another write** for longer than the lock timeout: the write that waits for it gives up, writes nothing and answers `503 ACCOUNT_BUSY` with `Retry-After`; sending the same request again is safe (D-139).
 - **Two writes on the same accounts in different orders**, such as two transfers between the same two accounts in opposite directions, run one after the other and never deadlock (D-139).
@@ -148,7 +148,7 @@ The routes of the core, under `/api/v1`; Swagger (`/docs`) has every schema. Amo
 | `POST /accounts` | Opens an account with its starting balance; answers the account | `409 ACCOUNT_NAME_TAKEN` |
 | `GET /accounts` | Every account of the user, closed ones included, by name, each with its current balance | — |
 | `GET /accounts/:id` | One account with its current balance | `404 ACCOUNT_NOT_FOUND` |
-| `PATCH /accounts/:id` | Name, type, institution (`null` clears it); `isOnBudget` is refused with a `400` (D-64) | `404`, `409 ACCOUNT_NAME_TAKEN` |
+| `PATCH /accounts/:id` | Name, type, institution and `defaultImportTemplateId`, the template used when an upload names none ([import flow](import.md#uploading-a-file)); `null` clears either of the last two; `isOnBudget` is refused with a `400` (D-64) | `404`, `409 ACCOUNT_NAME_TAKEN`, `422 UNKNOWN_DEFAULT_IMPORT_TEMPLATE`, `503 ACCOUNT_BUSY` |
 | `PATCH /accounts/:id/starting-balance` | Amount and date of the starting balance | `404`, `409 ACCOUNT_CLOSED`, `422 STARTING_BALANCE_AFTER_TRANSACTION`, `503 ACCOUNT_BUSY` |
 | `GET /accounts/:id/balance?date=` | The balance at a date, today by default | `404` |
 | `GET /accounts/:id/balance-history?from=&to=` | The balance at `from`, then at each later date with transactions up to `to`; by default from the starting balance (or from `to`, if the starting balance is after it) to today | `400` when `to`, today by default, is before `from`; `404` |

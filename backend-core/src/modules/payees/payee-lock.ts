@@ -4,8 +4,8 @@ import type { PrismaService } from '../../prisma/prisma.service.js';
 /*
  * The payee lock (rules-payees.md § Concurrent writes). A write that locks
  * rows of more than one kind takes them in one order (D-159): accounts, the
- * user's list of rules, categories, payees, then the transactions or the rules
- * it changes, each kind in order of id. Categories come before payees because
+ * user's list of rules, categories, payees, import templates (D-166), then the
+ * transactions or the rules it changes, each kind in order of id. Categories come before payees because
  * the deletion of a category locks it and then changes the payees that have it
  * as default (D-141): a write that did the opposite would deadlock with it.
  * Raw SQL, which the scoping extension does not see: each query filters on

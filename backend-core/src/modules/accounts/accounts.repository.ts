@@ -8,10 +8,16 @@ import {
 } from '../../common/calendar-date.js';
 import { sumToCents } from '../../common/money.schema.js';
 import {
+  isForeignKeyViolation,
   isRecordMissing,
   isUniqueConflict,
   USER_NAME_KEY_FIELDS,
 } from '../../common/prisma-errors.js';
+import {
+  isRowLockBusy,
+  ROW_LOCK_TRANSACTION_OPTIONS,
+  setLockTimeout,
+} from '../../common/row-lock.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { MissingUserContextError } from '../../prisma/user-scope.js';
 import { RequestContext } from '../../request-context/request-context.js';
@@ -22,8 +28,10 @@ import {
   ScopedTransaction,
 } from './account-lock.js';
 import {
+  AccountBusyError,
   AccountMissingError,
   AccountNameTakenError,
+  DefaultTemplateMissingError,
 } from './accounts.errors.js';
 import {
   pairWriterOn,
@@ -215,9 +223,13 @@ export class AccountsRepository {
   }
 
   /**
-   * Changes the descriptive fields of an account the user has. Throws
-   * `AccountNameTakenError` when the new name key is taken (D-110), and
-   * `AccountMissingError` when the account is gone.
+   * Changes the descriptive fields of an account the user has, or its default
+   * import template. Throws `AccountNameTakenError` when the new name key is
+   * taken (D-110), `AccountMissingError` when the account is gone,
+   * `DefaultTemplateMissingError` when the user has no such template, which only
+   * the foreign key can say while another request deletes it, and
+   * `AccountBusyError` when it waited too long for the row of the account or
+   * of the template.
    */
   async update(
     id: string,
@@ -226,10 +238,14 @@ export class AccountsRepository {
       nameKey?: string;
       type?: AccountType;
       institution?: string | null;
+      defaultImportTemplateId?: string | null;
     },
   ): Promise<void> {
     try {
-      await this.prisma.account.update({ where: { id }, data });
+      await this.prisma.$transaction(async (tx) => {
+        await tx.$queryRaw(setLockTimeout());
+        await tx.account.update({ where: { id }, data });
+      }, ROW_LOCK_TRANSACTION_OPTIONS);
     } catch (error) {
       if (
         isUniqueConflict(error, Prisma.ModelName.Account, USER_NAME_KEY_FIELDS)
@@ -238,6 +254,9 @@ export class AccountsRepository {
       }
       // Deleted between the service's check and this write (#134).
       if (isRecordMissing(error)) throw new AccountMissingError();
+      // The template is the only reference this write can change.
+      if (isForeignKeyViolation(error)) throw new DefaultTemplateMissingError();
+      if (isRowLockBusy(error)) throw new AccountBusyError();
       throw error;
     }
   }

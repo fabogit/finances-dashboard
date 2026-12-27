@@ -1,3 +1,5 @@
+import { createImportTemplateSchema } from '../../modules/import-templates/dto/create-import-template.dto.js';
+import { ImportField } from '../../modules/import-templates/import-columns.js';
 import type { SeedOptions } from '../args.js';
 import { BOOTSTRAP_CATEGORY_GROUPS } from '../../common/bootstrap-categories.js';
 import { importedPayeeFromDescription } from '../../modules/payees/imported-payee.js';
@@ -270,17 +272,14 @@ describe('demo', () => {
   });
 
   it('gives an imported row the payee that the cleanup reads in its description (RUL-1)', () => {
-    // The prefixes that the template of this bank would hold (D-158).
-    const lists = {
-      prefixes: [
-        'PAGAMENTO POS',
-        'ACCREDITO STIPENDIO',
-        'ADDEBITO DIRETTO',
-        'BONIFICO A FAVORE DI',
-        'STORNO',
-      ],
-      genericTexts: [],
-    };
+    // Every file of the profile comes from one bank: its templates have the
+    // same wordings (D-158).
+    const [{ payeePrefixes, genericTexts }] = data.importTemplates;
+    expect(payeePrefixes).toContain('PAGAMENTO POS');
+    for (const template of data.importTemplates) {
+      expect(template).toMatchObject({ payeePrefixes, genericTexts });
+    }
+    const lists = { prefixes: payeePrefixes, genericTexts };
     const wrong = data.transactions.filter(
       (t) =>
         t.importedPayee !== null &&
@@ -355,7 +354,7 @@ describe('demo', () => {
     ).toEqual(['Bar', 'Ristoranti']);
   });
 
-  it('has a template that serves two cards (IMP-5) and one with a not-booked value (IMP-18)', () => {
+  it('has a template that serves two cards (IMP-5) and one with a booked value (IMP-18)', () => {
     const template = data.importTemplates.find(
       (t) => t.name === 'Fineco card',
     )!;
@@ -368,8 +367,8 @@ describe('demo', () => {
     expect(template.matchWindowDays).toBe(3);
     expect(
       data.importTemplates.find((t) => t.name === 'Fineco account')!
-        .notBookedValue,
-    ).toBe('Non contabilizzato');
+        .bookedValue,
+    ).toBe('Contabilizzato');
   });
 
   it('has a refund on a spending category (CAT-14) and the categorised transfer to the investment account (TRF-2)', () => {
@@ -651,6 +650,17 @@ describe('edge', () => {
       expect([...ids(second)].filter((id) => ids(USER).has(id))).toEqual([]);
     });
 
+    it('has a template without a header row that maps every optional column', () => {
+      const template = data.importTemplates.find((t) => !t.columns.hasHeader)!;
+      expect(template).toMatchObject({ startRow: 1, header: [] });
+      expect(Object.keys(template.columns.fields).sort()).toEqual(
+        Object.values(ImportField)
+          .filter((field) => field !== ImportField.AMOUNT)
+          .sort(),
+      );
+      expect(template.columns.filter).toBeDefined();
+    });
+
     it('has a transfer, a template with a mapping and a default for its account, and rules with account and payee references', () => {
       const mineB = <T extends { userId: string }>(rows: T[]) =>
         forUser(rows, second);
@@ -703,4 +713,29 @@ describe('edge', () => {
       ).toHaveLength(1);
     });
   });
+});
+
+describe('the import templates of the profiles', () => {
+  it.each(['demo', 'edge'] as const)(
+    'of `%s` are all accepted by the route that creates one (#189)',
+    (profile) => {
+      const data = build(profile);
+      expect(data.importTemplates.length).toBeGreaterThan(1);
+      for (const template of data.importTemplates) {
+        const { startRow, delimiter, bookedValue, ...rest } = template;
+        const body = {
+          ...rest,
+          // The route takes no null: what a template does without is left out.
+          startRow: startRow ?? undefined,
+          delimiter: delimiter ?? undefined,
+          bookedValue: bookedValue ?? undefined,
+          categoryMappings: data.importTemplateMappings.filter(
+            (mapping) => mapping.templateId === template.id,
+          ),
+        };
+        const { error } = createImportTemplateSchema.safeParse(body);
+        expect(error?.issues ?? [], template.name).toEqual([]);
+      }
+    },
+  );
 });

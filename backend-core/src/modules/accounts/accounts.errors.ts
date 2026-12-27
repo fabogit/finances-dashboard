@@ -39,6 +39,17 @@ export class AccountMissingError extends Error {
 }
 
 /**
+ * The default import template asked for is not one of the user: it does not
+ * exist, belongs to another user, or was deleted meanwhile.
+ */
+export class DefaultTemplateMissingError extends Error {
+  constructor() {
+    super('Default import template not found');
+    this.name = 'DefaultTemplateMissingError';
+  }
+}
+
+/**
  * The other sides of an account's transfers include an account that the
  * forced deletion did not lock: a transfer was written between the read that
  * chose the locks and the read under them. The deletion starts again once,
@@ -200,5 +211,16 @@ export function accountBusy(): ResourceBusyException {
   return new ResourceBusyException(
     'The account is busy with another write: retry (D-139)',
     AccountErrorCode.ACCOUNT_BUSY,
+  );
+}
+
+/**
+ * The default template is not an import template of the user: the same answer
+ * when it does not exist and when it belongs to another user (D-143).
+ */
+export function unknownDefaultImportTemplate(): UnprocessableEntityException {
+  return unprocessable(
+    'defaultImportTemplateId: no import template of the user has this id',
+    AccountErrorCode.UNKNOWN_DEFAULT_IMPORT_TEMPLATE,
   );
 }

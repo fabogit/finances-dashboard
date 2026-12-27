@@ -84,7 +84,12 @@ describe('Swagger (E2E)', () => {
       ['/api/v1/accounts', 'post', '201', ['400', '409']],
       ['/api/v1/accounts', 'get', '200', []],
       ['/api/v1/accounts/{id}', 'get', '200', ['400', '404']],
-      ['/api/v1/accounts/{id}', 'patch', '200', ['400', '404', '409']],
+      [
+        '/api/v1/accounts/{id}',
+        'patch',
+        '200',
+        ['400', '404', '409', '422', '503'],
+      ],
       [
         '/api/v1/accounts/{id}/starting-balance',
         'patch',
@@ -362,6 +367,43 @@ describe('Swagger (E2E)', () => {
     );
   });
 
+  // Every route of the import templates module, with its schemas from Zod and
+  // its error codes (#189, ADR-0010).
+  it('/docs-json (GET) - Should document every route of the import templates module', async () => {
+    const res = await request(server).get('/docs-json').expect(200);
+    const { paths, components } = res.body as OpenApiDocument;
+
+    const expected: [string, string, string, string[]][] = [
+      ['', 'get', '200', []],
+      ['', 'post', '201', ['400', '409', '422', '503']],
+      ['/{id}', 'patch', '200', ['400', '404', '409', '422', '503']],
+      ['/{id}', 'delete', '204', ['400', '404', '503']],
+    ];
+    for (const [path, method, success, errors] of expected) {
+      const operation = paths[`/api/v1/import-templates${path}`]?.[method];
+      expect(operation, `${method.toUpperCase()} ${path}`).toBeDefined();
+      expect(operation.tags).toEqual(['Import templates']);
+      expect(Object.keys(operation.responses).toSorted()).toEqual(
+        [success, ...errors].toSorted(),
+      );
+      if (errors.includes('503')) {
+        const busy = operation.responses['503'];
+        expect(busy.description).toContain('IMPORT_TEMPLATE_BUSY');
+        expect(busy.headers).toHaveProperty('Retry-After');
+      }
+    }
+    expect(Object.keys(components.schemas)).toEqual(
+      expect.arrayContaining([
+        'ImportTemplate',
+        'CreateImportTemplate',
+        'UpdateImportTemplate',
+        'ImportColumns',
+        'ImportCategoryMapping',
+        'ImportCategoryMappingInput',
+      ]),
+    );
+  });
+
   // Every route of the rules module, with its schemas from Zod and its error
   // codes (#79, ADR-0010).
   it('/docs-json (GET) - Should document every route of the rules module', async () => {
@@ -541,6 +583,7 @@ describe('Swagger (E2E)', () => {
     for (const [path, component] of [
       ['/api/v1/accounts', 'Account'],
       ['/api/v1/category-groups', 'CategoryGroup'],
+      ['/api/v1/import-templates', 'ImportTemplate'],
       ['/api/v1/payees', 'Payee'],
       ['/api/v1/rules', 'Rule'],
     ]) {

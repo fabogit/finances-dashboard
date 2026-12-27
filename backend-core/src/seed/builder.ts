@@ -1,4 +1,5 @@
 import { GoalStatus, TransactionKind, Prisma } from '@prisma/client';
+import type { ImportColumns } from '../modules/import-templates/import-columns.js';
 import type {
   AccountType,
   ExpenseType,
@@ -95,15 +96,18 @@ export interface RuleSpec {
 
 export interface TemplateSpec {
   name: string;
-  startRow: number;
+  /** Only for a file without a header row. */
+  startRow?: number;
   delimiter: string | null;
-  columns: Record<string, string>;
+  columns: ImportColumns;
   dateFormat: string;
   decimalSeparator: string;
   signConvention: SignConvention;
-  notBookedValue?: string;
+  bookedValue?: string;
   matchWindowDays?: number;
-  headerSignature?: string;
+  header?: string[];
+  payeePrefixes?: string[];
+  genericTexts?: string[];
 }
 
 export interface GoalSpec {
@@ -294,15 +298,17 @@ export class UserBuilder {
       userId: this.userId,
       name: spec.name,
       nameKey,
-      startRow: spec.startRow,
+      startRow: spec.startRow ?? null,
       delimiter: spec.delimiter,
       columns: spec.columns,
       dateFormat: spec.dateFormat,
       decimalSeparator: spec.decimalSeparator,
       signConvention: spec.signConvention,
-      notBookedValue: spec.notBookedValue ?? null,
+      bookedValue: spec.bookedValue ?? null,
       matchWindowDays: spec.matchWindowDays ?? 7,
-      headerSignature: spec.headerSignature ?? null,
+      header: spec.header ?? [],
+      payeePrefixes: spec.payeePrefixes ?? [],
+      genericTexts: spec.genericTexts ?? [],
       ...this.stamps(),
     });
     return id;

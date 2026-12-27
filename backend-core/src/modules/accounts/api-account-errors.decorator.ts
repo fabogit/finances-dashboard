@@ -65,6 +65,11 @@ const ACCOUNT_ERRORS = {
     description:
       'transferAccountId names no account of the user; the same answer for an account of another user (D-143)',
   },
+  [AccountErrorCode.UNKNOWN_DEFAULT_IMPORT_TEMPLATE]: {
+    status: HttpStatus.UNPROCESSABLE_ENTITY,
+    description:
+      'defaultImportTemplateId names no import template of the user; the same answer for a template of another user, or one deleted meanwhile (D-143)',
+  },
   [CategoryErrorCode.UNKNOWN_CATEGORY]: {
     status: HttpStatus.UNPROCESSABLE_ENTITY,
     description:

@@ -142,14 +142,15 @@ Every route with an id in its path gets the id of a row of the second user.
 ```bash
 . /tmp/security-review/env.sh
 other() { sql "select id from \"$1\" where \"userId\" <> '$ME' limit 1"; }
-account=$(other Account) category=$(other Category) group=$(other CategoryGroup) transaction=$(other Transaction) payee=$(other Payee) rule=$(other Rule)
-[ "$account" ] && [ "$category" ] && [ "$group" ] && [ "$transaction" ] && [ "$payee" ] && [ "$rule" ] || { echo 'STOP: no second user'; exit 1; }
+account=$(other Account) category=$(other Category) group=$(other CategoryGroup) transaction=$(other Transaction) payee=$(other Payee) rule=$(other Rule) template=$(other ImportTemplate)
+[ "$account" ] && [ "$category" ] && [ "$group" ] && [ "$transaction" ] && [ "$payee" ] && [ "$rule" ] && [ "$template" ] || { echo 'STOP: no second user'; exit 1; }
 before=$(rows)
 routes | grep '{' | while read -r method path _; do
   case $path in   # a new area adds its row here and above
     */accounts/*) id=$account ;; */categories/*) id=$category ;;
     */category-groups/*) id=$group ;; */transactions/*) id=$transaction ;;
     */payees/*) id=$payee ;; */rules/*) id=$rule ;;
+    */import-templates/*) id=$template ;;
     *) echo "NO ROW FOR $method $path"; continue ;;
   esac
   answer=$(curl -s -m 20 -w ' %{http_code}' -X "$method" -H "$JSON" -d "$(valid_body "$path")" "$B$(with_id "$path" "$id")")
@@ -252,9 +253,10 @@ status -H "$JSON" -d '{"text":"Quetzalcoatl clinic"}' $B/api/v1/transactions/sea
 status -H "$JSON" -d "{\"accountId\":\"$open\",\"date\":\"2026-02-01\",\"amount\":-76543210,\"notes\":\"Zanzibar holidays\"}" $B/api/v1/transactions; echo ' transaction'
 # Every text of the user in every table: a new column is in it by itself.
 { printf '%s\n' 'Zanzibar holidays' 'Quetzalcoatl clinic' 76543210 "$balance"
-  sql "select format('select distinct %I from %I where %I is not null', column_name, table_name, column_name) from information_schema.columns
-    where table_schema = 'public' and data_type = 'text'
-    and column_name !~ '(Key|Id|Hash|Signature|Format|Separator|timeZone|currency|delimiter)\$'" | while read -r query; do sql "$query"; done
+  sql "select format(case data_type when 'ARRAY' then 'select distinct unnest(%I) from %I'
+    when 'jsonb' then 'select distinct v #>> ''{}'' from (select jsonb_path_query(%I, ''strict \$.**'') v from %I) t where jsonb_typeof(v) = ''string''' else 'select distinct %I from %I' end, column_name, table_name)
+    from information_schema.columns where table_schema = 'public' and (data_type in ('text', 'jsonb') or udt_name = '_text')
+    and column_name !~ '(Key|Id|Hash|Format|Separator|timeZone|currency|delimiter)\$'" | while read -r query; do sql "$query"; done
 } | grep . | sort -u > $T/values.txt
 echo "queries logged: $(grep -c 'Query:' $T/core.log), values searched: $(wc -l < $T/values.txt)"
 grep -nwFf $T/values.txt $T/core.log | cut -c1-200
