@@ -61,7 +61,9 @@ The unit and end-to-end tests run in `America/New_York`, locally and in CI (DM-1
 
 - `vitest.config.ts` and `vitest.config.e2e.ts` set `process.env.TZ` before the workers start, from `TEST_TIME_ZONE` in `test/support/time-zone.ts`. A `TZ` set outside, such as the runner's `UTC`, does not change it, so `ci.yaml` sets none.
 - `test/setup-time-zone.ts`, the first setup file of both suites, fails every test file if the time zone is not that one.
-- The opposite mistake, building a date with the local constructor (`new Date(2026, 10, 1)`), shows only ahead of UTC: tests of code that builds dates from text, such as the import parser, cover it on their own.
+- The opposite mistake, building a date with the local constructor (`new Date(2026, 10, 1)`), shows only ahead of UTC: tests of code that builds dates from text cover it on their own: `map-bank-sheet.spec.ts` reads one file in UTC, in New York and in Auckland.
+
+An xlsx for a test is written by `test/support/xlsx.ts`, cell by cell and part by part, never by the library that reads it: a file written and read by the same code proves little, and no library writes one that lies about its size. A test that a hostile file is refused checks the error, a wide time (10 s) and the limits given to `zlib`, not the memory of the process: CI runs the files in parallel, and a threshold on the memory would fail at random.
 
 The tests pass without the science service running, as they do in CI.
 

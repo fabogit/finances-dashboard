@@ -2,7 +2,7 @@
 
 How a bank file becomes transactions: the user uploads an xlsx or csv file for one account, a template maps its columns, every row is validated, given a payee and a category, checked for duplicates and for transfers, and shown in a preview. Nothing is saved until the user confirms, and the server checks everything again on confirm. Models and fields are defined in the [data model](../domain/data-model.md); payees and rules in the [rules and payees flow](rules-payees.md).
 
-**Decisions:** D-05 (dynamic mapper for xlsx and csv), D-06 (stateless preview, re-validated on confirm, [ADR-0004](../adr/0004-stateless-import-staging.md)), D-13 (category sources in order: rules, payee default, bank category mapping), D-14 (parsing, mapping, rules, deduplication and preview in the core, [ADR-0005](../adr/0005-python-science-service-rest.md)), D-15 and D-43 (named templates, a default template per account, account chosen at upload), D-16 (layered deduplication, nothing dropped silently, [ADR-0007](../adr/0007-layered-deduplication.md)), D-22 (payee from a column or from cleanup and rules; proposals, never silent), D-23 (rules applied in every preview), D-24 (transfer suggestions confirmed by the user), D-30 (calendar date and optional time), D-48 (every query scoped to the user), D-59 (amounts in cents), D-65 (no transaction before the starting balance), D-79 (names ignore case), D-83 (template proposal by exact header), D-84 (notes column), D-85 (rows not booked yet), D-86 (composition of the exact hash), D-87 (choices on duplicates), D-88 (window of the approximate match), D-89 (fields of a merge), D-90 (confirm with differences), D-95 (category mappings as rows with a foreign key), D-96 (no category on an off-budget account), D-127 (deleting a template clears it from its accounts), D-158 (the wordings of the bank are in the template), D-165 (the shape of the columns, the saved header, the value that means booked), D-166 (a template is written whole, with its mappings; its place in the order of the locks), D-167 (the formats of the dates).
+**Decisions:** D-05 (dynamic mapper for xlsx and csv), D-06 (stateless preview, re-validated on confirm, [ADR-0004](../adr/0004-stateless-import-staging.md)), D-13 (category sources in order: rules, payee default, bank category mapping), D-14 (parsing, mapping, rules, deduplication and preview in the core, [ADR-0005](../adr/0005-python-science-service-rest.md)), D-15 and D-43 (named templates, a default template per account, account chosen at upload), D-16 (layered deduplication, nothing dropped silently, [ADR-0007](../adr/0007-layered-deduplication.md)), D-22 (payee from a column or from cleanup and rules; proposals, never silent), D-23 (rules applied in every preview), D-24 (transfer suggestions confirmed by the user), D-30 (calendar date and optional time), D-48 (every query scoped to the user), D-59 (amounts in cents), D-65 (no transaction before the starting balance), D-79 (names ignore case), D-83 (template proposal by exact header), D-84 (notes column), D-85 (rows not booked yet), D-86 (composition of the exact hash), D-87 (choices on duplicates), D-88 (window of the approximate match), D-89 (fields of a merge), D-90 (confirm with differences), D-95 (category mappings as rows with a foreign key), D-96 (no category on an off-budget account), D-127 (deleting a template clears it from its accounts), D-158 (the wordings of the bank are in the template), D-165 (the shape of the columns, the saved header, the value that means booked), D-166 (a template is written whole, with its mappings; its place in the order of the locks), D-167 (the formats of the dates), D-168 (the library that reads an xlsx), D-169 (what of a file is read, and its limits), D-170 (how a value is read).
 
 ## Behaviour
 
@@ -44,7 +44,7 @@ Template names follow the rule for names the user sees: unique per user, ignorin
 { "hasHeader": false, "fields": { "date": 1, "description": 3, "amount": 4 } }
 ```
 
-- **With a header row**, each field names its column by the text of the header, so a column that the bank adds does not shift the others. The header row has no number: a bank can write more or fewer lines above it from one export to the next, so the parser looks for it (#190), and the data start on the next row.
+- **With a header row**, each field names its column by the text of the header, so a column that the bank adds does not shift the others. The header row has no number: a bank can write more or fewer lines above it from one export to the next, so it is looked for ([Reading a file](#reading-a-file)), and the data start on the next row.
 - **Without one**, each field gives the position of its column, from 1, and `ImportTemplate.startRow` is the first row of data, from 1 to 50.
 
 | Field | Required | |
@@ -74,11 +74,83 @@ A change is checked on the template it would leave: one that is valid on its own
 
 #### The dates
 
-`ImportTemplate.dateFormat` is the exact format of the column (D-167): `DD`, `MM` and `YYYY` in any order, each always with all its digits, separated by `/`, `-`, `.`, a space or nothing; then, when the column has the time too, a space or a `T` and `HH:mm` or `HH:mm:ss`. `DD/MM/YYYY`, `YYYYMMDD` and `YYYY-MM-DD HH:mm:ss` are formats; `D/M/YY` and `DD MMM YYYY` are not, and a template with one is refused when it is saved. A year of two digits does not say its century. How a time in a column of its own is written is not in the template: which forms are read is settled with the parser (#190).
+`ImportTemplate.dateFormat` is the exact format of the column (D-167): `DD`, `MM` and `YYYY` in any order, each always with all its digits, separated by `/`, `-`, `.`, a space or nothing; then, when the column has the time too, a space or a `T` and `HH:mm` or `HH:mm:ss`. `DD/MM/YYYY`, `YYYYMMDD` and `YYYY-MM-DD HH:mm:ss` are formats; `D/M/YY` and `DD MMM YYYY` are not, and a template with one is refused when it is saved. A year of two digits does not say its century. How a time in a column of its own is written is not in the template: `HH:mm` and `HH:mm:ss` are read ([The values of a row](#the-values-of-a-row)). A date cell of an xlsx says its own day, so the format does not count for it.
+
+### Reading a file
+
+What a file is comes from its content, never from its name (D-169): an xlsx, or else a csv in UTF-8. What cannot be read whole is refused, with one of the [errors of a file](#errors), and no row of it is shown.
+
+- **An xlsx.** Its first sheet is read, in the order of the tabs, even if it is hidden; when another sheet has data too, the result says so. The size that a sheet declares does not count: every row it has is read. A formula is worth its saved result. Merged cells have their value in the first one only, and the others are empty: copying it would be a guess. Hidden and filtered rows are read, because they are in the file.
+- **A csv** is in UTF-8, with or without a BOM; any other encoding is refused, because a wrong guess changes the letters without failing. Its delimiter is the one of the template. A quote inside a cell that does not start with one is text (`BAR "DA GINO"`).
+- **Every text** loses the spaces around it and takes the composed form of Unicode (NFC), and its line breaks are all `\n`: a csv has `\r\n` where an xlsx has `\n`, and the same row must have the same hash. Its case and the spaces inside it stay.
+- **The header row** is the first of the first 50 rows that has every column the template names, its filter included; the case counts. When there is none, the error names the fields whose columns are missing from the row that has the most of them. A name of the template that is in the row twice is an error; other columns, repeated or added by the bank, do not count. The proposal by exact header (D-83) looks in the same 50 rows.
+- **Without a header row** the columns are positions. A csv that is narrower than one of them is refused; an xlsx can leave out the empty cells at the end of a row, so there the cell is empty.
+
+#### Limits
+
+The reader stops at a limit and refuses the file: it never shows a part of the rows, and never cuts a text (D-169). A file also has the limit on its size (D-160), and #191 sets the most rows of an import.
+
+| Limit | Value | Why |
+| --- | --- | --- |
+| Content of an xlsx once decompressed, all its parts together | 10 MiB | 5,000 rows of 20 columns with a text of 300 characters in each row have 7. A file of a few kB can hide hundreds of MiB. |
+| Characters of the texts of an xlsx, in all its cells | 10,485,760 | An xlsx writes once a text that many cells have: 4 kB can be 16 billion characters. |
+| Rows of the file, the empty ones included | 10,000 | Years of a statement. |
+| Cells of a sheet, those skipped before the last one of a row included | 250,000 | 10,000 rows of 25 columns. |
+| Description, payee | 1,000 characters | The texts of banks have a few hundred. |
+| Notes | 500 | The most that the notes of a transaction have. |
+| Category, booking status and ID of the bank | 100 | The longest text that a template can compare. |
+
+A text over its limit is an error of its row, and only if the template reads its column.
 
 ### Reading and validating the rows
 
-Each row is read with the template and turned into a candidate transaction: calendar date, optional local time (D-30), amount in cents (D-59), description, and the optional bank ID, bank category and payee text. A row that cannot be read is an **error row**: it shows the reason ("date 31/02/2026 is not a valid date", "amount 12,3,4 is not a number") and the original values. It is never read as 0, as an empty date or as today, and it cannot be confirmed until the user fixes it or discards it. Empty rows at the end of the file are skipped and counted.
+Each row is read with the template and turned into a candidate transaction: calendar date, optional local time (D-30), amount in cents (D-59), description, and the optional bank ID, bank category and payee text. A row that cannot be read is an **error row**: it has the reason, as a code and the field to correct ([errors of a row](#errors)), its original values ("31/02/2026", "12,3,4") and the fields that were read. A field that was not has no value: it is never read as 0, as an empty date or as today, and the row cannot be confirmed until the user fixes it or discards it. Every problem of a row is given at once.
+
+Each row has the number that the user sees when opening the file: the row of Excel, or the line of the csv where it starts. The rows after the header row are counted once each: read, empty, or left out by the filter of the template. An empty row is counted wherever it is, except at the end of an xlsx, where it is only formatting.
+
+The cells of a row, as text, are there only to show it. They are never read again with the template: a date of Excel is `2026-12-01` there whatever the format, and the sign of the money out depends on the whole file. **The original values that the confirm sends back, and that the [exact hash](#the-exact-hash) is made of, are those of the candidate.**
+
+#### The values of a row
+
+A row is read in this order: is it empty, are its cells in their place, does the filter keep it, its fields. So the errors of another account in the same file are not shown, and a row whose cells are out of place is never left out for what it does not say. Then (D-170):
+
+- **Date.** A text has exactly the format of the template, and a day that exists. A date cell of an xlsx has its own, counted from 1900 or from 1904 as the file says. Never through the time zone of the server (DM-1).
+- **Time**, from the column of the date or from its own, where an empty cell is no time. It always has the seconds, `10:30:00`, so that a csv and an xlsx of the same row give the same hash. A date and time of Excel are rounded to the second together: 23:59:59.6 is midnight of the next day.
+- **Amount.** Exact cents. A sign in front, `-`, `+` or `−`; the decimals after the separator of the template; the thousands, if they are there, in groups of three with one separator, a dot or a comma (the one that is not for the decimals), a space or an apostrophe. `1.234,56` is 1234.56 with the comma; `12.50` is an error with it, and so are a currency symbol, a sign at the end and `12,`. **More than two decimals are an error**, unless the others are zeros: `12,3400` is 12.34, `12,345` is not rounded.
+- **Two columns.** Money in is positive, money out is out whatever its sign, and an empty cell is 0. Two amounts other than 0, or none, are an error, and so is money in that is negative. When the out column has both signs, the rows with the less frequent one, or all if they are as many, are errors to check: one may be a reversal.
+- **Fee.** The amount of the candidate is the amount less the fee, so that the candidates add up to the change of the balance. A negative fee is an error to check: it would be added.
+- **Currency.** Anything but EUR, ignoring case, is an error, and so is an empty cell (D-07).
+- **Description.** Required: an empty one is an error, so that a file whose texts were lost is noticed.
+- **A text that is a number.** A description, an ID or another text that an xlsx keeps as a number of more than 15 digits is an error: Excel has already lost its end, and two transactions would have the same. When the column is optional, as that of the ID, the user can leave it out of the template.
+
+#### Errors
+
+No message has a text of the file or of the template, because it can reach the log and the lines above the header row have the name and the account number of the user: it names the fields.
+
+| Of the file | When |
+| --- | --- |
+| `EMPTY_FILE` | No byte, or only a BOM. |
+| `NOT_XLSX_NOR_UTF8` | A PDF, an image, a csv in another encoding. |
+| `OLD_OR_PROTECTED_EXCEL` | An .xls, or an xlsx with a password. |
+| `UNREADABLE_XLSX` | Damaged, cut short, or a zip that is not a workbook; or not in UTF-8, or with what could be read in two ways and no program is known to write, as a number that is a space, a cell out of its place, or a text that names a shared one that is not there. Opening the file with a spreadsheet and saving it again as xlsx usually makes it readable. |
+| `FILE_TOO_LARGE_INSIDE`, `TOO_MANY_ROWS`, `TOO_MANY_CELLS` | Over a [limit](#limits). |
+| `QUOTE_NOT_CLOSED` | A quote of a csv never closed, with its line: which rows follow is not known. |
+| `DELIMITER_MISSING` | A csv read with a template that has no delimiter. |
+| `COLUMNS_NOT_FOUND`, `COLUMN_REPEATED` | No header row, or a name of the template twice in it, with the fields. |
+| `COLUMN_OUT_OF_RANGE` | A csv without a header row and without one of the positions, with the fields. |
+
+| Of a row | When |
+| --- | --- |
+| `CELL_COUNT` | A row of a csv with more or fewer cells than the header row, or than the first row of data without one. |
+| `QUOTE_MISPLACED` | A text after a closed quote in a csv: `"BAR "GINO""`. |
+| `CELL_UNREADABLE` | A formula with no saved result, an error of Excel, a character that a text cannot have, more than 30 accents on one letter, a number that lost its end. |
+| `VALUE_MISSING` | An empty date, description, amount or currency. |
+| `DATE_INVALID`, `TIME_INVALID` | Another format, or a day or a time that does not exist. |
+| `AMOUNT_NOT_A_NUMBER`, `AMOUNT_TOO_PRECISE`, `AMOUNT_OUT_OF_RANGE` | `12,3,4`; more than two decimals; more than the database holds (D-59). |
+| `IN_AND_OUT`, `NO_IN_NOR_OUT`, `IN_NEGATIVE`, `OUT_SIGN_UNUSUAL` | Money in and out, as above. |
+| `FEE_NEGATIVE`, `CURRENCY_NOT_EUR`, `TEXT_TOO_LONG` | As above. |
+
+#### What the user checks
 
 A row dated before the account's starting balance is flagged and cannot be confirmed as it is ([balances flow](balances.md#opening-an-account), D-65): the user discards it, or first moves the starting balance back.
 
@@ -118,9 +190,9 @@ Uniqueness is per account, never global: the same row on another account or for 
 The hash (`Transaction.importHash`) is a SHA-256 of (D-86):
 
 - the date;
-- the time, when the template maps one;
+- the time, `HH:mm:ss`, when the template maps one;
 - the amount in cents;
-- the description, as read;
+- the description, as read: without the spaces around it and in NFC;
 - the row's **occurrence number** among the identical rows of the same file: the first of two rows "BAR CENTRALE", −1.20, on the same day is 1, the second is 2.
 
 It is computed on the row as read, before the user or a rule changes anything, so the same row always gives the same hash. The occurrence number keeps two legitimate identical rows apart, and it survives an overlapping file: in a file with October and November, the two coffees of October are still the first and the second of their kind, so both are recognised (IMP-9). The row's position in the file would not: it changes from one file to the next.
@@ -233,6 +305,12 @@ A wait longer than three seconds, or a deadlock that the database breaks, writes
 10. **The format of the dates is exact** (D-167). Actual Budget offers three orders of day, month and year, each with a year of four or of two digits, ignores the separators, and reads the English names of the months.
 11. **The bank's categories are translated by a table** of the template (D-95). Actual Budget takes the category of a row only when it has the name of one of the user's.
 12. **The delimiters of a csv** are the comma, the semicolon, the tab and the vertical bar; Actual Budget also has the tilde.
+13. **An xlsx is read** (D-05). Actual Budget reads csv, tsv, qif, ofx, qfx and xml, and no xlsx.
+14. **A csv is in UTF-8 or is refused.** Actual Budget also reads UTF-16 and the encodings that the user picks, and replaces the letters it cannot read (D-169).
+15. **An amount is exact or is an error.** Actual Budget removes what is not a digit and guesses the separator of the decimals (D-170).
+16. **A row of a csv has the cells of its header.** Actual Budget accepts more or fewer (D-169).
+17. **Money in and money out in one row is an error.** Actual Budget keeps the money out (D-170).
+18. **Empty rows and rows left out by the filter are counted.** Actual Budget skips the empty ones without saying it.
 
 ## API
 
@@ -249,7 +327,7 @@ The default template of an account is a field of [`PATCH /accounts/:id`](balance
 
 - **The mappings are part of the template** (D-166): `categoryMappings` is a list of `{ bankCategory, categoryId }`, saved with the rest, all or nothing. The bank's category is compared ignoring case, as the rules do, so two mappings that differ only by it are refused.
 - **The header is sent by the client,** as the cells it read; the server removes the spaces around them and the empty cells at the end. Empty means that the template is never proposed.
-- **Texts of the bank** (names of columns, `bookedValue`, the value of the filter, wordings, bank categories) are saved without the spaces around them and in the composed form of Unicode (NFC), so that an accent written in two ways is the same; the parser reads the texts of a file in the same way (#190).
+- **Texts of the bank** (names of columns, `bookedValue`, the value of the filter, wordings, bank categories) are saved without the spaces around them and in the composed form of Unicode (NFC), so that an accent written in two ways is the same; the texts of a file are read in the same way ([Reading a file](#reading-a-file)).
 - **Limits:** a name or a text of the bank is at most 100 characters and never empty; a file has at most 100 columns; each list of wordings has at most 50 entries and the mappings are at most 200, none twice ignoring case. A body over 100 kB answers `413`.
 
 What belongs to another user answers `404` in the path, and the `422` of an id that does not exist in a body (D-48, D-143). No message holds a text of the user or of the bank, because the messages of refused requests reach the log.
@@ -348,7 +426,7 @@ What belongs to another user answers `404` in the path, and the `422` of an id t
 
 ### IMP-12 · Nothing is dropped silently
 
-- **Given** a file of 120 rows, 3 of them empty at the end
+- **Given** a csv of 120 rows, 3 of them empty
 - **When** the file is previewed
 - **Then** the preview counts 117 rows read and 3 skipped as empty
 
