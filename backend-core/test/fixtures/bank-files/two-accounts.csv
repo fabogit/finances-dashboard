@@ -1,0 +1,9 @@
+Type,Product,Started Date,Completed Date,Description,Amount,Fee,Currency,State,Balance
+Deposit,Current,2031-06-01 09:00:00,2031-06-01 09:00:05,Payment from Prova Inventata,200.00,0.00,EUR,COMPLETED,200.00
+Card Payment,Current,2031-06-01 23:50:00,2031-06-02 04:10:00,Piekarnia Zmyślona Łódź,-20.00,0.20,EUR,COMPLETED,179.80
+Card Payment,Current,2031-06-02 12:00:00,,Żabka Wymyślona Źrebię,-9.99,0.00,EUR,REVERTED,
+Transfer,Current,2031-06-03 08:00:00,2031-06-03 08:00:00,To Salvadanaio Inventato,-100.00,0.00,EUR,COMPLETED,79.80
+Card Refund,Current,2031-06-04 10:00:00,2031-06-05 11:00:00,Księgarnia Ćwiczebna – Gdańsk,5.00,0.00,EUR,COMPLETED,84.80
+Transfer,Deposit,2031-06-03 08:00:00,2031-06-03 08:00:00,To Salvadanaio Inventato,100.00,0.00,EUR,COMPLETED,100.00
+Interest,Deposit,2031-06-04 02:00:00,2031-06-04 02:00:00,"Interest on ""Salvadanaio Inventato"" for Jun 3, 2031",0.05,0.01,EUR,COMPLETED,100.04
+Interest,Deposit,2031-06-05 02:00:00,2031-06-05 02:00:00,"Interest on ""Salvadanaio Inventato"" for Jun 4, 2031",0.05,0.01,EUR,COMPLETED,100.08
