@@ -227,6 +227,9 @@ importers:
       helmet:
         specifier: ^9.0.0
         version: 9.0.0
+      hucre:
+        specifier: 1.4.0
+        version: 1.4.0
       nestjs-cls:
         specifier: ^7.1.0
         version: 7.1.0(@nestjs/common@12.7.4(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@12.7.4(@nestjs/common@12.7.4(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2))(reflect-metadata@0.2.2)(rxjs@7.8.2))(reflect-metadata@0.2.2)(rxjs@7.8.2)
@@ -1880,6 +1883,11 @@ packages:
   https-proxy-agent@5.0.1:
     resolution: {integrity: sha512-dFcAjpTQFgoLMzC2VwU+C/CbS7uRL0lWmxDITmqm7C+7F0Odmj6s9l6alZc6AELXhrnggM2CeWSXHGOdX2YtwA==}
     engines: {node: '>= 6'}
+
+  hucre@1.4.0:
+    resolution: {integrity: sha512-6SUE0DYICo0abANvBosihd/z3o4nXJSs+AFDB1xPT52A5urXeG8pnhK/3LTdw8ElOwI/HllXmvGM/zBCmnBPVw==}
+    engines: {node: '>=24'}
+    hasBin: true
 
   iconv-lite@0.7.3:
     resolution: {integrity: sha512-IKXpvIzjnC9XTAUbVBcMfGS0EPaIXtW6v+zr+RRp+hqULEpo0owZax6wyRwPOJbWbzjYspQwusTsfVr0ifh4uQ==}
@@ -4081,6 +4089,8 @@ snapshots:
       debug: 4.4.3
     transitivePeerDependencies:
       - supports-color
+
+  hucre@1.4.0: {}
 
   iconv-lite@0.7.3:
     dependencies:
