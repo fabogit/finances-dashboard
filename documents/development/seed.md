@@ -82,9 +82,11 @@ Every profile creates them, `empty` included. `edge` renames one (`GROCERIES` be
 
 ## Example bank files
 
-`backend-core/test/fixtures/bank-files/` holds three files for the import tests (`fineco-account.csv`, `fineco-card.csv`, `duplicates.csv`). They line up with the `demo` profile at `--today 2026-12-03`, `--seed 1`, `--months 12` (`FIXTURE_TODAY`): some rows already exist in the demo checking account, some are new, one is not booked and one matches the manual entry of `edge` (IMP-6, IMP-21). `bank-files.spec.ts` checks that they still do.
+`backend-core/test/fixtures/bank-files/` holds the files of the import tests. Three (`fineco-account.csv`, `fineco-card.csv`, `duplicates.csv`) line up with the `demo` profile at `--today 2026-12-03`, `--seed 1`, `--months 12` (`FIXTURE_TODAY`): some rows already exist in the demo checking account, some are new, one is not booked and one matches the manual entry of `edge` (IMP-6, IMP-21). `bank-files.spec.ts` reads them with the parser of the import and the templates of `demo`, and checks that they still do.
 
-The headers and the values of these files, and those of the import templates of the seed, are invented: a template with the name of a bank does not read a real export of that bank.
+The other four have the layouts of real exports, with invented data, and match no template of the seed; `src/modules/imports/file/example-files.spec.ts` reads them. `header-on-row-18.xlsx` and `header-on-row-19.xlsx` are two exports of one bank with a different number of lines above the header row; `money-in-and-out.xlsx` has two columns for the amount; `two-accounts.csv` has two accounts told apart by a column, a fee and a time.
+
+The headers and the values of the first three, and those of the import templates of the seed, are invented: a template with the name of a bank does not read a real export of that bank.
 
 ## Known limits
 

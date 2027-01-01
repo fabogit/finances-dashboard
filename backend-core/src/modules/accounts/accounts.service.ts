@@ -4,6 +4,7 @@ import { AccountErrorCode } from '../../common/api-error-codes.js';
 import { badRequest, conflict } from '../../common/api-exceptions.js';
 import { CalendarDate, todayInTimeZone } from '../../common/calendar-date.js';
 import { Clock } from '../../common/clock.js';
+import { ACCOUNT_CURRENCY } from '../../common/currency.js';
 import { isValidCents } from '../../common/money.schema.js';
 import {
   checkCategory,
@@ -59,12 +60,6 @@ import { UpdateStartingBalanceDto } from './dto/update-starting-balance.dto.js';
 /** The field that names the account a closing moves the balance to. */
 const TRANSFER_ACCOUNT_FIELD =
   'transferAccountId' satisfies keyof CloseAccountDto;
-
-/**
- * The currency of every account: EUR is the only one in the MVP (D-07, D-59).
- * Not asked in the request, so it is set here.
- */
-export const ACCOUNT_CURRENCY = 'EUR';
 
 /**
  * The notes of the transfer that moves the balance of an account being

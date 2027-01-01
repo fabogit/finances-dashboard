@@ -65,7 +65,7 @@ Text is compared ignoring case, as in Actual Budget: "contains esselunga" matche
 
 The conditions are answered in the order the user gave them (`RuleCondition.position`), which has no effect on the evaluation. The payees or the accounts of a list are a set, answered in order of id.
 
-Letters are compared as they are written: "è" as one character and as "e" with a combining accent look the same and are different texts, in a rule as in a name (D-79). The reader of the bank files will give their texts one form ([#190](https://github.com/fabogit/finances-dashboard/issues/190)); names and rule values from the API are a point of the review of M3 ([#100](https://github.com/fabogit/finances-dashboard/issues/100)).
+Letters are compared as they are written: "è" as one character and as "e" with a combining accent look the same and are different texts, in a rule as in a name (D-79). The reader of the bank files gives their texts one form ([import flow](import.md#reading-a-file)); names and rule values from the API are a point of the review of M3 ([#100](https://github.com/fabogit/finances-dashboard/issues/100)).
 
 ### Evaluation: the first rule wins, field by field
 
