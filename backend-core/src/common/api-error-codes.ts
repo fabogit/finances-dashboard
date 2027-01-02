@@ -101,6 +101,35 @@ export const ImportTemplateErrorCode = {
 export type ImportTemplateErrorCode =
   (typeof ImportTemplateErrorCode)[keyof typeof ImportTemplateErrorCode];
 
+/** Why a whole bank file is refused. No row of it is read (#190). */
+export const BankFileErrorCode = {
+  EMPTY_FILE: 'EMPTY_FILE',
+  NOT_XLSX_NOR_UTF8: 'NOT_XLSX_NOR_UTF8',
+  OLD_OR_PROTECTED_EXCEL: 'OLD_OR_PROTECTED_EXCEL',
+  UNREADABLE_XLSX: 'UNREADABLE_XLSX',
+  FILE_TOO_LARGE_INSIDE: 'FILE_TOO_LARGE_INSIDE',
+  TOO_MANY_ROWS: 'TOO_MANY_ROWS',
+  TOO_MANY_CELLS: 'TOO_MANY_CELLS',
+  QUOTE_NOT_CLOSED: 'QUOTE_NOT_CLOSED',
+  DELIMITER_MISSING: 'DELIMITER_MISSING',
+  COLUMNS_NOT_FOUND: 'COLUMNS_NOT_FOUND',
+  COLUMN_REPEATED: 'COLUMN_REPEATED',
+  COLUMN_OUT_OF_RANGE: 'COLUMN_OUT_OF_RANGE',
+} as const;
+
+export type BankFileErrorCode =
+  (typeof BankFileErrorCode)[keyof typeof BankFileErrorCode];
+
+/** Refusals of the preview of an import, besides those of its file. */
+export const ImportErrorCode = {
+  RULES_TOO_SLOW: 'RULES_TOO_SLOW',
+  TOO_MUCH_TEXT: 'TOO_MUCH_TEXT',
+  UNKNOWN_IMPORT_TEMPLATE: 'UNKNOWN_IMPORT_TEMPLATE',
+} as const;
+
+export type ImportErrorCode =
+  (typeof ImportErrorCode)[keyof typeof ImportErrorCode];
+
 /** Refusals of an uploaded file. */
 export const UploadErrorCode = {
   UPLOAD_LENGTH_REQUIRED: 'UPLOAD_LENGTH_REQUIRED',
@@ -148,6 +177,8 @@ export const API_ERROR_CODE_AREAS = [
   TransactionErrorCode,
   RuleErrorCode,
   ImportTemplateErrorCode,
+  BankFileErrorCode,
+  ImportErrorCode,
   UploadErrorCode,
   RequestErrorCode,
   ScienceErrorCode,
@@ -162,6 +193,8 @@ export type ApiErrorCode =
   | TransactionErrorCode
   | RuleErrorCode
   | ImportTemplateErrorCode
+  | BankFileErrorCode
+  | ImportErrorCode
   | UploadErrorCode
   | RequestErrorCode
   | ScienceErrorCode
