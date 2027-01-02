@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 # Lean Node.js image
-FROM node:26.14.0-alpine
+FROM node:26.15.1-alpine
 
 # Set work dir in the container
 WORKDIR /app
@@ -14,7 +14,7 @@ COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 # Node 25 and later no longer bundle Corepack: install it at a pinned version,
 # then enable pnpm through it, at the version pinned by packageManager
 ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
-RUN npm install -g corepack@0.36.0 && corepack enable && corepack install
+RUN npm install -g corepack@0.37.0 && corepack enable && corepack install
 
 # The pnpm store and its metadata cache are BuildKit cache mounts: a change to
 # the lockfile downloads only the packages that changed, and neither folder is
