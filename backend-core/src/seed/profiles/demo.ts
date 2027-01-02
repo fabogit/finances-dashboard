@@ -350,12 +350,13 @@ export function populateDemo(
     }
     const fees = on(1);
     if (fees) {
-      b.transaction({
+      b.imported({
         accountId: checking,
         date: fees,
         amount: -250,
         categoryId: category('BANK_FEES'),
         description: 'CANONE CONTO',
+        importedPayee: 'CANONE CONTO',
       });
     }
 
@@ -463,25 +464,27 @@ export function populateDemo(
     if (index % 3 === 2) {
       const interest = on(28);
       if (interest) {
-        b.transaction({
+        b.imported({
           accountId: deposit,
           date: interest,
           amount: 1_000,
           categoryId: category('INTEREST'),
           description: 'INTERESSI ATTIVI',
+          importedPayee: 'INTERESSI ATTIVI',
         });
       }
     }
     if (index === withdrawalIndex) {
       const withdrawal = on(20);
       if (withdrawal) {
-        b.transaction({
+        b.imported({
           accountId: deposit,
           date: withdrawal,
           amount: -100_000,
           categoryId: category('CAR_OTHER'),
           notes: 'Car repair',
           description: 'PRELIEVO',
+          importedPayee: 'PRELIEVO',
         });
       }
     }

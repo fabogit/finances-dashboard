@@ -65,6 +65,36 @@ describe.each(SEED_PROFILES)('profile %s', (profile) => {
     expect(common).toEqual([]);
   });
 
+  it('gives an import hash to every row with a description or a bank id, as the import does (D-86)', () => {
+    const rows = build(profile).transactions.filter(
+      (t) =>
+        t.importHash === null && (t.description !== null || t.bankId !== null),
+    );
+    expect(rows.map((t) => t.description)).toEqual([]);
+  });
+
+  it('gives an imported row the payee that the cleanup reads in its description (RUL-1)', () => {
+    const data = build(profile);
+    // The files of a user come from one bank, whose wordings are those of
+    // "Fineco account" (D-158); `minimal` has no template, so no wordings.
+    const listsOf = (userId: string) => {
+      const template = forUser(data.importTemplates, userId).find(
+        (t) => t.name === 'Fineco account',
+      );
+      return {
+        prefixes: template?.payeePrefixes ?? [],
+        genericTexts: template?.genericTexts ?? [],
+      };
+    };
+    const wrong = data.transactions.filter(
+      (t) =>
+        t.importHash !== null &&
+        t.importedPayee !==
+          importedPayeeFromDescription(t.description!, listsOf(t.userId)).text,
+    );
+    expect(wrong.map((t) => [t.description, t.importedPayee])).toEqual([]);
+  });
+
   it('stamps every row with today at midnight UTC', () => {
     const data = build(profile);
     for (const user of data.users) {
@@ -271,22 +301,12 @@ describe('demo', () => {
     expect(imported.every((t) => t.bankId === null)).toBe(true);
   });
 
-  it('gives an imported row the payee that the cleanup reads in its description (RUL-1)', () => {
-    // Every file of the profile comes from one bank: its templates have the
-    // same wordings (D-158).
+  it('has the same wordings of the bank in its templates (D-158)', () => {
     const [{ payeePrefixes, genericTexts }] = data.importTemplates;
     expect(payeePrefixes).toContain('PAGAMENTO POS');
     for (const template of data.importTemplates) {
       expect(template).toMatchObject({ payeePrefixes, genericTexts });
     }
-    const lists = { prefixes: payeePrefixes, genericTexts };
-    const wrong = data.transactions.filter(
-      (t) =>
-        t.importedPayee !== null &&
-        t.importedPayee !==
-          importedPayeeFromDescription(t.description ?? '', lists).text,
-    );
-    expect(wrong.map((t) => [t.description, t.importedPayee])).toEqual([]);
   });
 
   it('has a rule with a regular expression, and one on the category of the bank, which some rows carry', () => {
@@ -483,10 +503,18 @@ describe('edge', () => {
     ).toBe(true);
   });
 
-  it('has a row dated after today (BAL-10)', () => {
-    expect(
-      mine(data.transactions).some((t) => t.date.getTime() > TODAY.getTime()),
-    ).toBe(true);
+  it('has one row dated after today (BAL-10), a manual entry: no bank writes it yet', () => {
+    const future = data.transactions.filter(
+      (t) => t.date.getTime() > TODAY.getTime(),
+    );
+    expect(future).toHaveLength(1);
+    expect(future[0]).toMatchObject({
+      userId: USER,
+      notes: 'Addebito previsto',
+      description: null,
+      bankId: null,
+      importHash: null,
+    });
   });
 
   it('has two identical rows on a day with different hashes (IMP-9), and a manual entry with no bank id or hash (IMP-6, IMP-21)', () => {
