@@ -125,7 +125,7 @@ A row is read in this order: is it empty, are its cells in their place, does the
 
 #### Errors
 
-No message has a text of the file or of the template, because it can reach the log and the lines above the header row have the name and the account number of the user: it names the fields.
+No message has a text of the file or of the template, because the lines above the header row have the name and the account number of the user: it names the fields.
 
 | Of the file | When |
 | --- | --- |
@@ -330,7 +330,7 @@ The default template of an account is a field of [`PATCH /accounts/:id`](balance
 - **Texts of the bank** (names of columns, `bookedValue`, the value of the filter, wordings, bank categories) are saved without the spaces around them and in the composed form of Unicode (NFC), so that an accent written in two ways is the same; the texts of a file are read in the same way ([Reading a file](#reading-a-file)).
 - **Limits:** a name or a text of the bank is at most 100 characters and never empty; a file has at most 100 columns; each list of wordings has at most 50 entries and the mappings are at most 200, none twice ignoring case. A body over 100 kB answers `413`.
 
-What belongs to another user answers `404` in the path, and the `422` of an id that does not exist in a body (D-48, D-143). No message holds a text of the user or of the bank, because the messages of refused requests reach the log.
+What belongs to another user answers `404` in the path, and the `422` of an id that does not exist in a body (D-48, D-143). No message holds a text of the user or of the bank.
 
 ## Examples
 
