@@ -1,5 +1,6 @@
 import { GoalStatus, TransactionKind, Prisma } from '@prisma/client';
 import type { ImportColumns } from '../modules/import-templates/import-columns.js';
+import { importHasher } from '../modules/imports/import-hash.js';
 import type {
   AccountType,
   ExpenseType,
@@ -13,8 +14,8 @@ import { BOOTSTRAP_CATEGORY_GROUPS } from '../common/bootstrap-categories.js';
 import { toNameKey } from '../common/name-key.js';
 import { emptySeedData, type SeedData } from './data.js';
 import { SEED_CURRENCY } from './constants.js';
+import { toIsoDate, toIsoTime } from './dates.js';
 import { deriveId } from './ids.js';
-import { provisionalImportHash } from './import-hash.js';
 
 /** What the builder needs to know about one user. */
 export interface UserBuilderOptions {
@@ -161,7 +162,11 @@ export class UserBuilder {
   private readonly data: SeedData = emptySeedData();
   private readonly usedKeys = new Set<string>();
   private readonly transactionCounters = new Map<string, number>();
-  private readonly importOccurrences = new Map<string, number>();
+  /** One for each account, as if its rows came from one file. */
+  private readonly importHashers = new Map<
+    string,
+    ReturnType<typeof importHasher>
+  >();
   private rulePosition = 0;
 
   constructor(private readonly options: UserBuilderOptions) {}
@@ -361,34 +366,28 @@ export class UserBuilder {
   }
 
   /**
-   * A transaction that came from a bank file: it carries an import hash, so
-   * the import never offers it as a candidate for a manual entry (IMP-22,
-   * D-88). Identical rows (account, date, amount, description) get their
-   * occurrence number in the hash, as two identical rows of one file do
-   * (IMP-9).
+   * A transaction that came from a bank file: it has the exact hash that the
+   * import gives to its row (D-86), so a file that repeats the row finds it
+   * already imported (IMP-8), and the import never offers it as a candidate
+   * for a manual entry (IMP-22, D-88). The identical rows of an account are
+   * numbered in the order of creation, as those of one file are (IMP-9).
    */
   imported(
-    spec: Omit<TransactionSpec, 'importHash' | 'bankId' | 'description'> & {
+    spec: Omit<TransactionSpec, 'importHash' | 'description'> & {
       description: string;
     },
   ): string {
-    const sameRow = [
-      spec.accountId,
-      spec.date.toISOString(),
-      String(spec.amount),
-      spec.description,
-    ].join('\u0000');
-    const occurrence = (this.importOccurrences.get(sameRow) ?? 0) + 1;
-    this.importOccurrences.set(sameRow, occurrence);
+    const { accountId, date, time, amount, description } = spec;
+    const hashOf = this.importHashers.get(accountId) ?? importHasher();
+    this.importHashers.set(accountId, hashOf);
     return this.transaction({
       ...spec,
-      importHash: provisionalImportHash(
-        spec.accountId,
-        spec.date,
-        spec.amount,
-        spec.description,
-        occurrence,
-      ),
+      importHash: hashOf({
+        date: toIsoDate(date),
+        time: time ? toIsoTime(time) : null,
+        amount,
+        description,
+      }),
     });
   }
 

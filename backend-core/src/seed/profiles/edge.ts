@@ -43,8 +43,8 @@ export function secondUserId(userId: string): string {
  *   RUL-8 and RUL-13 point at; the accounts that carry the goals below, which cannot be deleted (GOL-8).
  * - Transactions: a payment at 00:30 on the first of the month (DM-1); the same
  *   bank id on two accounts (DM-4); rows with no category (CAT-3) and a row
- *   with an imported payee and no payee (RUL-12); one dated in the future
- *   (BAL-10); two identical rows on one day with different hashes (IMP-9); a
+ *   with an imported payee and no payee (RUL-12); a manual entry dated in the
+ *   future (BAL-10); two identical rows on one day with different hashes (IMP-9); a
  *   manual entry that a later import may match (IMP-21); a transfer out
  *   of the investment account, income on the other side (TRF-6).
  * - Rules: one with no actions (CAT-6), one on a payee that no longer exists
@@ -136,37 +136,41 @@ function addEdgeCases(b: UserBuilder, demo: Demo): void {
   b.transaction({ accountId: penny, date: start, amount: -30 });
 
   // DM-1: a payment at 00:30 on the first of a month is that day, wherever the server runs
-  b.transaction({
+  b.imported({
     accountId: checking,
     date: firstOfMonth(addMonths(today, -1)),
     time: timeOfDay(0, 30),
     amount: -1_850,
     categoryId: category('GROCERIES'),
     description: 'PAGAMENTO POS 00:30 PRIMO DEL MESE',
+    importedPayee: '00:30 PRIMO DEL MESE',
   });
 
   // DM-4: the same bank id on two accounts of one user
-  b.transaction({
+  b.imported({
     accountId: checking,
     date: history.daysAgo(9),
     amount: -4_200,
     description: 'BANK ID ON CHECKING',
+    importedPayee: 'BANK ID ON CHECKING',
     bankId: 'TX-1',
   });
-  b.transaction({
+  b.imported({
     accountId: card,
     date: history.daysAgo(9),
     amount: -4_200,
     description: 'BANK ID ON CARD',
+    importedPayee: 'BANK ID ON CARD',
     bankId: 'TX-1',
   });
 
   // CAT-3: uncategorised; RUL-12: an imported payee with no payee
-  b.transaction({
+  b.imported({
     accountId: checking,
     date: history.daysAgo(8),
     amount: -990,
     description: 'PAGAMENTO POS KIOSK',
+    importedPayee: 'KIOSK',
   });
   b.imported({
     accountId: checking,
@@ -176,13 +180,13 @@ function addEdgeCases(b: UserBuilder, demo: Demo): void {
     importedPayee: 'BAR CENTRALE',
   });
 
-  // BAL-10: dated after today
+  // BAL-10: dated after today, so entered by hand: no bank writes it yet
   b.transaction({
     accountId: checking,
     date: addDays(today, 5),
     amount: -2_500,
     categoryId: category('UTILITIES'),
-    description: 'ADDEBITO PREVISTO',
+    notes: 'Addebito previsto',
   });
 
   // IMP-9: two identical rows in one file, told apart by their occurrence
@@ -193,6 +197,7 @@ function addEdgeCases(b: UserBuilder, demo: Demo): void {
       date: twin,
       amount: -120,
       description: 'BAR CENTRALE',
+      importedPayee: 'BAR CENTRALE',
     });
   }
 
@@ -365,11 +370,12 @@ function addEdgeCases(b: UserBuilder, demo: Demo): void {
   for (const month of history.months) {
     const date = history.at(month, 20);
     if (date)
-      b.transaction({
+      b.imported({
         accountId: leakyFund,
         date,
         amount: -2_000,
         description: 'MONTHLY FEE',
+        importedPayee: 'MONTHLY FEE',
       });
   }
   b.goal({ name: 'Buffer', targetAmount: 1_000_000, accountId: leakyFund });
@@ -431,23 +437,25 @@ function populateSecondUser(
   b.startingBalance(deposit, start, 50_000);
   const esselunga = b.payee('Esselunga', category('GROCERIES'));
   const trattoria = b.payee('Trattoria da Mario', category('RESTAURANTS'));
-  b.transaction({
+  b.imported({
     accountId: checking,
     date: addDays(start, 2),
     amount: -2_000,
     categoryId: category('GROCERIES'),
     payeeId: esselunga,
     description: 'PAGAMENTO POS ESSELUNGA',
+    importedPayee: 'ESSELUNGA',
     bankId: 'TX-1',
   });
   for (let i = 0; i < 5; i++) {
-    b.transaction({
+    b.imported({
       accountId: checking,
       date: addDays(start, 3 + i),
       amount: -random.int(2_200, 6_500),
       categoryId: category('RESTAURANTS'),
       payeeId: trattoria,
       description: 'PAGAMENTO POS TRATTORIA DA MARIO',
+      importedPayee: 'TRATTORIA DA MARIO',
     });
   }
   b.rule({
@@ -508,7 +516,7 @@ function populateSecondUser(
   });
   // DM-1: a payment late on the last day of the previous month in New York,
   // which falls on the next month in UTC; its date and its month stay as booked
-  b.transaction({
+  b.imported({
     accountId: checking,
     date: lastOfMonth(addMonths(options.today, -1)),
     time: timeOfDay(23, 30),
@@ -516,6 +524,7 @@ function populateSecondUser(
     categoryId: category('RESTAURANTS'),
     payeeId: trattoria,
     description: 'PAGAMENTO POS TRATTORIA DA MARIO 23:30',
+    importedPayee: 'TRATTORIA DA MARIO 23:30',
   });
   b.budget(category('RESTAURANTS'), start, { amount: 30_000 });
   // DM-2: the name of a goal of the first user

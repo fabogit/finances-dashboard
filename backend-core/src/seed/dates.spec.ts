@@ -7,6 +7,7 @@ import {
   parseIsoDate,
   timeOfDay,
   toIsoDate,
+  toIsoTime,
   todayInTimeZone,
 } from './dates.js';
 
@@ -55,6 +56,10 @@ describe('dates (all UTC, DM-1)', () => {
 
   it('builds a time of day as UTC on 1970-01-01', () => {
     expect(timeOfDay(0, 30).toISOString()).toBe('1970-01-01T00:30:00.000Z');
+  });
+
+  it('writes a time of day as the import reads it, HH:mm:ss', () => {
+    expect(toIsoTime(timeOfDay(8, 5, 9))).toBe('08:05:09');
   });
 
   it('finds today in the time zone of the user, not in the local one', () => {
