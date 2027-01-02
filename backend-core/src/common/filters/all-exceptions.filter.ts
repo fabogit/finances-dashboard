@@ -16,6 +16,7 @@ import {
   sqlStateOf,
   uniqueFieldsOf,
 } from '../prisma-errors.js';
+import { describeException, stackCallsOf } from './error-log.js';
 
 /**
  * SQLSTATE of a foreign key violation in PostgreSQL (foreign_key_violation): a
@@ -44,8 +45,11 @@ interface ErrorResponseObject {
 /**
  * Answers every error with the body `ApiError`: an HTTP exception with its own
  * status and code, the database errors a request can cause with a `DB_…` code
- * (D-137), and anything else with a generic `500`, whose detail goes only to
- * the log.
+ * (D-137), and anything else with a generic `500`.
+ *
+ * The log has the status, the code and the route of every error, and for a
+ * `5xx` its type and the calls of its stack, never a message: one can hold a
+ * name, a balance or a text of the bank (D-171).
  */
 @Catch()
 export class AllExceptionsFilter implements ExceptionFilter {
@@ -57,14 +61,11 @@ export class AllExceptionsFilter implements ExceptionFilter {
     const { httpAdapter } = this.httpAdapterHost;
     const ctx = host.switchToHttp();
 
+    // What is not recognised below keeps these: the original message can name
+    // tables, constraints, SQL or the internals of a module.
     let httpStatus: number = HttpStatus.INTERNAL_SERVER_ERROR;
     let message = 'Internal server error';
     let errorCode: string = FilterErrorCode.INTERNAL_ERROR;
-    // What the log says about an unexpected error. The body of a 500 keeps
-    // the generic message: the original can name tables, constraints, SQL or
-    // the internals of a module.
-    let detail: string | undefined;
-
     // --- 1. Standard HTTP Error Handling ---
     if (exception instanceof HttpException) {
       httpStatus = exception.getStatus();
@@ -144,28 +145,25 @@ export class AllExceptionsFilter implements ExceptionFilter {
         httpStatus = HttpStatus.NOT_FOUND;
         message = 'Record not found';
         errorCode = FilterErrorCode.DB_NOT_FOUND;
-      } else {
-        // The code is a detail of the internals too: only in the log (D-137)
-        detail = `Database Error ${code}: ${exception.message}`;
       }
     }
 
-    // --- 3. Generic Error Handling ---
-    else if (exception instanceof Error) {
-      detail = `${exception.name}: ${exception.message}`;
-    }
+    const request: unknown = ctx.getRequest();
+    const requestUrl = httpAdapter.getRequestUrl(request) as string;
+    const method = httpAdapter.getRequestMethod(request) as string;
 
-    // Logging
+    // Logging: the query string is a text of the user too
+    const [path] = requestUrl.split('?', 1);
+    const line = `${httpStatus} ${errorCode} ${method} ${path}`;
     if (httpStatus >= 500) {
+      const calls = stackCallsOf(exception);
       this.logger.error(
-        `Exception: ${detail ?? message}`,
-        (exception as Error).stack,
+        `${line} ${describeException(exception)}`,
+        ...(calls === undefined ? [] : [calls]),
       );
     } else {
-      this.logger.warn(`Exception: ${message}`);
+      this.logger.warn(line);
     }
-
-    const requestUrl = httpAdapter.getRequestUrl(ctx.getRequest()) as string;
 
     const responseBody: ApiError = {
       statusCode: httpStatus,

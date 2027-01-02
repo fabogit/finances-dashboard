@@ -33,6 +33,21 @@ export function sqlStateOf(
 }
 
 /**
+ * The reason the driver adapter gives for a Prisma error, one of its own fixed
+ * words such as `DatabaseNotReachable`; undefined when the error did not come
+ * from the adapter.
+ */
+export function adapterErrorKindOf(
+  exception: Prisma.PrismaClientKnownRequestError,
+): string | undefined {
+  const adapterError = exception.meta?.driverAdapterError as
+    | { cause?: { kind?: unknown } }
+    | undefined;
+  const kind = adapterError?.cause?.kind;
+  return typeof kind === 'string' ? kind : undefined;
+}
+
+/**
  * The fields of the unique constraint behind a P2002. Prisma 7 with the
  * PostgreSQL driver adapter puts no `target` in the meta, only the name of
  * the index; Prisma names it `{Model}_{field}_{field}_key`, or `{Model}_pkey`

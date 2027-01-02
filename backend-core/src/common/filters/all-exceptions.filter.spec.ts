@@ -1,5 +1,6 @@
 import type { ArgumentsHost } from '@nestjs/common';
 import {
+  BadGatewayException,
   BadRequestException,
   HttpException,
   Logger,
@@ -8,6 +9,7 @@ import {
 } from '@nestjs/common';
 import type { HttpAdapterHost } from '@nestjs/core';
 import { Prisma } from '@prisma/client';
+import type { MockInstance } from 'vitest';
 import { apiErrorSchema } from '../api-error.schema.js';
 import { AllExceptionsFilter } from './all-exceptions.filter.js';
 
@@ -48,17 +50,29 @@ describe('AllExceptionsFilter', () => {
   const request = {};
   const response = {};
 
+  let url: string;
+  let warn: MockInstance<Logger['warn']>;
+  let error: MockInstance<Logger['error']>;
   let reply: ReturnType<typeof vi.fn>;
   let filter: AllExceptionsFilter;
   let host: ArgumentsHost;
 
   beforeEach(() => {
-    vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
-    vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    url = PATH;
+    warn = vi
+      .spyOn(Logger.prototype, 'warn')
+      .mockImplementation(() => undefined);
+    error = vi
+      .spyOn(Logger.prototype, 'error')
+      .mockImplementation(() => undefined);
 
     reply = vi.fn();
     const adapterHost = {
-      httpAdapter: { getRequestUrl: () => PATH, reply },
+      httpAdapter: {
+        getRequestUrl: () => url,
+        getRequestMethod: () => 'POST',
+        reply,
+      },
     } as unknown as HttpAdapterHost;
     filter = new AllExceptionsFilter(adapterHost);
     host = {
@@ -332,45 +346,176 @@ describe('AllExceptionsFilter', () => {
   });
 
   // A 500 is a bug: its message can name tables, constraints, SQL or the
-  // internals of a module, so it goes to the log and the body stays generic.
-  describe('an unexpected error', () => {
-    const SECRET = 'relation "Transaction" violates check "Transaction_amount"';
+  // internals of a module, so the body stays generic.
+  it.each([
+    [
+      'a Prisma error with another code',
+      prismaError('P2010', 'Raw query failed: relation "Transaction"', {
+        originalCode: '23514',
+      }),
+    ],
+    ['an Error', new Error('relation "Transaction"')],
+    ['a value that is not an Error', 'relation "Transaction"'],
+    ['null', null],
+  ])('should answer %s with a generic 500', (_, exception) => {
+    filter.catch(exception, host);
+
+    const { body, status } = replied();
+    expect(status).toBe(500);
+    expect(body).toMatchObject({
+      message: 'Internal server error',
+      error: 'INTERNAL_ERROR',
+    });
+    expect(JSON.stringify(body)).not.toContain('Transaction');
+  });
+
+  // A message can hold a text of the bank, a name or a balance, and the log
+  // is kept by `docker logs`: no message reaches it (D-171).
+  describe('the log', () => {
+    const SECRET = 'Zanzibar holidays';
+    /** A text of the bank that imitates a line of a stack. */
+    const FAKE_FRAME = `${SECRET}\n    at ${SECRET} (file.ts:1:1)`;
+
+    /** What the filter wrote, whatever the level. */
+    const logged = () =>
+      JSON.stringify([...warn.mock.calls, ...error.mock.calls]);
+
+    it('should have the status, the code and the route of a refused request', () => {
+      url = `${PATH}?text=${SECRET}`;
+      filter.catch(new NotFoundException(SECRET, 'ACCOUNT_NOT_FOUND'), host);
+
+      expect(warn.mock.calls).toEqual([[`404 ACCOUNT_NOT_FOUND POST ${PATH}`]]);
+      expect(error).not.toHaveBeenCalled();
+    });
 
     it.each([
+      ['P2002', '409 DB_CONFLICT'],
+      ['P2003', '409 DB_FOREIGN_KEY'],
+      ['P2025', '404 DB_NOT_FOUND'],
+    ])('should have the code of a %s', (code, expected) => {
+      filter.catch(prismaError(code, SECRET, { detail: SECRET }), host);
+
+      expect(warn.mock.calls).toEqual([[`${expected} POST ${PATH}`]]);
+    });
+
+    it.each([
+      ['an Error', new Error(SECRET), 'Error'],
       [
-        'a Prisma error with another code',
-        prismaError('P2010', `Raw query failed: ${SECRET}`, {
-          originalCode: '23514',
-        }),
-        `P2010: Raw query failed: ${SECRET}`,
+        'an Error with a cause',
+        new Error(SECRET, { cause: new Error(SECRET) }),
+        'Error',
       ],
-      ['an Error', new Error(SECRET), SECRET],
+      ['an Error with no message', new Error(), 'Error'],
       [
-        'an error of the user scope',
-        Object.assign(new Error(SECRET), { name: 'MissingUserContextError' }),
-        `MissingUserContextError: ${SECRET}`,
+        'a message that imitates a stack',
+        new TypeError(FAKE_FRAME),
+        'TypeError',
+      ],
+      [
+        'a Prisma error, with the code of Prisma and of PostgreSQL',
+        prismaError('P2010', SECRET, {
+          originalCode: '23514',
+          originalMessage: SECRET,
+        }),
+        'PrismaClientKnownRequestError P2010 23514',
+      ],
+      [
+        // P2010 says only that a raw query failed
+        'a raw query with the database down, with its reason',
+        prismaError('P2010', SECRET, {
+          kind: 'DatabaseNotReachable',
+          host: SECRET,
+          port: 5432,
+        }),
+        'PrismaClientKnownRequestError P2010 DatabaseNotReachable',
+      ],
+      [
+        'a Prisma error that is not from the database',
+        new Prisma.PrismaClientKnownRequestError(SECRET, {
+          code: 'P2028',
+          clientVersion: Prisma.prismaVersion.client,
+        }),
+        'PrismaClientKnownRequestError P2028',
+      ],
+      [
+        'a query Prisma refuses, whose message has the values',
+        new Prisma.PrismaClientValidationError(`\nnotes: "${SECRET}"`, {
+          clientVersion: Prisma.prismaVersion.client,
+        }),
+        'PrismaClientValidationError',
       ],
     ])(
-      'should answer %s with a generic message and log the original',
-      (_, exception, logged) => {
-        const logError = vi
-          .spyOn(Logger.prototype, 'error')
-          .mockImplementation(() => undefined);
-
+      'should have the type and the stack of %s, never the message',
+      (_, exception, type) => {
         filter.catch(exception, host);
 
-        const { body, status } = replied();
-        expect(status).toBe(500);
-        expect(body).toMatchObject({
-          message: 'Internal server error',
-          error: 'INTERNAL_ERROR',
-        });
-        expect(JSON.stringify(body)).not.toContain('Transaction');
-        expect(logError).toHaveBeenCalledWith(
-          expect.stringContaining(logged),
-          expect.any(String),
-        );
+        expect(error.mock.calls).toEqual([
+          [
+            `500 INTERNAL_ERROR POST ${PATH} ${type}`,
+            expect.stringMatching(
+              /^ {4}at .*all-exceptions\.filter\.spec\.ts:\d+:\d+/,
+            ),
+          ],
+        ]);
+        expect(logged()).not.toContain(SECRET);
       },
     );
+
+    it('should have the code and the stack of a 5xx thrown on purpose', () => {
+      filter.catch(new BadGatewayException(SECRET, 'SCIENCE_TIMEOUT'), host);
+
+      expect(error.mock.calls).toEqual([
+        [
+          `502 SCIENCE_TIMEOUT POST ${PATH} BadGatewayException`,
+          expect.stringMatching(/^ {4}at /),
+        ],
+      ]);
+      expect(logged()).not.toContain(SECRET);
+    });
+
+    /** An error whose stack was written before the change. */
+    const changed = (original: string, change: object) => {
+      const exception = new Error(original);
+      expect(exception.stack).toContain(original);
+      return Object.assign(exception, change);
+    };
+
+    it.each([
+      ['another message', changed(SECRET, { message: 'other' })],
+      ['an empty message', changed(SECRET, { message: '' })],
+      ['a shorter message', changed(`a ${SECRET}`, { message: 'a' })],
+      [
+        'a message that is not a text',
+        changed(SECRET, { message: { text: SECRET } }),
+      ],
+      ['no stack', changed(SECRET, { stack: undefined })],
+    ])('should have no stack for an error left with %s', (_, exception) => {
+      filter.catch(exception, host);
+
+      expect(error.mock.calls).toEqual([
+        [`500 INTERNAL_ERROR POST ${PATH} Error`],
+      ]);
+    });
+
+    it('should stop at the first line of the stack that is not a call', () => {
+      const exception = new Error(SECRET);
+      exception.stack += `\nCaused by: ${SECRET}\n    at ${SECRET}`;
+      filter.catch(exception, host);
+
+      expect(error.mock.calls[0][1]).toMatch(/^ {4}at /);
+      expect(logged()).not.toContain(SECRET);
+    });
+
+    it.each([
+      ['a text', SECRET, 'string'],
+      ['an object', { message: SECRET, stack: SECRET }, 'object'],
+      ['undefined', undefined, 'undefined'],
+    ])('should have only the type of %s', (_, exception, type) => {
+      filter.catch(exception, host);
+
+      expect(error.mock.calls).toEqual([
+        [`500 INTERNAL_ERROR POST ${PATH} (not an Error: ${type})`],
+      ]);
+    });
   });
 });
