@@ -388,15 +388,39 @@ describe('AllExceptionsFilter', () => {
       expect(error).not.toHaveBeenCalled();
     });
 
+    // The answer names no constraint, so the log is where to read it
     it.each([
-      ['P2002', '409 DB_CONFLICT'],
-      ['P2003', '409 DB_FOREIGN_KEY'],
-      ['P2025', '404 DB_NOT_FOUND'],
-    ])('should have the code of a %s', (code, expected) => {
-      filter.catch(prismaError(code, SECRET, { detail: SECRET }), host);
+      [
+        'P2002',
+        {
+          originalCode: '23505',
+          kind: 'UniqueConstraintViolation',
+          constraint: { index: 'Payee_userId_nameKey_key' },
+          table: 'Payee',
+        },
+        '409 DB_CONFLICT',
+        'P2002 23505 UniqueConstraintViolation table=Payee constraint=Payee_userId_nameKey_key',
+      ],
+      [
+        'P2003',
+        foreignKeyCause,
+        '409 DB_FOREIGN_KEY',
+        'P2003 23503 ForeignKeyConstraintViolation table=Transaction constraint=Transaction_userId_payeeId_fkey',
+      ],
+      ['P2025', {}, '404 DB_NOT_FOUND', 'P2025 table=Transaction'],
+    ])(
+      'should have the names of the database for a refused %s',
+      (code, cause, expected, details) => {
+        filter.catch(
+          prismaError(code, SECRET, { ...cause, originalMessage: SECRET }),
+          host,
+        );
 
-      expect(warn.mock.calls).toEqual([[`${expected} POST ${PATH}`]]);
-    });
+        expect(warn.mock.calls).toEqual([
+          [`${expected} POST ${PATH} PrismaClientKnownRequestError ${details}`],
+        ]);
+      },
+    );
 
     it.each([
       ['an Error', new Error(SECRET), 'Error'],
@@ -416,8 +440,61 @@ describe('AllExceptionsFilter', () => {
         prismaError('P2010', SECRET, {
           originalCode: '23514',
           originalMessage: SECRET,
+          // The word of the adapter for what it has no word for
+          kind: 'postgres',
+          detail: SECRET,
+          hint: SECRET,
         }),
-        'PrismaClientKnownRequestError P2010 23514',
+        'PrismaClientKnownRequestError P2010 23514 table=Transaction',
+      ],
+      [
+        'a column that does not exist, with its name',
+        prismaError('P2022', SECRET, {
+          originalCode: '42703',
+          originalMessage: SECRET,
+          kind: 'ColumnNotFound',
+          column: 'Transaction.notes',
+        }),
+        'PrismaClientKnownRequestError P2022 42703 ColumnNotFound table=Transaction column=Transaction.notes',
+      ],
+      [
+        // The adapter cuts the message of PostgreSQL, which for a write is
+        // `column "notes" of relation "Transaction" does not exist`
+        'a column that a write does not find, with its name',
+        prismaError('P2022', SECRET, {
+          originalCode: '42703',
+          kind: 'ColumnNotFound',
+          column: 'notes of relation Transaction',
+        }),
+        'PrismaClientKnownRequestError P2022 42703 ColumnNotFound table=Transaction column=notes',
+      ],
+      [
+        'a table that does not exist, before the one of the operation',
+        prismaError('P2021', SECRET, {
+          originalCode: '42P01',
+          kind: 'TableDoesNotExist',
+          table: 'public.Payee',
+        }),
+        'PrismaClientKnownRequestError P2021 42P01 TableDoesNotExist table=public.Payee',
+      ],
+      [
+        'a constraint known by its fields',
+        prismaError('P2011', SECRET, {
+          originalCode: '23502',
+          kind: 'NullConstraintViolation',
+          constraint: { fields: ['userId', 'date'] },
+        }),
+        'PrismaClientKnownRequestError P2011 23502 NullConstraintViolation table=Transaction constraint=userId,date',
+      ],
+      [
+        'a name that is not one, left out',
+        prismaError('P2022', SECRET, {
+          kind: SECRET,
+          table: `a\n${SECRET}`,
+          column: SECRET,
+          constraint: { index: SECRET, fields: [SECRET] },
+        }),
+        'PrismaClientKnownRequestError P2022 table=Transaction',
       ],
       [
         // P2010 says only that a raw query failed
@@ -427,7 +504,7 @@ describe('AllExceptionsFilter', () => {
           host: SECRET,
           port: 5432,
         }),
-        'PrismaClientKnownRequestError P2010 DatabaseNotReachable',
+        'PrismaClientKnownRequestError P2010 DatabaseNotReachable table=Transaction',
       ],
       [
         'a Prisma error that is not from the database',

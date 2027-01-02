@@ -32,19 +32,64 @@ export function sqlStateOf(
   return typeof code === 'string' ? code : undefined;
 }
 
+/** The word of the driver adapter for an error it has no word for. */
+const UNNAMED_REASON = 'postgres';
+
+/** The form of a name of the schema, which a value of a row rarely has. */
+const SCHEMA_NAME = /^[\w.]+$/;
+
+/** What the adapter leaves after the column of a write that did not find it. */
+const OF_RELATION = / of relation [\w.]+$/;
+
 /**
- * The reason the driver adapter gives for a Prisma error, one of its own fixed
- * words such as `DatabaseNotReachable`; undefined when the error did not come
- * from the adapter.
+ * What a Prisma error says about the database in words that are never the
+ * user's: the reason, one of the fixed words of the driver adapter, and the
+ * names of the schema. The adapter gives them apart from its message, which can
+ * cite a value. Each is undefined when it is not known.
  */
-export function adapterErrorKindOf(
+export interface DatabaseErrorNames {
+  reason?: string;
+  /** The table of the error, or the model of the operation. */
+  table?: string;
+  column?: string;
+  /** The name of the constraint, or its fields separated by commas. */
+  constraint?: string;
+}
+
+/** The names a Prisma error gives, without its message (D-171). */
+export function databaseNamesOf(
   exception: Prisma.PrismaClientKnownRequestError,
-): string | undefined {
+): DatabaseErrorNames {
   const adapterError = exception.meta?.driverAdapterError as
-    | { cause?: { kind?: unknown } }
+    | {
+        cause?: {
+          kind?: unknown;
+          table?: unknown;
+          column?: unknown;
+          constraint?: { index?: unknown; fields?: unknown };
+        };
+      }
     | undefined;
-  const kind = adapterError?.cause?.kind;
-  return typeof kind === 'string' ? kind : undefined;
+  const cause = adapterError?.cause;
+  const nameOf = (value: unknown): string | undefined =>
+    typeof value === 'string' && SCHEMA_NAME.test(value) ? value : undefined;
+  const fields = cause?.constraint?.fields;
+
+  const reason = nameOf(cause?.kind);
+  return {
+    reason: reason === UNNAMED_REASON ? undefined : reason,
+    table: nameOf(cause?.table) ?? nameOf(exception.meta?.modelName),
+    column: nameOf(
+      typeof cause?.column === 'string'
+        ? cause.column.replace(OF_RELATION, '')
+        : undefined,
+    ),
+    constraint:
+      nameOf(cause?.constraint?.index) ??
+      (Array.isArray(fields) && fields.every(nameOf)
+        ? fields.join(',')
+        : undefined),
+  };
 }
 
 /**

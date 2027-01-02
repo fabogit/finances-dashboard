@@ -16,7 +16,11 @@ import {
   sqlStateOf,
   uniqueFieldsOf,
 } from '../prisma-errors.js';
-import { describeException, stackCallsOf } from './error-log.js';
+import {
+  describeException,
+  isDatabaseError,
+  stackCallsOf,
+} from './error-log.js';
 
 /**
  * SQLSTATE of a foreign key violation in PostgreSQL (foreign_key_violation): a
@@ -47,8 +51,9 @@ interface ErrorResponseObject {
  * status and code, the database errors a request can cause with a `DB_…` code
  * (D-137), and anything else with a generic `500`.
  *
- * The log has the status, the code and the route of every error, and for a
- * `5xx` its type and the calls of its stack, never a message: one can hold a
+ * The log has the status, the code and the route of every error, its
+ * type and the names of the schema when it comes from the database, and for a
+ * `5xx` its type and the calls of its stack. Never a message: one can hold a
  * name, a balance or a text of the bank (D-171).
  */
 @Catch()
@@ -161,6 +166,9 @@ export class AllExceptionsFilter implements ExceptionFilter {
         `${line} ${describeException(exception)}`,
         ...(calls === undefined ? [] : [calls]),
       );
+    } else if (isDatabaseError(exception)) {
+      // The answer says little of where it failed (D-137): the log does
+      this.logger.warn(`${line} ${describeException(exception)}`);
     } else {
       this.logger.warn(line);
     }

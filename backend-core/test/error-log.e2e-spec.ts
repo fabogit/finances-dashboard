@@ -1,4 +1,5 @@
 import request from 'supertest';
+import { MISSING_ID } from './support/ids.js';
 import {
   createLedgerApp,
   LedgerApp,
@@ -105,6 +106,27 @@ describe('The log of the errors (E2E)', () => {
     expect(log).not.toContain(SECRET);
   });
 
+  it('should have the constraint of a refused write, which the answer has not', async () => {
+    const accountId = await createAccount();
+    const lines = captureLog();
+
+    const res = await post('/api/v1/test/rows/transaction', {
+      accountId,
+      kind: 'REGULAR',
+      date: '2026-11-05T00:00:00.000Z',
+      amount: -100,
+      notes: SECRET,
+      payeeId: MISSING_ID,
+    }).expect(409);
+
+    expect(res.text).not.toContain('fkey');
+    const log = lines.join('\n');
+    expect(log).toContain(
+      '409 DB_FOREIGN_KEY POST /api/v1/test/rows/transaction PrismaClientKnownRequestError P2003 23503 ForeignKeyConstraintViolation table=Transaction constraint=Transaction_userId_payeeId_fkey',
+    );
+    expect(log).not.toContain(SECRET);
+  });
+
   it('should have the codes of an error of the database, and not the value it cites', async () => {
     const accountId = await createAccount();
     const lines = captureLog();
@@ -119,7 +141,7 @@ describe('The log of the errors (E2E)', () => {
 
     const log = lines.join('\n');
     expect(log).toMatch(
-      /^500 INTERNAL_ERROR POST \/api\/v1\/test\/rows\/transaction PrismaClientKnownRequestError P\d{4} 22003( |$)/m,
+      /^500 INTERNAL_ERROR POST \/api\/v1\/test\/rows\/transaction PrismaClientKnownRequestError P\d{4} 22003 ValueOutOfRange table=Transaction +at /m,
     );
     expect(log).not.toContain(SECRET);
     expect(log).not.toContain(String(HUGE_AMOUNT));
