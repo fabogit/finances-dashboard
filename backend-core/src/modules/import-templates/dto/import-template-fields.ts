@@ -290,3 +290,36 @@ export function refuseLayout(
     context.addIssue({ code: 'custom', path, message });
   }
 }
+
+/** What a template written whole says, besides its name. */
+export const wholeTemplateFields = {
+  columns: importColumnsSchema,
+  header: headerSchema.optional(),
+  startRow: startRowSchema.optional(),
+  delimiter: delimiterSchema.optional(),
+  dateFormat: dateFormatSchema,
+  decimalSeparator: decimalSeparatorSchema,
+  signConvention: signConventionSchema,
+  bookedValue: bookedValueSchema.optional(),
+  matchWindowDays: matchWindowDaysSchema.optional(),
+  payeePrefixes: payeePrefixesSchema.optional(),
+  genericTexts: genericTextsSchema.optional(),
+  categoryMappings: categoryMappingsSchema.optional(),
+};
+
+/** As refuseLayout, for a template written whole: a part left out is not there. */
+export function refuseWholeLayout(
+  template: Omit<TemplateLayout, 'header' | 'startRow' | 'bookedValue'> &
+    Partial<TemplateLayout>,
+  context: z.RefinementCtx,
+): void {
+  refuseLayout(
+    {
+      ...template,
+      header: template.header ?? [],
+      startRow: template.startRow ?? null,
+      bookedValue: template.bookedValue ?? null,
+    },
+    context,
+  );
+}
