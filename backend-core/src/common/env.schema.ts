@@ -111,12 +111,14 @@ export const envSchema = z.preprocess(
       .default(DEFAULT_SCIENCE_RETRY_COUNT),
     /**
      * The largest file an upload may bring, in bytes (#142): 5 MiB, the limit
-     * since D-122. At most 50 MiB, because the file is held in memory.
+     * since D-122. At most 50 MiB, because the file is held in memory. At least
+     * 1 MiB, because the rows and the texts of an import follow it (#191):
+     * 300 rows for each MiB.
      */
     UPLOAD_MAX_BYTES: z.coerce
       .number()
       .int()
-      .min(1)
+      .min(2 ** 20)
       .max(50 * 2 ** 20)
       .default(5 * 2 ** 20),
   }),

@@ -11,5 +11,7 @@ import { ImportTemplatesService } from './import-templates.service.js';
 @Module({
   controllers: [ImportTemplatesController],
   providers: [ImportTemplatesService, ImportTemplatesRepository],
+  // The templates of the user, for the preview of an import (#191).
+  exports: [ImportTemplatesService],
 })
 export class ImportTemplatesModule {}

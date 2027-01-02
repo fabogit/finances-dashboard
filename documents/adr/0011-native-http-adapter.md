@@ -2,7 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-11-19
-- **Decisions:** D-52, D-121; amended by D-122 (2026-11-21), D-156 (2026-12-23) and D-160 (2026-12-25)
+- **Decisions:** D-52, D-121; amended by D-122 (2026-11-21), D-156 (2026-12-23), D-160 (2026-12-25) and D-172 (2027-01-02)
 
 ## Context
 
@@ -104,3 +104,4 @@ About a third faster on the route that only crosses the framework, 10 to 20% fas
   What it does not cover: a client that sends more than the limit before it looks for an answer, or that sends slowly and gives up at the first failed write, can lose the answer; a limit set far below the default makes it more likely, because less is thrown away. A form that stays within the limit and is wrong, such as a file in another field, is answered when it has all arrived, as Multer does. A `403` or a `404` that comes before the upload route still leaves Node to read the whole body, as on every route. A JSON body sent to an upload route never gets there: the JSON parser runs before every route, and reads a body over its own limit to the end before its `413` (#193). The measurements are on Linux; elsewhere a browser may show a network error for a file far over the limit.
 
   It relies on two details: `res.end` is replaced on the refused response, because Node closes the connection when the response ends, and the limit takes the place of a placeholder in the OpenAPI document, because a decorator runs before the configuration is read. An end-to-end test covers each. Rejected: counting the bytes of a request that does not declare its size, more code for clients nobody has; and a reverse proxy in front of the core, which leaves it uncovered without one.
+- **D-172 · `UPLOAD_MAX_BYTES` is at least 1 MiB.** With D-160 it could be 1 byte. It now sets the most rows of an import too, 300 for each MiB, so that a file that passes the upload fits in the confirmation ([import § Limits](../flows/import.md#limits)): below about 3.5 kB they would be none. A lower value stops the core when it starts, as the other values that are not valid do.

@@ -1,3 +1,4 @@
+import { BankFileErrorCode } from '../../../common/api-error-codes.js';
 import type { ImportField } from '../../import-templates/import-columns.js';
 import {
   HEADER_SEARCH_ROWS,
@@ -5,25 +6,6 @@ import {
   MAX_FILE_CELLS,
   MAX_FILE_ROWS,
 } from './bank-file.limits.js';
-
-/** Why a whole file is refused. No row of it is read. */
-export const BankFileErrorCode = {
-  EMPTY_FILE: 'EMPTY_FILE',
-  NOT_XLSX_NOR_UTF8: 'NOT_XLSX_NOR_UTF8',
-  OLD_OR_PROTECTED_EXCEL: 'OLD_OR_PROTECTED_EXCEL',
-  UNREADABLE_XLSX: 'UNREADABLE_XLSX',
-  FILE_TOO_LARGE_INSIDE: 'FILE_TOO_LARGE_INSIDE',
-  TOO_MANY_ROWS: 'TOO_MANY_ROWS',
-  TOO_MANY_CELLS: 'TOO_MANY_CELLS',
-  QUOTE_NOT_CLOSED: 'QUOTE_NOT_CLOSED',
-  DELIMITER_MISSING: 'DELIMITER_MISSING',
-  COLUMNS_NOT_FOUND: 'COLUMNS_NOT_FOUND',
-  COLUMN_REPEATED: 'COLUMN_REPEATED',
-  COLUMN_OUT_OF_RANGE: 'COLUMN_OUT_OF_RANGE',
-} as const;
-
-export type BankFileErrorCode =
-  (typeof BankFileErrorCode)[keyof typeof BankFileErrorCode];
 
 /** The name, in an error, of the column that the filter of a template reads. */
 export const FILTER_COLUMN = 'filter';
@@ -40,10 +22,10 @@ export interface BankFileErrorPlace {
 }
 
 /**
- * A file that cannot be read, or not with this template. The message reaches
- * the log, and the lines above the header row have the name and the account
- * number of the user: it names the columns of the template by their field and
- * holds no text of the file or of the template.
+ * A file that cannot be read, or not with this template. The lines above the
+ * header row have the name and the account number of the user, so the message
+ * names the columns of the template by their field and holds no text of the
+ * file or of the template.
  */
 export class BankFileError extends Error {
   override readonly name = 'BankFileError';

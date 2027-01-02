@@ -1,4 +1,5 @@
-import { BankFileError, type BankFileErrorCode } from './bank-file.errors.js';
+import type { BankFileErrorCode } from '../../../common/api-error-codes.js';
+import { BankFileError } from './bank-file.errors.js';
 import { MAX_FILE_CELLS, MAX_FILE_ROWS } from './bank-file.limits.js';
 import { BankSheetType, cellText } from './bank-sheet.js';
 import { readBankFile } from './read-bank-file.js';
