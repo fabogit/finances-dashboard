@@ -9,6 +9,10 @@ interface ApiErrorEntry {
   description: string;
 }
 
+/** The `400` of a route whose input is JSON, the URL or both. */
+const INVALID_REQUEST =
+  'The request is not valid (`error: Bad Request`). The message starts with the path of the field that fails, `name: …`; it has no path when the id in the URL, the body as a whole or its JSON is wrong';
+
 /** The header of a 503 for a busy resource (D-140). */
 const RETRY_AFTER_HEADER = {
   'Retry-After': {
@@ -22,11 +26,12 @@ const RETRY_AFTER_HEADER = {
  * from the table of its codes. On a route it takes the codes the route
  * answers and documents them grouped by status, a 503 with its `Retry-After`
  * header, besides the `400` every route with an input answers when it is not
- * valid. Every body is `apiErrorSchema`, as the global exception filter writes
- * it; `error` carries the code (D-140).
+ * valid, which `invalidRequest` describes. Every body is `apiErrorSchema`, as
+ * the global exception filter writes it; `error` carries the code (D-140).
  */
 export function apiErrorsOf<Code extends ApiErrorCode>(
   table: Record<Code, ApiErrorEntry>,
+  invalidRequest: string = INVALID_REQUEST,
 ) {
   return (...codes: Code[]) => {
     const byStatus = new Map<HttpStatus, string[]>();
@@ -40,8 +45,7 @@ export function apiErrorsOf<Code extends ApiErrorCode>(
     return applyDecorators(
       ApiResponse({
         status: HttpStatus.BAD_REQUEST,
-        description:
-          'The request is not valid (`error: Bad Request`). The message starts with the path of the field that fails, `name: …`; it has no path when the id in the URL, the body as a whole or its JSON is wrong',
+        description: invalidRequest,
         standardSchema: apiErrorSchema,
       }),
       ...[...byStatus].map(([status, lines]) =>
