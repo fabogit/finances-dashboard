@@ -31,6 +31,7 @@ import {
   formatUploadLimit,
   UPLOAD_LIMIT_PLACEHOLDER,
 } from './common/upload/upload-limit.js';
+import { writeImportLimits } from './modules/imports/preview/import-limits.js';
 
 /**
  * The options every HTTP application of the core is created with, by `main.ts`
@@ -139,7 +140,8 @@ export function configureApp(app: NestNodeApplication): void {
   });
 
   // JSON only, with the limits of the adapter (ADR-0011): a form is what a
-  // page of another site can send without asking, and no route reads one.
+  // page of another site can send without asking, and only the routes with
+  // @FileUpload() read one.
   app.useBodyParser('json');
 
   // Two validation systems side by side (ADR-0010): a route that declares a
@@ -211,8 +213,8 @@ function setupSwagger(app: INestApplication): void {
       .setVersion(version)
       .build(),
   );
-  // The decorator of an upload does not know the limit: it is written here,
-  // in the document of this application.
+  // The decorator of an upload does not know the limit, nor those of an import,
+  // which follow it: they are written here, in the document of this application.
   const maxBytes = app
     .get<ConfigService<Env, true>>(ConfigService)
     .get('UPLOAD_MAX_BYTES', { infer: true });
@@ -220,7 +222,7 @@ function setupSwagger(app: INestApplication): void {
     SWAGGER_PATH,
     app,
     JSON.parse(
-      JSON.stringify(document).replaceAll(
+      writeImportLimits(JSON.stringify(document), maxBytes).replaceAll(
         UPLOAD_LIMIT_PLACEHOLDER,
         formatUploadLimit(maxBytes),
       ),
