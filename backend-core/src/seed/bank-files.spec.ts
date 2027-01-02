@@ -1,9 +1,10 @@
 import { candidateOf, readExample } from '../../test/support/bank-files.js';
 import { testId } from '../../test/support/ids.js';
-import { fromDbDate, toDbDate } from '../common/calendar-date.js';
+import { toDbDate } from '../common/calendar-date.js';
 import { decimalSeparatorSchema } from '../modules/import-templates/dto/import-template-fields.js';
 import type { ImportCandidate } from '../modules/imports/file/import-row.js';
 import { mapBankSheet } from '../modules/imports/file/map-bank-sheet.js';
+import { importHasher } from '../modules/imports/import-hash.js';
 import { parseArgs } from './args.js';
 import { FIXTURE_TODAY } from './constants.js';
 import type { SeedData } from './data.js';
@@ -14,12 +15,9 @@ import { buildProfile } from './profiles/index.js';
  * those with the layout of the templates of `demo`, have fixed dates, while
  * the profiles are built for a day. They match `demo` and `edge` only for
  * FIXTURE_TODAY, seed 1 and 12 months, and this test says where they do: the
- * rows that are already in the seeded ledger, the ones that are new, and the
- * two that exercise IMP-9 and IMP-21. The other example files are read in
- * modules/imports/file/example-files.spec.ts.
- *
- * [TECHNICAL DEBT] The seeded rows have the hash of import-hash.ts, not the
- * one of D-86: #192 aligns them, and this test then compares the hashes.
+ * lines whose exact hash (D-86) is already in the seeded ledger, the ones that
+ * are new, and the two that exercise IMP-9 and IMP-21. The other example files
+ * are read in modules/imports/file/example-files.spec.ts.
  */
 
 const USER = testId('user');
@@ -43,7 +41,10 @@ const template = (name: string) =>
   demo.importTemplates.find((t) => t.name === name)!;
 const DAY = 86_400_000;
 
-/** The candidates of an example file, read with a template of `demo`. */
+/**
+ * The candidates of an example file, read with a template of `demo`, and the
+ * exact hash of each line of the file.
+ */
 async function candidates(file: string, name: string) {
   const { decimalSeparator, ...layout } = template(name);
   const sheet = await readExample(file, layout.delimiter);
@@ -51,14 +52,26 @@ async function candidates(file: string, name: string) {
     ...layout,
     decimalSeparator: decimalSeparatorSchema.parse(decimalSeparator),
   });
-  return { header, rows: rows.map(candidateOf) };
+  const hashOf = importHasher();
+  return {
+    header,
+    rows: rows.map(candidateOf),
+    hashes: rows.map((row) => ({
+      line: row.line,
+      hash: hashOf(candidateOf(row)),
+    })),
+  };
 }
 
-/** Whether a row is a transaction of the ledger, as the exact hash sees it. */
-const isSame = (row: ImportCandidate, t: SeedData['transactions'][number]) =>
-  fromDbDate(t.date) === row.date &&
-  t.amount === row.amount &&
-  t.description === row.description;
+/** The lines of a file whose row an account already has, by the exact hash. */
+const alreadyImported = (
+  hashes: { line: number; hash: string }[],
+  data: SeedData,
+  account: string,
+) => {
+  const known = new Set(ledger(data, account).map((t) => t.importHash));
+  return hashes.filter(({ hash }) => known.has(hash)).map(({ line }) => line);
+};
 
 /** The days from a transaction of the ledger to a row. */
 const daysBetween = (
@@ -67,30 +80,41 @@ const daysBetween = (
 ) => (toDbDate(row.date).getTime() - t.date.getTime()) / DAY;
 
 describe('fineco-account.csv, the statement of "Checking"', async () => {
-  const { header, rows } = await candidates(
+  const { header, rows, hashes } = await candidates(
     'fineco-account.csv',
     'Fineco account',
   );
-  const known = ledger(demo, 'Checking');
 
   it('has the header that the "Fineco account" template recognises (IMP-16)', () => {
     expect(header).toEqual(template('Fineco account').header);
   });
 
-  it('repeats rows that the demo ledger already has, to be shown as already imported (IMP-8, IMP-19)', () => {
-    const already = rows.filter((row) => known.some((t) => isSame(row, t)));
-    expect(already.length).toBeGreaterThanOrEqual(5);
-  });
+  it.each([
+    ['demo', demo],
+    ['edge', edge],
+  ])(
+    'repeats five rows that the ledger of %s already has (IMP-8, IMP-19)',
+    (_profile, data) => {
+      expect(hashes.map(({ line }) => line)).toEqual([
+        2, 3, 4, 5, 6, 7, 8, 9, 10,
+      ]);
+      // Two Esselunga, a Coop, the salary and the monthly fee; the others are new.
+      expect(alreadyImported(hashes, data, 'Checking')).toEqual([
+        2, 3, 4, 6, 8,
+      ]);
+    },
+  );
 
-  it('has rows that are new, among them the one a rule marks as a transfer (RUL-8)', () => {
-    const fresh = rows.filter(
-      (row) =>
-        !known.some(
-          (t) => fromDbDate(t.date) === row.date && t.amount === row.amount,
-        ),
+  it('has a new row that a rule marks as a transfer (RUL-8), with no transaction of the same amount near it', () => {
+    const index = rows.findIndex((r) => r.description.includes('GIROCONTO'));
+    expect(hashes[index].line).toBe(7);
+    const { matchWindowDays } = template('Fineco account');
+    const near = ledger(demo, 'Checking').filter(
+      (t) =>
+        t.amount === rows[index].amount &&
+        Math.abs(daysBetween(rows[index], t)) <= matchWindowDays,
     );
-    expect(fresh.length).toBeGreaterThanOrEqual(2);
-    expect(fresh.some((r) => r.description.includes('GIROCONTO'))).toBe(true);
+    expect(near).toEqual([]);
   });
 
   it('has a row a day after a manual entry of the same amount: a possible duplicate (IMP-6)', () => {
@@ -119,7 +143,10 @@ describe('fineco-account.csv, the statement of "Checking"', async () => {
 });
 
 describe('fineco-card.csv, the statement of "Card" (signs flipped, IMP-5)', async () => {
-  const { header, rows } = await candidates('fineco-card.csv', 'Fineco card');
+  const { header, rows, hashes } = await candidates(
+    'fineco-card.csv',
+    'Fineco card',
+  );
   const card = template('Fineco card');
 
   it('has the header of the "Fineco card" template (IMP-16) and the flipped sign', () => {
@@ -128,11 +155,16 @@ describe('fineco-card.csv, the statement of "Card" (signs flipped, IMP-5)', asyn
     expect(rows.every(({ amount }) => amount < 0)).toBe(true);
   });
 
-  it('repeats purchases of the demo ledger, which the card statement writes positive', () => {
-    const known = ledger(demo, 'Card');
-    const already = rows.filter((row) => known.some((t) => isSame(row, t)));
-    expect(already.length).toBeGreaterThanOrEqual(4);
-  });
+  it.each([
+    ['demo', demo],
+    ['edge', edge],
+  ])(
+    'repeats four purchases of the ledger of %s, which the card statement writes positive (IMP-8)',
+    (_profile, data) => {
+      expect(hashes.map(({ line }) => line)).toEqual([2, 3, 4, 5, 6]);
+      expect(alreadyImported(hashes, data, 'Card')).toEqual([2, 3, 4, 5]);
+    },
+  );
 
   it('has a row 6 days after a manual entry: new within 3 days, a possible duplicate within 7 (IMP-21)', () => {
     const manual = ledger(edge, 'Card').find(
@@ -149,16 +181,17 @@ describe('fineco-card.csv, the statement of "Card" (signs flipped, IMP-5)', asyn
 });
 
 describe('duplicates.csv (IMP-9)', async () => {
-  const { header, rows } = await candidates('duplicates.csv', 'Fineco account');
+  const { header, rows, hashes } = await candidates(
+    'duplicates.csv',
+    'Fineco account',
+  );
 
-  it('has two identical rows, the ones `edge` has on "Checking"', () => {
+  it('has two identical rows, the ones `edge` has on "Checking" and `demo` has not', () => {
     expect(header).toEqual(template('Fineco account').header);
     expect(rows).toHaveLength(2);
     expect(rows[0]).toEqual(rows[1]);
-    const twins = ledger(edge, 'Checking').filter(
-      (t) => t.description === rows[0].description,
-    );
-    expect(twins).toHaveLength(2);
-    for (const twin of twins) expect(isSame(rows[0], twin)).toBe(true);
+    expect(hashes[0].hash).not.toBe(hashes[1].hash);
+    expect(alreadyImported(hashes, edge, 'Checking')).toEqual([2, 3]);
+    expect(alreadyImported(hashes, demo, 'Checking')).toEqual([]);
   });
 });
