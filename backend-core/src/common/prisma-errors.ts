@@ -35,6 +35,13 @@ export function sqlStateOf(
 /** The word of the driver adapter for an error it has no word for. */
 const UNNAMED_REASON = 'postgres';
 
+/**
+ * The word of the driver adapter for a required field left empty (23502). It
+ * looks for the fields in the detail of PostgreSQL, which for this error is the
+ * whole row: what it finds there is a value, never a field.
+ */
+const REQUIRED_FIELD_EMPTY = 'NullConstraintViolation';
+
 /** The form of a name of the schema, which a value of a row rarely has. */
 const SCHEMA_NAME = /^[\w.]+$/;
 
@@ -73,9 +80,10 @@ export function databaseNamesOf(
   const cause = adapterError?.cause;
   const nameOf = (value: unknown): string | undefined =>
     typeof value === 'string' && SCHEMA_NAME.test(value) ? value : undefined;
-  const fields = cause?.constraint?.fields;
-
   const reason = nameOf(cause?.kind);
+  const fields =
+    reason === REQUIRED_FIELD_EMPTY ? undefined : cause?.constraint?.fields;
+
   return {
     reason: reason === UNNAMED_REASON ? undefined : reason,
     table: nameOf(cause?.table) ?? nameOf(exception.meta?.modelName),

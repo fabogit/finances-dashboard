@@ -402,6 +402,16 @@ describe('AllExceptionsFilter', () => {
         'P2002 23505 UniqueConstraintViolation table=Payee constraint=Payee_userId_nameKey_key',
       ],
       [
+        'P2002 known by its fields',
+        {
+          originalCode: '23505',
+          kind: 'UniqueConstraintViolation',
+          constraint: { fields: ['userId', 'nameKey'] },
+        },
+        '409 DB_CONFLICT',
+        'P2002 23505 UniqueConstraintViolation table=Transaction constraint=userId,nameKey',
+      ],
+      [
         'P2003',
         foreignKeyCause,
         '409 DB_FOREIGN_KEY',
@@ -412,7 +422,10 @@ describe('AllExceptionsFilter', () => {
       'should have the names of the database for a refused %s',
       (code, cause, expected, details) => {
         filter.catch(
-          prismaError(code, SECRET, { ...cause, originalMessage: SECRET }),
+          prismaError(code.slice(0, 5), SECRET, {
+            ...cause,
+            originalMessage: SECRET,
+          }),
           host,
         );
 
@@ -478,13 +491,15 @@ describe('AllExceptionsFilter', () => {
         'PrismaClientKnownRequestError P2021 42P01 TableDoesNotExist table=public.Payee',
       ],
       [
-        'a constraint known by its fields',
+        // The adapter looks for `Key (…)` in the detail of PostgreSQL, which
+        // for this error is the whole row: here a note with "Key (Marco)"
+        'a required field left empty, without the fields, which are values',
         prismaError('P2011', SECRET, {
           originalCode: '23502',
           kind: 'NullConstraintViolation',
-          constraint: { fields: ['userId', 'date'] },
+          constraint: { fields: ['Marco'] },
         }),
-        'PrismaClientKnownRequestError P2011 23502 NullConstraintViolation table=Transaction constraint=userId,date',
+        'PrismaClientKnownRequestError P2011 23502 NullConstraintViolation table=Transaction',
       ],
       [
         'a name that is not one, left out',
