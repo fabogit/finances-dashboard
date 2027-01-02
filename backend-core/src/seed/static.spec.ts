@@ -22,15 +22,28 @@ const ALLOWED_PACKAGES = [
 ];
 
 /**
- * Files outside `src/seed/` it may import: pure, and importing nothing but the
- * packages named here. The rules read their regular expressions with re2js,
- * and the seed must refuse the ones they refuse (RUL-9).
+ * Files outside `src/seed/` it may import: pure, and importing nothing but
+ * what is named here. The rules read their regular expressions with re2js,
+ * and the seed must refuse the ones they refuse (RUL-9). The exact hash of the
+ * import (D-86) takes only types from the two files that follow it.
  */
 const ALLOWED_OUTSIDE = new Map<string, string[]>([
   [join(SRC, 'common', 'name-key.ts'), []],
   [join(SRC, 'common', 'bootstrap-categories.ts'), []],
   [join(SRC, 'modules', 'rules', 'regular-expression.ts'), ['re2js']],
   [join(SRC, 'modules', 'import-templates', 'import-columns.ts'), []],
+  [
+    join(SRC, 'modules', 'imports', 'import-hash.ts'),
+    ['node:crypto', './file/import-row.js'],
+  ],
+  [
+    join(SRC, 'modules', 'imports', 'file', 'import-row.ts'),
+    [
+      '../../../common/calendar-date.js',
+      '../../import-templates/import-columns.js',
+    ],
+  ],
+  [join(SRC, 'common', 'calendar-date.ts'), ['zod']],
 ]);
 
 function sourceFiles(dir: string): string[] {
@@ -140,9 +153,9 @@ describe('the source of the seed generator', () => {
     files.forEach(visit);
     expect(problems).toEqual([]);
     // the shared files really are reached, and import only what is named for them
-    for (const [file, packages] of ALLOWED_OUTSIDE) {
+    for (const [file, imports] of ALLOWED_OUTSIDE) {
       expect(seen).toContain(file);
-      expect(specifiersOf(readFileSync(file, 'utf8'))).toEqual(packages);
+      expect(specifiersOf(readFileSync(file, 'utf8'))).toEqual(imports);
     }
   });
 

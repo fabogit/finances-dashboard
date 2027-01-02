@@ -86,3 +86,8 @@ export function lastOfMonth(date: Date): Date {
 export function timeOfDay(hours: number, minutes: number, seconds = 0): Date {
   return new Date(Date.UTC(1970, 0, 1, hours, minutes, seconds));
 }
+
+/** The time of a `TIME` column, as `HH:mm:ss`: the inverse of `timeOfDay`. */
+export function toIsoTime(time: Date): string {
+  return time.toISOString().slice(11, 19);
+}
