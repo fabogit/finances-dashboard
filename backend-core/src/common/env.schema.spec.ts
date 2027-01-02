@@ -133,8 +133,11 @@ describe('envSchema', () => {
   });
 
   // The file is held in memory: 50 MiB is the most one upload may take (#142).
+  // With less than 1 MiB an import would have no rows (#191).
   it('should accept the ends of the UPLOAD_MAX_BYTES range', () => {
-    expect(parse({ ...base, UPLOAD_MAX_BYTES: '1' }).UPLOAD_MAX_BYTES).toBe(1);
+    expect(
+      parse({ ...base, UPLOAD_MAX_BYTES: String(2 ** 20) }).UPLOAD_MAX_BYTES,
+    ).toBe(2 ** 20);
     expect(
       parse({ ...base, UPLOAD_MAX_BYTES: String(50 * 2 ** 20) })
         .UPLOAD_MAX_BYTES,
@@ -163,7 +166,8 @@ describe('envSchema', () => {
     ['UPLOAD_MAX_BYTES', '0'],
     ['UPLOAD_MAX_BYTES', '-1'],
     ['UPLOAD_MAX_BYTES', String(50 * 2 ** 20 + 1)],
-    ['UPLOAD_MAX_BYTES', '0.5'],
+    ['UPLOAD_MAX_BYTES', String(2 ** 20 - 1)],
+    ['UPLOAD_MAX_BYTES', `${2 ** 20}.5`],
     ['UPLOAD_MAX_BYTES', '5MB'],
     ['UPLOAD_MAX_BYTES', ' '],
     ['FIXED_USER_ID', 'demo_user'],
