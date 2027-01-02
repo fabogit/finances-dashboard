@@ -2,24 +2,30 @@
 
 How a bank file becomes transactions: the user uploads an xlsx or csv file for one account, a template maps its columns, every row is validated, given a payee and a category, checked for duplicates and for transfers, and shown in a preview. Nothing is saved until the user confirms, and the server checks everything again on confirm. Models and fields are defined in the [data model](../domain/data-model.md); payees and rules in the [rules and payees flow](rules-payees.md).
 
-**Decisions:** D-05 (dynamic mapper for xlsx and csv), D-06 (stateless preview, re-validated on confirm, [ADR-0004](../adr/0004-stateless-import-staging.md)), D-13 (category sources in order: rules, payee default, bank category mapping), D-14 (parsing, mapping, rules, deduplication and preview in the core, [ADR-0005](../adr/0005-python-science-service-rest.md)), D-15 and D-43 (named templates, a default template per account, account chosen at upload), D-16 (layered deduplication, nothing dropped silently, [ADR-0007](../adr/0007-layered-deduplication.md)), D-22 (payee from a column or from cleanup and rules; proposals, never silent), D-23 (rules applied in every preview), D-24 (transfer suggestions confirmed by the user), D-30 (calendar date and optional time), D-48 (every query scoped to the user), D-59 (amounts in cents), D-65 (no transaction before the starting balance), D-79 (names ignore case), D-83 (template proposal by exact header), D-84 (notes column), D-85 (rows not booked yet), D-86 (composition of the exact hash), D-87 (choices on duplicates), D-88 (window of the approximate match), D-89 (fields of a merge), D-90 (confirm with differences), D-95 (category mappings as rows with a foreign key), D-96 (no category on an off-budget account), D-127 (deleting a template clears it from its accounts), D-158 (the wordings of the bank are in the template), D-165 (the shape of the columns, the saved header, the value that means booked), D-166 (a template is written whole, with its mappings; its place in the order of the locks), D-167 (the formats of the dates), D-168 (the library that reads an xlsx), D-169 (what of a file is read, and its limits), D-170 (how a value is read).
+**Decisions:** D-05 (dynamic mapper for xlsx and csv), D-06 (stateless preview, re-validated on confirm, [ADR-0004](../adr/0004-stateless-import-staging.md)), D-13 (category sources in order: rules, payee default, bank category mapping), D-14 (parsing, mapping, rules, deduplication and preview in the core, [ADR-0005](../adr/0005-python-science-service-rest.md)), D-15 and D-43 (named templates, a default template per account, account chosen at upload), D-16 (layered deduplication, nothing dropped silently, [ADR-0007](../adr/0007-layered-deduplication.md)), D-22 (payee from a column or from cleanup and rules; proposals, never silent), D-23 (rules applied in every preview), D-24 (transfer suggestions confirmed by the user), D-30 (calendar date and optional time), D-48 (every query scoped to the user), D-59 (amounts in cents), D-65 (no transaction before the starting balance), D-79 (names ignore case), D-83 (template proposal by exact header), D-84 (notes column), D-85 (rows not booked yet), D-86 (composition of the exact hash), D-87 (choices on duplicates), D-88 (window of the approximate match), D-89 (fields of a merge), D-90 (confirm with differences), D-95 (category mappings as rows with a foreign key), D-96 (no category on an off-budget account), D-127 (deleting a template clears it from its accounts), D-158 (the wordings of the bank are in the template), D-165 (the shape of the columns, the saved header, the value that means booked), D-166 (a template is written whole, with its mappings; its place in the order of the locks), D-167 (the formats of the dates), D-168 (the library that reads an xlsx), D-169 (what of a file is read, and its limits), D-170 (how a value is read), D-172 (the preview: its limits, which template reads the file, the order of payee and rules).
 
 ## Behaviour
 
 ### Uploading a file
 
-The user uploads one file for one account, chosen at upload: the account is never deduced from the file or from a category (D-15). The file is xlsx or csv (D-05).
+The user uploads one file for one account, chosen at upload: the account is never deduced from the file or from a category (D-15). A closed account is refused at once, since none of the rows could be saved (D-115). The file is xlsx or csv (D-05).
 
-Its size is limited by `UPLOAD_MAX_BYTES`, 5 MiB by default ([setup § Environment files](../development/setup.md#environment-files), D-160): the upload route (#191) uses the common upload piece of the core, which refuses a larger file, before reading it when its declared size is over the limit by more than 64 KiB. Raising the limit is not enough for a longer file: the import also has a maximum number of rows, set by #191.
+Its size is limited by `UPLOAD_MAX_BYTES`, 5 MiB by default ([setup § Environment files](../development/setup.md#environment-files), D-160): a larger file is refused, before reading it when its declared size is over the limit by more than 64 KiB. The rows and the text of an import have a limit too, which follows that one ([Limits](#limits)).
+
+Nothing of the file is kept. To change the template, or to map the columns by hand, the client sends the same file again (ADR-0004). Files are read one at a time: while the core reads one it does nothing else, for about a quarter of a second with an ordinary file of 1,500 rows (D-172).
 
 The template that reads it is, in order (D-15, D-43):
 
 1. the template the user chose for this upload;
 2. otherwise, the account's default template (`Account.defaultImportTemplateId`);
 3. otherwise, a template proposed by the system;
-4. otherwise, the user maps the columns by hand in the preview, and can save the mapping as a new template.
+4. otherwise, none: the preview has no rows, and the user chooses a template or maps the columns by hand.
 
-The system's proposal (step 3) compares the file's header row with the header saved on each of the user's templates (`ImportTemplate.header`) and proposes the template whose header matches exactly. The two are compared cell by cell, not as one text, so the delimiter does not count and the same header matches in a csv and in an xlsx; the spaces around a cell and the empty cells at the end of the row do not count either, the case does (D-165). A template with no saved header, such as one for a file without a header row, is never proposed. The preview says the template was proposed; the user can keep it or pick another. There is no approximate comparison of headers in the MVP (D-83, IMP-16).
+**A default template that cannot read the file gives way to the next step** (D-172): the bank changed its columns, or the file is of another account. The preview says why the default was left out. This is for what another template could read: a column missing, repeated or out of range, no delimiter and, in a csv, a quote never closed or too many cells, which a wrong delimiter can cause. A file that no template can read is an error, and so is one that the template chosen by the user, or the mapping made by hand, cannot read.
+
+The system's proposal (step 3) compares the file's header row with the header saved on each of the user's templates (`ImportTemplate.header`) and proposes the template whose header matches exactly. The two are compared cell by cell, not as one text, so the delimiter does not count and the same header matches in a csv and in an xlsx; the spaces around a cell and the empty cells at the end of the row do not count either, the case does (D-165). A template with no saved header, such as one for a file without a header row, is never proposed. The header of a csv is looked for with the delimiter of each template, so one without a delimiter is not proposed for it. The preview says the template was proposed; the user can keep it or pick another. **When more than one template has the header of the file, none is applied** (D-172): the preview lists them and the user chooses, because two templates with the same header can read the sign in opposite ways. There is no approximate comparison of headers in the MVP (D-83, IMP-16).
+
+**Mapping the columns by hand.** When no template is applied, the preview has the first 50 rows of the file. A csv has them once for each delimiter that gives at least two columns, and the user sees which table is right: the delimiter is never guessed (D-169). The mapping has the fields of a template without its name, with the same checks; it goes with the file, and nothing of it is saved. To keep it, the client creates a template with it, and with the header row that the preview found. The preview gives no header when a template could not save it, over 100 columns or with a name over 100 characters: such a template is never proposed.
 
 ### Import templates
 
@@ -59,7 +65,7 @@ Template names follow the rule for names the user sees: unique per user, ignorin
 
 `filter`, optional, keeps only the rows with a value in a column, ignoring case: one file can hold two accounts, told apart by a column, and each account then has its own template.
 
-The notes column is optional, as in Actual Budget: it fills `Transaction.notes`, and a rule can still set the notes of a row whose column is empty (D-23, D-78, D-84, IMP-17).
+The notes column is optional, as in Actual Budget: it fills `Transaction.notes`. A rule that sets the notes replaces those of the file, as in Actual Budget and as on existing transactions; the preview still has the bank's among the original values (D-23, D-78, D-84, D-172, IMP-17).
 
 **A template that cannot work is refused when it is saved** (IMP-25), with a `400` that names the field:
 
@@ -88,7 +94,7 @@ What a file is comes from its content, never from its name (D-169): an xlsx, or 
 
 #### Limits
 
-The reader stops at a limit and refuses the file: it never shows a part of the rows, and never cuts a text (D-169). A file also has the limit on its size (D-160), and #191 sets the most rows of an import.
+The reader stops at a limit and refuses the file: it never shows a part of the rows, and never cuts a text (D-169). A file also has the limit on its size (D-160).
 
 | Limit | Value | Why |
 | --- | --- | --- |
@@ -102,13 +108,22 @@ The reader stops at a limit and refuses the file: it never shows a part of the r
 
 A text over its limit is an error of its row, and only if the template reads its column.
 
+**An import has two limits more, which follow `UPLOAD_MAX_BYTES`** (D-172), so that what passes here fits in the confirmation, which sends every row back:
+
+| Limit | For each MiB | With 5 MiB, the default | At most |
+| --- | --- | --- | --- |
+| Rows shown, good or with an error; not the empty ones, nor those left out by the filter | 300 | 1,500 | 10,000 |
+| Original values of all the rows, as JSON | 30% of it | 1.5 MiB | 10 MiB |
+
+Both stop growing at 10,000 rows, the most that the reader takes, which is a provisional ceiling: #193 confirms it, or lowers it, once it has measured the writing. The size of the file cannot say how many rows it has: the same rows take three or four times less in an xlsx than in a csv. A longer file is refused with the number in force, and the user splits it. With the default, the answer for 1,500 rows with long texts has 2.6 MiB; no file can make it longer than about 13 MiB.
+
 ### Reading and validating the rows
 
 Each row is read with the template and turned into a candidate transaction: calendar date, optional local time (D-30), amount in cents (D-59), description, and the optional bank ID, bank category and payee text. A row that cannot be read is an **error row**: it has the reason, as a code and the field to correct ([errors of a row](#errors)), its original values ("31/02/2026", "12,3,4") and the fields that were read. A field that was not has no value: it is never read as 0, as an empty date or as today, and the row cannot be confirmed until the user fixes it or discards it. Every problem of a row is given at once.
 
 Each row has the number that the user sees when opening the file: the row of Excel, or the line of the csv where it starts. The rows after the header row are counted once each: read, empty, or left out by the filter of the template. An empty row is counted wherever it is, except at the end of an xlsx, where it is only formatting.
 
-The cells of a row, as text, are there only to show it. They are never read again with the template: a date of Excel is `2026-12-01` there whatever the format, and the sign of the money out depends on the whole file. **The original values that the confirm sends back, and that the [exact hash](#the-exact-hash) is made of, are those of the candidate.**
+The cells of a row, as text, are there only to show it. They are never read again with the template: a date of Excel is `2026-12-01` there whatever the format, and the sign of the money out depends on the whole file. **The original values that the confirm sends back, and that the [exact hash](#the-exact-hash) is made of, are those of the candidate.** The cells shown of a row are at most 100, and the long ones are cut when they are over 1,000 characters in all: a file within the limits of the reader can have millions of characters in columns that no template reads (D-172).
 
 #### The values of a row
 
@@ -138,6 +153,8 @@ No message has a text of the file or of the template, because the lines above th
 | `DELIMITER_MISSING` | A csv read with a template that has no delimiter. |
 | `COLUMNS_NOT_FOUND`, `COLUMN_REPEATED` | No header row, or a name of the template twice in it, with the fields. |
 | `COLUMN_OUT_OF_RANGE` | A csv without a header row and without one of the positions, with the fields. |
+| `TOO_MUCH_TEXT` | The original values of the rows are over their [limit](#limits). |
+| `RULES_TOO_SLOW` | The rules have run for 30 seconds on the rows and have not finished ([below](#payee-and-category-of-each-row)). |
 
 | Of a row | When |
 | --- | --- |
@@ -161,8 +178,8 @@ Some banks list payments they have not booked yet, in a column that gives the bo
 For every valid row, in this order:
 
 1. **Imported payee.** The template's payee column if it has one; otherwise the description after deterministic cleanup. The result is stored in `Transaction.importedPayee` ([rules and payees flow](rules-payees.md#imported-payee)).
-2. **Rules.** The user's rules run on the row, in order; for each field the first rule that sets it wins (D-23). They can set the payee, the category, the notes, or mark the row as a transfer.
-3. **Payee.** If no rule set it, the payee whose name equals the imported payee, ignoring case (D-79). If none exists, the preview proposes a new payee with that name; it is created only if the user accepts (D-22).
+2. **Payee with that name**, ignoring case (D-79).
+3. **Rules.** The user's rules run on the row, in order; for each field the first rule that sets it wins (D-23). They see the payee of step 2 and can replace it, so a condition on the payee holds on a payee found by name too (D-172). They can set the payee, the category, the notes, or mark the row as a transfer. With neither a rule nor a payee with that name, the preview proposes a new payee, named as the bank writes it; it is created only if the user accepts (D-22). No payee is proposed from a generic wording of the template, nor from a text over 100 characters, the most of a payee's name: that is half a description, and a name cut from it would mean nothing.
 4. **Category**, from the first source that gives one (D-13):
    1. a rule;
    2. the payee's default category (`Payee.defaultCategoryId`);
@@ -171,9 +188,13 @@ For every valid row, in this order:
 
    On an off-budget account no row gets a category, from any source: its transactions stay out of income and spending (D-96, [analytics](analytics.md#what-counts)).
 
-   The category suggested by the computation service is post-MVP. The preview shows the source of each row's category: the rule, the payee default, the bank mapping, or none (D-13).
+   The category suggested by the computation service is post-MVP. The preview shows the source of each row's category: the rule, the payee default, the bank mapping, or none (D-13). It also lists the values of the bank that the template does not map, with their rows: a bank can rename one.
 
-When the user changes the category of a row that has a payee, the preview proposes saving that category as the payee's default, or creating a rule; nothing is saved without the user's answer (D-22).
+A row with an error gets none of these, because the rules read the date and the amount, which it may not have.
+
+The other requests are answered while the rules run, which takes 30 seconds at most (D-172): 300 regular expressions on 1,500 rows with the longest texts take about 6, so only expressions written to be slow come to that, or as many rules on a far longer file. The answer is then an error, and not rows left without their rules: half a file categorised would look whole.
+
+When the user changes the category of a row that has a payee, the client proposes saving that category as the payee's default, or creating a rule; nothing is saved without the user's answer (D-22). The server gives what the proposal needs, the payee and the category of the row with their sources, and not the proposal, which depends on what the user is editing (D-172).
 
 ### Duplicates
 
@@ -236,10 +257,12 @@ A suggestion is never applied without the user's confirmation. When confirmed, t
 
 The upload returns, without writing anything (D-06):
 
-- the template used and how it was chosen;
-- every row, with its original values, the candidate transaction, the payee and the category with their sources, and its status: new, error, already imported, possible duplicate, suggested transfer, before the starting balance;
-- the proposals: new payees, payee defaults, rules;
-- totals: rows read, rows skipped, and the count of each status.
+- the file: its type, its header row, whether another sheet has data, and the first and the last date of its rows. A csv cut short by a failed download has nothing that says so, and the dates are how the user notices it;
+- the template used and how it was chosen; the candidates when several have the same header; why the default was left out; the first rows when no template was applied;
+- every row, with its cells, its original values, the payee, the category and the notes with their sources, and its status: new, error, before the starting balance, and, with #192 and #194, already imported, possible duplicate, suggested transfer. "Not booked yet" is a label and not a status, because such a row can also be before the starting balance. Only the new rows that are booked start selected;
+- the proposals: the new payees, each once, with the number of its rows;
+- the values of the bank's category that the template does not map;
+- totals: the rows shown, those left out because they are empty or by the filter, those selected, those not booked yet, and the count of each status.
 
 The user edits the rows, chooses for each duplicate and suggestion, accepts or declines proposals, and confirms. Closing the page loses the review (ADR-0004).
 
@@ -284,7 +307,9 @@ A wait longer than three seconds, or a deadlock that the database breaks, writes
 - **An overlapping file** (October, then October and November): October's rows are already imported, November's are new (IMP-8).
 - **A row that matches a generated transfer side:** a possible duplicate, merged by default ([TRF-4](transfers.md#trf-4--importing-the-other-side-later-merges-it-with-the-generated-one)).
 - **A possible duplicate the user imports as new:** both transactions stay; the user takes responsibility for it.
-- **An empty file, or one with only a header:** an empty preview, nothing to confirm.
+- **An empty file** (0 bytes) is an error, `EMPTY_FILE`: it is nearly always a failed download. **A file with only a header,** or whose rows are all left out by the filter, gives a preview with no rows, and nothing to confirm.
+- **Two spellings of a new payee** that differ only by case, "BAR CENTRALE" and "Bar Centrale", are one proposal, with the name of the first row (D-79).
+- **A file that no delimiter divides in columns,** with no template applied: the preview has no rows to map, and the user checks the file. When the account has a default template, the answer is the error that kept it from reading the file, which says more.
 - **A row not booked yet, imported anyway:** when the bank books it, its date or description may differ, so the booked row is usually a new row; with no bank ID, the approximate match does not see the first one either, since it came from an import. The label in the preview warns of this (IMP-18).
 - **A wide window** (30 or 90 days) on an account with manual entries flags more possible duplicates; the user chooses for each one (D-88).
 - **Two possible duplicates for one existing transaction:** only the first row in the order of preference matches it; the other is new (D-88).
@@ -311,13 +336,16 @@ A wait longer than three seconds, or a deadlock that the database breaks, writes
 16. **A row of a csv has the cells of its header.** Actual Budget accepts more or fewer (D-169).
 17. **Money in and money out in one row is an error.** Actual Budget keeps the money out (D-170).
 18. **Empty rows and rows left out by the filter are counted.** Actual Budget skips the empty ones without saying it.
+19. **A new payee is proposed, and keeps the name the bank writes** (D-22, D-172): "BAR CENTRALE". Actual Budget creates it during the import, and by default rewrites its name with capital initials. So while the rules run here, the row has no payee, and there it has the new one. Nor does Actual Budget limit its name; here it has at most 100 characters.
+20. **An import has a maximum number of rows and of text,** and its rules a maximum time (D-172). Actual Budget, where the file stays on the machine of the user, has none.
 
 ## API
 
-The routes of the templates, under `/api/v1`; Swagger (`/docs`) has every schema. Errors use the format of the exception filter, with the code in `error`; a request that is not valid is a `400` whose message starts with the path of the field.
+The routes of the import and of the templates, under `/api/v1`; Swagger (`/docs`) has every schema. Errors use the format of the exception filter, with the code in `error`; a request that is not valid is a `400` whose message starts with the path of the field.
 
 | Route | What | Errors |
 | --- | --- | --- |
+| `POST /imports/preview` | A form (`multipart/form-data`) with `file`, `accountId` and, optionally, `importTemplateId` or `mapping`, a JSON text with the fields of `POST /import-templates` without `name`; not both. Answers `200` with the [preview](#the-preview) and writes nothing | `409 ACCOUNT_CLOSED`, `411 UPLOAD_LENGTH_REQUIRED`, `413 UPLOAD_TOO_LARGE`, `422 UNKNOWN_ACCOUNT`, `422 UNKNOWN_IMPORT_TEMPLATE`, `422 UNKNOWN_CATEGORY`, and a `422` for each of the [errors of a file](#errors) |
 | `GET /import-templates` | Every template of the user with its mappings, by name, with no pages: a few for each user | — |
 | `POST /import-templates` | `{ name, columns, dateFormat, decimalSeparator, signConvention, header?, startRow?, delimiter?, bookedValue?, matchWindowDays?, payeePrefixes?, genericTexts?, categoryMappings? }`: a template | `409 IMPORT_TEMPLATE_NAME_TAKEN`, `422 UNKNOWN_CATEGORY`, `503 IMPORT_TEMPLATE_BUSY` |
 | `PATCH /import-templates/:id` | The same fields, each optional: `columns` and each list that is sent replace the whole value, `null` clears `startRow`, `delimiter` or `bookedValue` | `404 IMPORT_TEMPLATE_NOT_FOUND`, `422 IMPORT_TEMPLATE_INCONSISTENT`, and as `POST` |
@@ -350,7 +378,7 @@ What belongs to another user answers `404` in the path, and the `422` of an id t
 - **Then** its payee is "Esselunga", set by the rule
 - **And** its category is "Food › Groceries", with the source "payee default", because the payee default comes before the bank mapping
 - **When** the user changes its category to "Food › Supermarket"
-- **Then** the preview proposes to save "Food › Supermarket" as the default category of "Esselunga"
+- **Then** the client, which has the payee, the category and their sources from the preview, proposes to save "Food › Supermarket" as the default category of "Esselunga"
 - **And** nothing is saved unless the user accepts
 
 ### IMP-3 · A row that cannot be read is an error
@@ -458,6 +486,8 @@ What belongs to another user answers `404` in the path, and the `422` of an id t
 - **Then** the preview proposes "Everyday bank" and says it was proposed
 - **When** the file's header has one more column
 - **Then** no template is proposed, and the user maps the columns by hand
+- **When** the template "Everyday bank, card" has the same saved header, and the first file is uploaded again
+- **Then** the preview lists both templates and applies neither, and the user chooses
 
 ### IMP-17 · A notes column
 

@@ -35,7 +35,7 @@ The core validates its environment at startup. A variable left empty (`PORT=`) c
 
 A request with neither `Origin` nor `Sec-Fetch-Site`, such as one from curl or a script, is not a page: only its `Host` is checked. A proxy in front of the core has to pass on a `Host` the core knows; `X-Forwarded-Host` is not read.
 
-**The size of an upload.** `UPLOAD_MAX_BYTES` is the largest file an upload may bring, in bytes: 5 MiB (`5242880`) by default, at most 50 MiB (`52428800`), because the file is held in memory. Changing that line and restarting the core is enough: the errors and Swagger show the new limit (D-160). A higher limit alone does not let a longer bank file in: the import also has a maximum number of rows ([import flow](../flows/import.md#uploading-a-file)).
+**The size of an upload.** `UPLOAD_MAX_BYTES` is the largest file an upload may bring, in bytes: 5 MiB (`5242880`) by default, at least 1 MiB (`1048576`), and at most 50 MiB (`52428800`), because the file is held in memory. With a value outside them the core does not start, and says so. Changing that line and restarting the core is enough: the errors and Swagger show the new limit (D-160). It also sets the most rows and text of an import, 1,500 rows with the default, up to 10,000 (D-172, [import flow](../flows/import.md#limits)). It does not raise the 10 MiB that an xlsx may have once decompressed.
 
 ### The fixed user
 

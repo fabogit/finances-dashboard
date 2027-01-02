@@ -195,9 +195,14 @@ for size in 'X-Declared: yes' 'Transfer-Encoding: chunked'; do
     [ "$kind" = body ] && status -X "$method" -H "$JSON" -H "$size" --data-binary @$T/big.json "$B$(with_id "$path" $NO_ID)" && echo
   done | sort | uniq -c)
 done
+# A route that takes a file has the limit of UPLOAD_MAX_BYTES too: 5 MiB, and here 6.
+head -c 6291456 /dev/zero > $T/big.csv
+for size in 'X-Declared: yes' 'Transfer-Encoding: chunked'; do
+  echo "a file, $size: $(status -H "$size" -F "file=@$T/big.csv" -F "accountId=$NO_ID" $B/api/v1/imports/preview)"
+done
 ```
 
-Expected: only `413`, one for each route with a body, also when the request does not declare its size. A route with a limit of its own (a file, a list) gets the same two requests, just over that limit.
+Expected: only `413`, one for each route with a body, also when the request does not declare its size; for the file, `413`, then `411`. A route with another limit of its own (a list) gets the same two requests, just over that limit.
 
 For a query whose cost grows with the data or with a value of the user, seed again with `--months 60` in [Prepare](#prepare) and report the time (`curl -w '%{time_total}'`) for the largest input the schema accepts, with the number of rows.
 
@@ -238,7 +243,7 @@ Expected: no `Prisma.raw(`, and `…Unsafe` only in `prisma.extension.ts`, which
 
 ### B1. The log
 
-Run it after A1–A7, on the same core: it searches what they made the core write. It adds three errors whose answers name a row or its balance, a search and an amount.
+Run it after A1–A7, on the same core: it searches what they made the core write. It adds three errors whose answers name a row or its balance, a search, an amount, and a bank file with a name above its header row, which one mapping reads and another does not.
 
 ```bash
 . /tmp/security-review/env.sh
@@ -251,6 +256,10 @@ balance=$(curl -s $B/api/v1/accounts/$open/balance | grep -oE '"balance":-?[0-9]
 status -H "$JSON" -d '{}' $B/api/v1/accounts/$open/close; echo " close with a balance of $balance"
 status -H "$JSON" -d '{"text":"Quetzalcoatl clinic"}' $B/api/v1/transactions/search; echo ' search'
 status -H "$JSON" -d "{\"accountId\":\"$open\",\"date\":\"2026-02-01\",\"amount\":-76543210,\"notes\":\"Zanzibar holidays\"}" $B/api/v1/transactions; echo ' transaction'
+printf 'Zanzibar holidays\nDate;Text;Amount\n01/02/2026;Quetzalcoatl clinic;-765432,10\n' > $T/bank.csv
+for column in Amount Importo; do
+  status -F "file=@$T/bank.csv" -F "accountId=$open" --form-string "mapping={\"columns\":{\"hasHeader\":true,\"fields\":{\"date\":\"Date\",\"description\":\"Text\",\"amount\":\"$column\"}},\"delimiter\":\";\",\"dateFormat\":\"DD/MM/YYYY\",\"decimalSeparator\":\",\",\"signConvention\":\"SIGNED\"}" $B/api/v1/imports/preview; echo " bank file, $column"
+done
 # Every text of the user in every table: a new column is in it by itself.
 { printf '%s\n' 'Zanzibar holidays' 'Quetzalcoatl clinic' 76543210 "$balance"
   sql "select format(case data_type when 'ARRAY' then 'select distinct unnest(%I) from %I'
@@ -262,7 +271,7 @@ echo "queries logged: $(grep -c 'Query:' $T/core.log), values searched: $(wc -l 
 grep -nwFf $T/values.txt $T/core.log | cut -c1-200
 ```
 
-Expected: `409`, `409`, `422`, `200`, `201`; a balance other than 0; more than 0 queries and values; then no line: the log of an error has no message (D-171).
+Expected: `409`, `409`, `422`, `200`, `201`, then `200` and `422` for the bank file; a balance other than 0; more than 0 queries and values; then no line: the log of an error has no message (D-171).
 
 ### B2. The repository
 

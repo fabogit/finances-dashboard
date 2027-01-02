@@ -85,7 +85,7 @@ On a transaction of an off-budget account a "set category" action does nothing: 
 
 ### Where rules run
 
-- **In every import preview**, on every row (D-23, [import flow](import.md#payee-and-category-of-each-row)).
+- **In every import preview**, on every row that can be read, for 30 seconds at most (D-23, D-172, [import flow](import.md#payee-and-category-of-each-row)). They run after the payee is looked for by name, as in Actual Budget, so a condition on the payee sees it; a payee that is only proposed does not exist yet, and for them the row has none.
 - **On existing transactions, on request**: the user selects some rules (or all) and a set of transactions; the system shows what would change, field by field, and changes nothing until the user confirms (D-23, [below](#on-existing-transactions)). Rules never run by themselves on history.
 - **When the user creates a transaction by hand:** rules run and fill only the fields the user left empty. Editing a transaction does not run them (D-94, RUL-10). A payee's default category is not used here: only the import proposes it (D-13).
 
@@ -104,11 +104,11 @@ A preview, then a confirmation that names the transactions one by one (D-162):
 
 The system proposes, never decides (D-22):
 
-- a new payee, for an imported payee that matches none;
+- a new payee, for an imported payee that matches none, unless it is a generic wording of the template or is over 100 characters, the most of a name ([import flow](import.md#payee-and-category-of-each-row));
 - a payee's default category, when the user gives a row with that payee a category;
 - a rule, when the user renames a payee or sets a category in a way a rule could repeat, such as "imported payee contains ESSELUNGA → payee Esselunga".
 
-Accepted proposals are saved with the confirm of the import, in the same database transaction.
+The server proposes the new payees with the preview. The other two depend on what the user is editing, so the client proposes them, from the payee and the category of the row and their sources (D-172). Accepted proposals are saved with the confirm of the import, in the same database transaction.
 
 ### What rules reference
 
@@ -188,6 +188,7 @@ A wait longer than three seconds, or a deadlock that the database breaks, writes
 6. **Conditions and actions are rows with foreign keys.** Actual Budget stores them as JSON on the rule (D-95).
 7. **The bank's category** is kept on the transaction and can be a condition; Actual Budget has no such field (D-163).
 8. **Merging and deleting payees update the rules.** Actual Budget redirects a merged payee to its target and leaves rules untouched on deletion; here the references move, actions to a deleted payee are removed, and conditions on it are shown as deleted (D-91).
+9. **In an import, a new payee is none for the rules.** Actual Budget has already created it when they run, so a condition "is not" or "one of" on the payee compares the new one; here it exists only if the user accepts it (D-22, [import flow](import.md#divergences-from-actual-budget)).
 
 ## API
 
