@@ -210,32 +210,32 @@ describe('Import templates (E2E)', () => {
       expect(await list()).toEqual([]);
     });
 
-    it('writes no text of a refused template in the log', async () => {
+    it('writes no text of a refused template in the message, nor in the log', async () => {
       await createTemplateOf(ledger, { name: 'Secret' });
-      await post(templateInput({ name: 'Secret' })).expect(409);
-      await post(templateInput({ bookedValue: 'Secret' })).expect(400);
-      await post(templateInput({ payeePrefixes: ['Secret', 'Secret'] })).expect(
-        400,
-      );
+      const taken = await post(templateInput({ name: 'Secret' })).expect(409);
       const secretKey = { date: 'Date', description: 'Text', Secret: 'x' };
-      const res = await post(
+      const unknownField = await post(
         templateInput({ columns: { hasHeader: true, fields: secretKey } }),
       ).expect(400);
-      expect((res.body as ErrorBody).message).toContain('columns.fields: ');
-      await post(
-        templateInput({
-          columns: { hasHeader: true, fields: {}, Secret: 'x' },
-        }),
-      ).expect(400);
-      await post(
-        templateInput({
+      expect((unknownField.body as ErrorBody).message).toContain(
+        'columns.fields: ',
+      );
+      const refused = [taken, unknownField];
+      for (const input of [
+        { bookedValue: 'Secret' },
+        { payeePrefixes: ['Secret', 'Secret'] },
+        { columns: { hasHeader: true, fields: {}, Secret: 'x' } },
+        {
           columns: {
             hasHeader: true,
             fields: {},
             filter: { column: 'Product', value: 'Current', Secret: 'x' },
           },
-        }),
-      ).expect(400);
+        },
+      ]) {
+        refused.push(await post(templateInput(input)).expect(400));
+      }
+      for (const res of refused) expect(res.text).not.toContain('Secret');
       expect(warn).toHaveBeenCalled();
       expect(JSON.stringify(warn.mock.calls)).not.toContain('Secret');
     });

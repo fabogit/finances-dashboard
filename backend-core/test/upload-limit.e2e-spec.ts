@@ -279,13 +279,17 @@ describe('Upload limit (E2E)', () => {
     });
 
     // Multer repeats the name in its error, line breaks included.
-    it('should write no name of a field in the log', async () => {
+    it('should write no name of a field in the message, nor in the log', async () => {
       const warn = vi.spyOn(Logger.prototype, 'warn');
 
-      await upload(server, fileForm(1, { field: 'a\nFAKE LOG LINE' }));
+      const res = await upload(
+        server,
+        fileForm(1, { field: 'a\nFAKE LOG LINE' }),
+      );
 
       expect(warn).toHaveBeenCalledTimes(1);
       expect(JSON.stringify(warn.mock.calls)).not.toContain('FAKE');
+      expect(JSON.stringify(res.body)).not.toContain('FAKE');
     });
 
     it('should not take a client that goes away for a server error', async () => {

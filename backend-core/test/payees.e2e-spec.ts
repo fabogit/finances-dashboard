@@ -492,7 +492,7 @@ describe('Payees (E2E)', () => {
     expect(await payeeOf()).toBeNull();
   });
 
-  it('never writes the name of a payee in the log of a refused request', async () => {
+  it('never writes the name of a payee in the message of a refused request, nor in the log', async () => {
     const lines: string[] = [];
     vi.spyOn(Logger.prototype, 'warn').mockImplementation((...args) => {
       lines.push(args.map(String).join(' '));
@@ -500,19 +500,23 @@ describe('Payees (E2E)', () => {
     const { id } = await payee('Quetzalcoatl');
     const other = await payee('Zanzibar');
 
-    await post('', { name: 'quetzalcoatl' }).expect(409);
-    await patch(other.id, { name: 'QUETZALCOATL' }).expect(409);
-    await post('', { name: `Quetzalcoatl${'x'.repeat(100)}` }).expect(400);
-    await post('', {
-      name: 'Quetzalcoatl 2',
-      defaultCategoryId: MISSING_ID,
-    }).expect(422);
-    await patch(MISSING_ID, { name: 'Quetzalcoatl 3' }).expect(404);
-    await post(`/${id}/merge`, { targetPayeeId: id }).expect(422);
-    await post(`/${id}/merge`, { targetPayeeId: MISSING_ID }).expect(422);
-    await post(`/${MISSING_ID}/deletion`).expect(404);
+    const refused = [
+      await post('', { name: 'quetzalcoatl' }).expect(409),
+      await patch(other.id, { name: 'QUETZALCOATL' }).expect(409),
+      await post('', { name: `Quetzalcoatl${'x'.repeat(100)}` }).expect(400),
+      await post('', {
+        name: 'Quetzalcoatl 2',
+        defaultCategoryId: MISSING_ID,
+      }).expect(422),
+      await patch(MISSING_ID, { name: 'Quetzalcoatl 3' }).expect(404),
+      await post(`/${id}/merge`, { targetPayeeId: id }).expect(422),
+      await post(`/${id}/merge`, { targetPayeeId: MISSING_ID }).expect(422),
+      await post(`/${MISSING_ID}/deletion`).expect(404),
+    ];
 
-    expect(lines).toHaveLength(8);
-    expect(lines.join('\n')).not.toMatch(/quetzalcoatl|zanzibar/i);
+    expect(lines).toHaveLength(refused.length);
+    for (const text of [...lines, ...refused.map((res) => res.text)]) {
+      expect(text).not.toMatch(/quetzalcoatl|zanzibar/i);
+    }
   });
 });
