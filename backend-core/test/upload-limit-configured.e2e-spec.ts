@@ -47,5 +47,8 @@ describe('Upload limit set to 10 MiB (E2E)', () => {
 
     expect(text).toContain('10 MiB');
     expect(text).not.toContain('5 MiB');
+    // The limits of an import follow it (D-172).
+    expect(text).toContain('at most 3000 rows');
+    expect(text).toContain('over 3 MiB');
   });
 });
