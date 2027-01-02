@@ -18,8 +18,8 @@ import type { LayoutProblem } from './template-layout.js';
 /*
  * Errors of the import templates module. The repository throws domain errors,
  * which know nothing of HTTP; the service turns them into HTTP exceptions
- * whose `error` is a stable code (D-140). The global filter logs the message of
- * a 4xx, so no message holds a text of the user or of a bank.
+ * whose `error` is a stable code (D-140). No message holds a text of the user
+ * or of a bank.
  */
 
 /** Another template of the user has the same name key (D-79, D-110). */

@@ -80,7 +80,7 @@ const columnPositionSchema = z.int().min(1).max(FILE_MAX_COLUMNS).meta({
 /**
  * The message for a field that `columns` does not have. The one of Zod names
  * the key, which can be a text of the bank when a client swaps the two sides of
- * the map, and the message of a refused request reaches the log.
+ * the map, and no message holds one.
  */
 const UNKNOWN_FIELD_ERROR = 'has a field that does not exist';
 

@@ -41,8 +41,8 @@ const at = (field: keyof TemplateLayout, message: string): LayoutProblem => ({
  * field to correct; empty when they do (import.md § Import templates). It
  * checks a template as it is created, the change of one, and the template that
  * the change would leave: a part that is `undefined` is not known, and the
- * rules that need it say nothing. The messages hold no text of the user,
- * because the message of a refused request reaches the log.
+ * rules that need it say nothing. The messages hold no text of the user:
+ * they name the field.
  */
 export function layoutProblems(
   layout: Partial<TemplateLayout>,

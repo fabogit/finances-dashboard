@@ -79,7 +79,7 @@ export function UploadInterceptor(field: string): Type<NestInterceptor> {
         if (error instanceof PayloadTooLargeException) throw this.tooLarge();
         // The rest of what Multer refuses, and a client that went away before
         // the end. Its messages repeat names written by the client, which
-        // would reach the log.
+        // no message of ours does.
         if (error instanceof HttpException || !req.readableEnded) {
           throw this.notOneFile(error);
         }

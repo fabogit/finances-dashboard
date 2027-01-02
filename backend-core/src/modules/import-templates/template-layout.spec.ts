@@ -174,7 +174,7 @@ describe('layoutProblems', () => {
     expect(pathsOf({ ...POSITIONED, header: ['Date'] })).toEqual(['header']);
   });
 
-  it('never repeats a text of the user, which would reach the log', () => {
+  it('never repeats a text of the user', () => {
     const messages = [
       { ...NAMED, ...named({ amount: 'Secret', payee: 'Secret' }) },
       { ...NAMED, bookedValue: 'Secret' },

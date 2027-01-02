@@ -77,7 +77,7 @@ const textConditionSchema = z
     }
     // Zod runs this on an empty list too, which .min(1) has already refused.
     if (operator === RuleOperator.MATCHES && values.length > 0) {
-      // The reason alone: the message of a refused request reaches the log.
+      // The reason alone: no message holds the expression.
       const problem = regularExpressionProblem(values[0]);
       if (problem) {
         context.addIssue({

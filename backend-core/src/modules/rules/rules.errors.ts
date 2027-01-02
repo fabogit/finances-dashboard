@@ -21,9 +21,8 @@ import { ResourceBusyException } from '../../common/resource-busy.js';
 /*
  * Errors of the rules module. The repositories throw domain errors, which know
  * nothing of HTTP; the services turn them, and their own violations, into HTTP
- * exceptions whose `error` is a stable code (D-140). The global filter logs
- * the message of a 4xx, so no message holds a text of a rule, a text of the
- * bank or the name of a payee.
+ * exceptions whose `error` is a stable code (D-140). No message holds a
+ * text of a rule, a text of the bank or the name of a payee.
  */
 
 /**
