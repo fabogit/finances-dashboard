@@ -14,8 +14,8 @@ import { ResourceBusyException } from '../../common/resource-busy.js';
 /*
  * Errors of the payees module. The repository throws domain errors, which
  * know nothing of HTTP; the service turns them, and its own rule violations,
- * into HTTP exceptions whose `error` is a stable code (D-140). The global
- * filter logs the message of a 4xx, so no message holds the name of a payee.
+ * into HTTP exceptions whose `error` is a stable code (D-140). No message
+ * holds the name of a payee.
  */
 
 /** Another payee of the user has the same name key (D-79, D-110). */

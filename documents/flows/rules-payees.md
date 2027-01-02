@@ -223,7 +223,7 @@ The routes of the rules:
 
 A condition has its `field`, its `operator` and the value of the field: `values` for a text, `payeeIds`, `accountIds`, `amount` with `amountTo` for a range, or `date`. In an answer an empty `payeeIds` or `accountIds` is a condition on what was deleted; sent, it is a `400`. A closed account is accepted.
 
-What belongs to another user answers `404` in the path, and the `422` of an id that does not exist in a body (D-48, D-143). No message holds a regular expression, a text of the bank or the name of a payee, because the messages of refused requests reach the log.
+What belongs to another user answers `404` in the path, and the `422` of an id that does not exist in a body (D-48, D-143). No message holds a regular expression, a text of the bank or the name of a payee.
 
 ## Examples
 

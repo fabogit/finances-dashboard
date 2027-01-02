@@ -78,7 +78,7 @@ export function badRequest(
   return new BadRequestException(message, options);
 }
 
-/** 502 with `code` in `error`; `cause` is what the log reads. */
+/** 502 with `code` in `error`; `cause` is the original error. */
 export function badGateway(
   message: string,
   code: ApiErrorCode,
@@ -87,7 +87,7 @@ export function badGateway(
   return new BadGatewayException(message, { cause, description: code });
 }
 
-/** 503 with `code` in `error`; `cause` is what the log reads. */
+/** 503 with `code` in `error`; `cause` is the original error. */
 export function serviceUnavailable(
   message: string,
   code: ApiErrorCode,
@@ -96,7 +96,7 @@ export function serviceUnavailable(
   return new ServiceUnavailableException(message, { cause, description: code });
 }
 
-/** 504 with `code` in `error`; `cause` is what the log reads. */
+/** 504 with `code` in `error`; `cause` is the original error. */
 export function gatewayTimeout(
   message: string,
   code: ApiErrorCode,

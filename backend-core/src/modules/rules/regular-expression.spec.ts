@@ -47,8 +47,7 @@ describe('regular expressions of the rules', () => {
     compile.mockRestore();
   });
 
-  // RUL-9: refused on save, with a reason that never repeats the expression,
-  // because the messages of refused requests reach the log.
+  // RUL-9: refused on save, with a reason that never repeats the expression.
   it.each([
     ['ESSELUNGA(', 'missing closing )'],
     ['[z-a]', 'invalid character class range'],

@@ -91,7 +91,7 @@ model Category {
 
    A reference to another user's row fails exactly like a reference to a row that does not exist (`P2003`, or `P2010` with `23503` from raw SQL), and so does deleting a row that is still referenced (`P2003`, or `P2010` with `23001` from raw SQL, the SQLSTATE of a `RESTRICT` key from PostgreSQL 18 on). The exception filter answers all of them with `409`, `error: DB_FOREIGN_KEY` and a generic message that names no constraint or field, so the answer reveals nothing about other users' rows (D-137). It is a safety net: a module checks the references of a write first, with a `findUnique` through the extension, and answers `422` naming the field (D-143). The database answers the same with or without that check, because every unique constraint starts with `userId` (rule 1): `monthlyBudget.create` with another user's `categoryId` fails on the foreign key whether or not that user has budgeted the month, and never with `P2002` (#158).
 
-   An unexpected error is a `500` with a generic message, `Internal server error`: the original, which can name tables, constraints or SQL, goes only to the log (D-137).
+   An unexpected error is a `500` with a generic message, `Internal server error`: the original can name tables, constraints or SQL (D-137), and the values of a row, so the log has its type and its stack without the message (D-171).
 
 9. **Write references as scalars, and related rows on their own (D-130).** The composite key changes how a reference is written and cleared (spike of #89, D-127; spike of #108):
 

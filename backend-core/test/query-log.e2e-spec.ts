@@ -1,4 +1,3 @@
-import { Logger } from '@nestjs/common';
 import request from 'supertest';
 import {
   createLedgerApp,
@@ -6,13 +5,12 @@ import {
   LedgerApp,
   resetWithFixedUser,
 } from './support/ledger.js';
+import { captureLog } from './support/log.js';
 
 /** Values that would stand out in a log line, one for each kind of field. */
 const NAME = 'Zanzibar holidays';
 const NOTE = 'Dinner with Quetzalcoatl';
 const AMOUNT = -98765432;
-
-const LEVELS = ['log', 'error', 'warn', 'debug', 'verbose', 'fatal'] as const;
 
 // The parameters of a query are the user's data, and the log is kept by
 // `docker logs` (D-156).
@@ -34,25 +32,7 @@ describe('The query log (E2E)', () => {
   });
 
   it('should have the text and the duration of a query, never a parameter', async () => {
-    const lines: string[] = [];
-    for (const level of LEVELS) {
-      vi.spyOn(Logger.prototype, level).mockImplementation((...args) => {
-        lines.push(args.map(String).join(' '));
-      });
-    }
-    // Prisma writes its other levels with `console`, which Vitest keeps away
-    // from the standard output.
-    for (const method of ['log', 'info', 'warn', 'error', 'debug'] as const) {
-      vi.spyOn(console, method).mockImplementation((...args: unknown[]) => {
-        lines.push(args.map(String).join(' '));
-      });
-    }
-    for (const stream of [process.stdout, process.stderr]) {
-      vi.spyOn(stream, 'write').mockImplementation((chunk) => {
-        lines.push(String(chunk));
-        return true;
-      });
-    }
+    const lines = captureLog();
 
     const create = async (url: string, body: object): Promise<string> => {
       const res = await request(ledger.server).post(url).send(body).expect(201);

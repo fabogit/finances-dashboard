@@ -42,8 +42,7 @@ export interface RegularExpression {
 
 /**
  * The expression is not valid, not supported, too long or too large. The
- * message is the reason alone and never holds the expression: the messages of
- * refused requests reach the log.
+ * message is the reason alone and never holds the expression.
  */
 export class InvalidRegularExpressionError extends Error {
   constructor(reason: string) {

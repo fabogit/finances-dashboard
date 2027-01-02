@@ -238,7 +238,7 @@ Expected: no `Prisma.raw(`, and `…Unsafe` only in `prisma.extension.ts`, which
 
 ### B1. The log
 
-Run it after A1–A7, on the same core: it searches what they made the core write. It adds three errors that name a row or its balance, a search and an amount.
+Run it after A1–A7, on the same core: it searches what they made the core write. It adds three errors whose answers name a row or its balance, a search and an amount.
 
 ```bash
 . /tmp/security-review/env.sh
@@ -262,7 +262,7 @@ echo "queries logged: $(grep -c 'Query:' $T/core.log), values searched: $(wc -l 
 grep -nwFf $T/values.txt $T/core.log | cut -c1-200
 ```
 
-Expected: `409`, `409`, `422`, `200`, `201`; a balance other than 0; more than 0 queries and values; then no line, except the messages of the accepted risk while it is in the [open risks](../../documents/product/roadmap.md#open-risks). Any other line is a failure.
+Expected: `409`, `409`, `422`, `200`, `201`; a balance other than 0; more than 0 queries and values; then no line: the log of an error has no message (D-171).
 
 ### B2. The repository
 
@@ -451,7 +451,7 @@ The checks above attack what runs; these tests stop a regression in every pull r
 
 ```bash
 . /tmp/security-review/env.sh
-kill "$(cat $T/core.pid)"; (cd backend-core && pnpm run test:e2e cross-site allowed-hosts query-log isolation http-body)
+kill "$(cat $T/core.pid)"; (cd backend-core && pnpm run test:e2e cross-site allowed-hosts query-log error-log isolation http-body)
 ```
 
 At the end of a milestone, check that they cover its routes: `git diff --stat "$(git describe --tags --abbrev=0)" -- 'backend-core/test/*isolation*'` names a file for each new area.

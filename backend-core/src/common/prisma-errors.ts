@@ -32,6 +32,74 @@ export function sqlStateOf(
   return typeof code === 'string' ? code : undefined;
 }
 
+/** The word of the driver adapter for an error it has no word for. */
+const UNNAMED_REASON = 'postgres';
+
+/**
+ * The word of the driver adapter for a required field left empty (23502). It
+ * looks for the fields in the detail of PostgreSQL, which for this error is the
+ * whole row: what it finds there is a value, never a field.
+ */
+const REQUIRED_FIELD_EMPTY = 'NullConstraintViolation';
+
+/** The form of a name of the schema, which a value of a row rarely has. */
+const SCHEMA_NAME = /^[\w.]+$/;
+
+/** What the adapter leaves after the column of a write that did not find it. */
+const OF_RELATION = / of relation [\w.]+$/;
+
+/**
+ * What a Prisma error says about the database in words that are never the
+ * user's: the reason, one of the fixed words of the driver adapter, and the
+ * names of the schema. The adapter gives them apart from its message, which can
+ * cite a value. Each is undefined when it is not known.
+ */
+export interface DatabaseErrorNames {
+  reason?: string;
+  /** The table of the error, or the model of the operation. */
+  table?: string;
+  column?: string;
+  /** The name of the constraint, or its fields separated by commas. */
+  constraint?: string;
+}
+
+/** The names a Prisma error gives, without its message (D-171). */
+export function databaseNamesOf(
+  exception: Prisma.PrismaClientKnownRequestError,
+): DatabaseErrorNames {
+  const adapterError = exception.meta?.driverAdapterError as
+    | {
+        cause?: {
+          kind?: unknown;
+          table?: unknown;
+          column?: unknown;
+          constraint?: { index?: unknown; fields?: unknown };
+        };
+      }
+    | undefined;
+  const cause = adapterError?.cause;
+  const nameOf = (value: unknown): string | undefined =>
+    typeof value === 'string' && SCHEMA_NAME.test(value) ? value : undefined;
+  const reason = nameOf(cause?.kind);
+  const fields =
+    reason === REQUIRED_FIELD_EMPTY ? undefined : cause?.constraint?.fields;
+
+  return {
+    reason: reason === UNNAMED_REASON ? undefined : reason,
+    table: nameOf(cause?.table) ?? nameOf(exception.meta?.modelName),
+    column: nameOf(
+      typeof cause?.column === 'string'
+        ? cause.column.replace(OF_RELATION, '')
+        : undefined,
+    ),
+    constraint:
+      nameOf(cause?.constraint?.index) ??
+      (Array.isArray(fields) && fields.every(nameOf)
+        ? fields.join(',')
+        : undefined),
+  };
+}
+
 /**
  * The fields of the unique constraint behind a P2002. Prisma 7 with the
  * PostgreSQL driver adapter puts no `target` in the meta, only the name of
